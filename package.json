@@ -1,0 +1,38 @@
+{
+  "name": "obsidian-demo-recorder",
+  "version": "0.1.0",
+  "description": "Record scripted Obsidian interactions to MP4/GIF",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "obsidian-demo-recorder": "bin/obsdr"
+  },
+  "scripts": {
+    "build": "tsup",
+    "build:docs": "vitepress build docs",
+    "dev:docs": "vitepress dev docs",
+    "preview:docs": "vitepress preview docs",
+    "dev": "tsx src/cli.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "commander": "^12.0.0",
+    "playwright": "^1.48.0",
+    "tsx": "^4.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vitest": "^2.0.0",
+    "tsup": "^8.0.0",
+    "vitepress": "^1.6.4",
+    "@types/node": "^22.0.0"
+  },
+  "engines": { "node": ">=22" },
+  "files": ["dist", "bin"],
+  "keywords": ["obsidian", "demo", "recording", "screencast"],
+  "license": "MIT",
+  "repository": "https://github.com/scross01/obsidian-demo-recorder"
+}

@@ -1,0 +1,77 @@
+import { Command } from 'commander';
+import { readFileSync } from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(
+  readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
+);
+
+export const program = new Command();
+
+program
+  .name('obsidian-demo-recorder')
+  .description('Record scripted Obsidian interactions to MP4/GIF')
+  .version(pkg.version);
+
+program
+  .command('record')
+  .description('Record a demo script')
+  .argument('<script>', 'Path to the demo script')
+  .option('--vault <path>', 'Path to existing Obsidian vault')
+  .option('--vault-config <path>', 'Path to vault config JSON')
+  .option('--plugin-path <path>', 'Path to plugin directory')
+  .option('--obsidian-path <path>', 'Path to Obsidian executable')
+  .option('--obsidian-command <cmd>', 'Custom command to launch Obsidian')
+  .option('--cdp-port <port>', 'CDP debugging port', process.env.CDP_PORT || '9333')
+  .option('--fps <fps>', 'Frames per second', '30')
+  .option('--resolution <wxh>', 'Recording resolution', '1024x640')
+  .option('--output-dir <dir>', 'Output directory')
+  .option('--no-cursor', 'Hide cursor overlay')
+  .option('--no-overlay', 'Hide keyboard overlays')
+  .option('--screenshots', 'Save scene screenshots')
+  .option('--verbose', 'Verbose logging')
+  .option('--plugin-timeout <ms>', 'Plugin load timeout', '30000')
+  .option('--no-frame-duplication', 'Disable frame duplication')
+  .option('--partial', 'Keep partial output on failure')
+  .action(async (script, opts) => {
+    const { run } = await import('./commands/record.js');
+    await run(script, opts);
+  });
+
+program
+  .command('gif')
+  .description('Convert MP4 to GIF')
+  .argument('<input>', 'Input MP4 file')
+  .option('--fps <fps>', 'Output FPS', '12')
+  .option('--width <px>', 'Output width', '800')
+  .option('--no-loop', 'Disable looping')
+  .action(async (input, opts) => {
+    const { run } = await import('./commands/gif.js');
+    await run(input, opts);
+  });
+
+program
+  .command('validate')
+  .description('Validate a demo script')
+  .argument('<script>', 'Path to the demo script')
+  .action(async (script) => {
+    const { run } = await import('./commands/validate.js');
+    await run(script);
+  });
+
+program
+  .command('doctor')
+  .description('Check prerequisites')
+  .action(async () => {
+    const { run } = await import('./commands/doctor.js');
+    await run();
+  });
+
+const __filename = fileURLToPath(import.meta.url);
+const arg = process.argv[1] || '';
+const isDirectRun = arg === __filename || arg.endsWith('/dist/cli.js') || arg.endsWith('/bin/obsdr') || arg.endsWith('/obsidian-demo-recorder');
+if (isDirectRun) {
+  program.parse();
+}

@@ -1,0 +1,506 @@
+# Actions — Complete Reference
+
+Every action type available in the scripting DSL, with full parameter documentation.
+
+## Text Input
+
+### `type`
+
+Type text into the focused element or a specific selector.
+
+```typescript
+{ type: 'type', text: string, delay?: number, selector?: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `text` | string | — | ✅ | Text to type |
+| `delay` | number | `50` | — | Milliseconds between characters |
+| `selector` | string | — | — | CSS selector to click before typing |
+
+---
+
+### `press`
+
+Press a keyboard key.
+
+```typescript
+{ type: 'press', key: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `key` | string | — | ✅ | Key name (e.g. `Enter`, `Escape`, `Tab`, `Control+Shift+P`) |
+| `repeat` | number | `1` | — | Number of times to press the key |
+
+Key names follow [Playwright's key naming](https://playwright.dev/docs/api/class-keyboard#keyboard-page.keyboard.press).
+
+**Modifier combos:**
+```typescript
+{ type: 'press', key: 'Control+Shift+P' }  // Command palette
+{ type: 'press', key: 'Meta+e' }           // Toggle preview
+{ type: 'press', key: 'Control+Shift+F' }  // Search all files
+```
+
+**Repeat:**
+```typescript
+{ type: 'press', key: 'Enter', repeat: 3 }  // Press Enter 3 times
+```
+
+---
+
+### `dblclick`
+
+Double-click on an element. Useful for entering edit mode, renaming files, or selecting words.
+
+```typescript
+{ type: 'dblclick', selector: string, offset?: { x: number, y: number } }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for target element |
+| `offset` | `{ x, y }` | — | — | Offset from element's top-left corner |
+---
+
+## Mouse & Click
+
+### `click`
+
+Click on an element. Cursor glides to element, then clicks.
+
+```typescript
+{ type: 'click', selector: string, offset?: { x: number, y: number } }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for target element |
+| `offset` | `{ x, y }` | — | — | Offset from element's top-left corner |
+
+---
+
+### `right-click`
+
+Right-click on an element. Shows green click highlight.
+
+```typescript
+{ type: 'right-click', selector: string, offset?: { x: number, y: number } }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for target element |
+| `offset` | `{ x, y }` | — | — | Offset from element's top-left corner |
+
+---
+
+### `hover`
+
+Move cursor to an element without clicking.
+
+```typescript
+{ type: 'hover', selector: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for target element |
+
+---
+
+### `mouse-move`
+
+Move cursor to absolute viewport coordinates.
+
+```typescript
+{ type: 'mouse-move', x: number, y: number, steps?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `x` | number | — | ✅ | X coordinate in pixels |
+| `y` | number | — | ✅ | Y coordinate in pixels |
+| `steps` | number | `10` | — | Intermediate steps (smoother = more steps) |
+
+---
+
+### `mouse-click`
+
+Click at absolute coordinates.
+
+```typescript
+{ type: 'mouse-click', x: number, y: number, button?: 'left' | 'right' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `x` | number | — | ✅ | X coordinate in pixels |
+| `y` | number | — | ✅ | Y coordinate in pixels |
+| `button` | string | `'left'` | — | Mouse button |
+
+---
+
+### `fill`
+
+Set an input element's value directly, bypassing keystroke simulation.
+
+```typescript
+{ type: 'fill', selector: string, text: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for the input element |
+| `text` | string | — | ✅ | Text to set as the value |
+
+---
+
+### `select`
+
+Select an option in a dropdown element.
+
+```typescript
+{ type: 'select', selector: string, value: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for the select element |
+| `value` | string | — | ✅ | Option value to select |
+
+---
+
+### `drag`
+
+Drag from one element or coordinate to another.
+
+```typescript
+{ type: 'drag', from: string | { x, y }, to: string | { x, y }, steps?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `from` | string or `{ x, y }` | — | ✅ | Source element selector or coordinates |
+| `to` | string or `{ x, y }` | — | ✅ | Target element selector or coordinates |
+| `steps` | number | `10` | — | Intermediate movement steps |
+
+---
+
+## Waiting
+
+### `wait`
+
+Pause for a specified duration.
+
+```typescript
+{ type: 'wait', ms: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `ms` | number | — | ✅ | Duration in milliseconds |
+
+---
+
+### `wait-for`
+
+Wait for an element to appear, text to show, or a condition to be met.
+
+```typescript
+{ type: 'wait-for', selector?: string, text?: string, fn?: string, timeout?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | * | CSS selector to wait for |
+| `text` | string | — | * | Text content to wait for |
+| `fn` | string | — | * | JavaScript condition (must return truthy) |
+| `timeout` | number | `10000` | — | Max wait time in ms |
+
+*One of `selector`, `text`, or `fn` is required.*
+
+---
+
+### `scroll-to`
+
+Scroll an element into view.
+
+```typescript
+{ type: 'scroll-to', selector: string }
+```
+
+---
+
+## Obsidian Integration
+
+### `command`
+
+Execute an Obsidian command by ID.
+
+```typescript
+{ type: 'command', id: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `id` | string | — | ✅ | Command ID (e.g. `my-plugin:show-task-list`) |
+
+---
+
+### `open-file`
+
+Open a file in the editor by basename.
+
+```typescript
+{ type: 'open-file', name: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | File basename (without `.md` extension) |
+
+---
+
+### `focus-editor`
+
+Click the active editor to focus it.
+
+```typescript
+{ type: 'focus-editor' }
+```
+
+No parameters.
+
+---
+
+## Scrolling
+
+### `scroll`
+
+Scroll an element up or down.
+
+```typescript
+{ type: 'scroll', selector: string, direction: 'up' | 'down', amount?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | ✅ | CSS selector for scrollable element |
+| `direction` | string | — | ✅ | `'up'` or `'down'` |
+| `amount` | number | `1` | — | Number of scroll ticks |
+
+---
+
+## JavaScript Evaluation
+
+### `evaluate`
+
+Run arbitrary JavaScript in the page context.
+
+```typescript
+{ type: 'evaluate', fn: string, description?: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `fn` | string | — | ✅ | JavaScript code to execute |
+| `description` | string | — | — | Human-readable description (logged) |
+
+::: warning
+The `fn` parameter is **raw JavaScript**, not TypeScript. Do not use `as` casts, type annotations, or interfaces.
+:::
+
+---
+
+## Cursor Control
+
+### `cursor-hide`
+
+Hide the DOM cursor overlay.
+
+```typescript
+{ type: 'cursor-hide' }
+```
+
+No parameters.
+
+---
+
+### `cursor-show`
+
+Show the DOM cursor after hiding.
+
+```typescript
+{ type: 'cursor-show' }
+```
+
+No parameters.
+
+---
+
+## Overlays & Annotations
+
+### `overlay-show`
+
+Show a keyboard annotation overlay.
+
+```typescript
+{ type: 'overlay-show', text: string, duration?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `text` | string | — | ✅ | Text to display (key names auto-styled) |
+| `duration` | number | `2000` | — | Duration in milliseconds |
+
+---
+
+### `overlay-hide`
+
+Hide the annotation overlay immediately.
+
+```typescript
+{ type: 'overlay-hide' }
+```
+
+No parameters.
+
+---
+
+## Screenshots
+
+### `screenshot`
+
+Capture a named screenshot.
+
+```typescript
+{ type: 'screenshot', name: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | Screenshot name (used in filename) |
+
+---
+
+## Transitions
+
+### `transition`
+
+Mark a scene transition.
+
+```typescript
+{ type: 'transition', style: 'fade' | 'cut' | 'dissolve', duration?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `style` | string | — | ✅ | Transition style |
+| `duration` | number | `0.5` | — | Duration in seconds |
+
+## Obsidian-Specific Actions
+
+### `open-command-palette`
+
+Open Obsidian's command palette.
+
+```typescript
+{ type: 'open-command-palette' }
+```
+
+No parameters. Equivalent to pressing Cmd+P (Mac) or Ctrl+P (Windows/Linux).
+
+---
+
+### `open-switcher`
+
+Open the quick file switcher.
+
+```typescript
+{ type: 'open-switcher' }
+```
+
+No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
+
+---
+
+### `toggle-view`
+
+Toggle between source mode and live preview.
+
+```typescript
+{ type: 'toggle-view', mode?: 'source' | 'preview' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `mode` | string | (toggle) | — | Set mode explicitly, or omit to toggle |
+
+---
+
+### `focus-sidebar`
+
+Focus a sidebar panel.
+
+```typescript
+{ type: 'focus-sidebar', side?: 'left' | 'right' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `side` | string | `'left'` | — | Which sidebar to focus |
+
+---
+
+### `open-panel`
+
+Open a sidebar panel by name.
+
+```typescript
+{ type: 'open-panel', panel: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `panel` | string | — | ✅ | Panel name: `backlinks`, `outline`, `tags`, `bookmarks`, `graph`, `search` |
+
+## Helper Actions
+
+### `open-and-focus`
+
+Open a file, wait for load, and focus the editor. Combines `open-file` + `wait` + `focus-editor`.
+
+```typescript
+{ type: 'open-and-focus', name: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | File basename (without `.md` extension) |
+
+---
+
+### `type-in-file`
+
+Open a file, focus editor, and type text. Combines `open-file` + `wait` + `focus-editor` + `type`.
+
+```typescript
+{ type: 'type-in-file', name: string, text: string, delay?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | File basename |
+| `text` | string | — | ✅ | Text to type |
+| `delay` | number | `50` | — | Milliseconds between characters |
+
+---
+
+### `move-cursor-to`
+
+Animate cursor to a target element or coordinates.
+
+```typescript
+{ type: 'move-cursor-to', selector?: string, x?: number, y?: number }
+```

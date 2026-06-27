@@ -1,0 +1,143 @@
+/**
+ * Custom VitePress theme — Obsidian-inspired dark, clean, minimal.
+ */
+
+:root {
+  /* Obsidian palette */
+  --vp-c-brand-1: #a855f7;
+  --vp-c-brand-2: #9333ea;
+  --vp-c-brand-3: #7e22ce;
+  --vp-c-brand-soft: rgba(168, 85, 247, 0.14);
+
+  /* Typography */
+  --vp-font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
+    'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', Consolas,
+    'Liberation Mono', Menlo, monospace;
+}
+
+.dark {
+  --vp-c-bg: #1e1e2e;
+  --vp-c-bg-alt: #181825;
+  --vp-c-bg-elv: #252536;
+  --vp-c-bg-soft: #313244;
+  --vp-sidebar-bg-color: #181825;
+  --vp-nav-bg-color: rgba(24, 24, 37, 0.85);
+  --vp-c-text-1: #cdd6f4;
+  --vp-c-text-2: #a6adc8;
+  --vp-c-text-3: #7f849c;
+  --vp-c-divider: #313244;
+  --vp-c-green: #a6e3a1;
+  --vp-c-yellow: #f9e2af;
+  --vp-c-red: #f38ba8;
+  --vp-c-blue: #89b4fa;
+}
+
+/* Hero section styling */
+.VPHero .VPImage {
+  max-height: 160px;
+}
+
+.VPHero .name {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.VPHero .text {
+  color: var(--vp-c-brand-1);
+}
+
+/* Code blocks — Obsidian-like */
+.vp-doc div[class*='language-'] {
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+}
+
+/* Inline code — subtle highlight */
+.vp-doc :not(pre) > code {
+  background: var(--vp-c-bg-soft);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.875em;
+}
+
+/* Feature cards */
+.VPFeature {
+  border-radius: 12px;
+  border: 1px solid var(--vp-c-divider);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.VPFeature:hover {
+  border-color: var(--vp-c-brand-1);
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.08);
+}
+
+/* Sidebar — clean minimal */
+.VPSidebar {
+  border-right: 1px solid var(--vp-c-divider);
+}
+
+.VPSidebar .group .title {
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Header bar */
+.VPNav {
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+/* Badges */
+.badge {
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge.tip {
+  background: rgba(166, 227, 161, 0.15);
+  color: #a6e3a1;
+}
+
+.badge.warning {
+  background: rgba(249, 226, 175, 0.15);
+  color: #f9e2af;
+}
+
+.badge.info {
+  background: rgba(137, 180, 250, 0.15);
+  color: #89b4fa;
+}
+
+/* Custom container (Obsidian callout style) */
+.vp-doc .custom-block {
+  border-radius: 8px;
+  border-left-width: 3px;
+}
+
+.vp-doc .custom-block.tip {
+  border-color: #a6e3a1;
+}
+
+.vp-doc .custom-block.warning {
+  border-color: #f9e2af;
+}
+
+.vp-doc .custom-block.danger {
+  border-color: #f38ba8;
+}
+
+/* Tables */
+.vp-doc table {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--vp-c-divider);
+}
+
+.vp-doc th {
+  background: var(--vp-c-bg-soft);
+  font-weight: 600;
+}
