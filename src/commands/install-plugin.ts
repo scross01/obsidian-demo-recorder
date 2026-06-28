@@ -151,3 +151,127 @@ async function applyPluginSettings(
     }
   }, settings);
 }
+
+/**
+ * Install community themes via Obsidian's Appearance settings.
+ *
+ * Uses Obsidian's built-in theme browser to search, download, and apply
+ * community themes — no external downloads needed.
+ *
+ * Verified DOM structure (Obsidian 1.12.7):
+ *   - Settings modal: .modal.mod-settings
+ *   - Appearance nav: .vertical-tab-nav-item[data-setting-id="appearance"]
+ *   - Manage button: button with text "Manage"
+ *   - Theme browser: .community-modal
+ *   - Search input: .community-modal input[type="search"]
+ *   - Theme items: .community-item
+ */
+export async function installThemes(
+  page: Page,
+  themeIds: string[],
+  pluginTimeout = 30_000,
+): Promise<void> {
+  if (themeIds.length === 0) return;
+
+  for (const themeId of themeIds) {
+    await installOneTheme(page, themeId, pluginTimeout);
+  }
+}
+
+async function installOneTheme(
+  page: Page,
+  themeId: string,
+  timeout: number,
+): Promise<void> {
+  // Open Settings
+  await page.evaluate(() => {
+    (window as any).app.commands.executeCommandById('app:open-settings');
+  });
+  await page.waitForSelector('.modal', { timeout: 5_000 });
+  await page.waitForTimeout(500);
+
+  // Click "Appearance" in the settings nav
+  const appearanceNav = page.locator('.vertical-tab-nav-item', {
+    hasText: 'Appearance',
+  });
+  if (await appearanceNav.isVisible().catch(() => false)) {
+    await appearanceNav.click();
+    await page.waitForTimeout(500);
+  }
+
+  // Click "Manage" to open the community theme browser
+  const manageBtn = page.locator('.community-manage button, button', {
+    hasText: 'Manage',
+  }).first();
+  if (await manageBtn.isVisible().catch(() => false)) {
+    await manageBtn.click();
+    await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
+    await page.waitForTimeout(1000);
+  } else {
+    const browseBtn = page.locator('.modal button', { hasText: 'Browse' }).first();
+    if (await browseBtn.isVisible().catch(() => false)) {
+      await browseBtn.click();
+      await page.waitForTimeout(1000);
+    }
+  }
+
+  // Search for the theme in the community theme browser
+  const searchInput = page.locator('.modal input[type="search"]').first();
+  if (await searchInput.isVisible().catch(() => false)) {
+    await searchInput.fill(themeId);
+    await page.waitForTimeout(3000);
+  }
+
+  // Find the theme in search results
+  const themeItem = page.locator('.community-item').filter({
+    has: page.locator('.community-item-name, .community-item-title', { hasText: themeId }),
+  }).first();
+
+  if (await themeItem.isVisible().catch(() => false)) {
+    await themeItem.click();
+    await page.waitForTimeout(1500);
+
+    // Click "Install" button
+    const installBtn = page.locator('.mod-cta, .install-button', { hasText: 'Install' }).first();
+    if (await installBtn.isVisible().catch(() => false)) {
+      await installBtn.click();
+
+      // Wait for install to complete — button text changes to "Use" or "Apply"
+      await page.waitForFunction(
+        () => {
+          const btns = Array.from(document.querySelectorAll('.mod-cta, button'));
+          return btns.some((btn) => {
+            const text = (btn.textContent || '').toLowerCase();
+            return text.includes('use') || text.includes('apply');
+          });
+        },
+        { timeout },
+      );
+      await page.waitForTimeout(500);
+
+      // Click "Use" or "Apply" to activate the theme
+      const useBtn = page.locator('.mod-cta, button').filter({
+        hasText: /^(Use|Apply)$/,
+      }).first();
+      if (await useBtn.isVisible().catch(() => false)) {
+        await useBtn.click();
+        await page.waitForTimeout(1000);
+      }
+    }
+  } else {
+    throw new Error(`Theme "${themeId}" not found in community themes search results`);
+  }
+
+  // Close settings
+  await page.evaluate(() => {
+    document.querySelectorAll('.notice-container .notice').forEach((n) => n.remove());
+  });
+  await page.waitForTimeout(200);
+  const closeBtn = page.locator('.modal-close-button').first();
+  if (await closeBtn.isVisible().catch(() => false)) {
+    await closeBtn.click({ force: true }).catch(() => {
+      page.keyboard.press('Escape');
+    });
+  }
+  await page.waitForTimeout(300);
+}

@@ -6,7 +6,7 @@ import { launchObsidian } from '../harness.js';
 import { SceneRunner } from '../runner.js';
 import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
-import { installPlugins } from './install-plugin.js';
+import { installPlugins, installThemes } from './install-plugin.js';
 
 function loadVaultConfig(configPath: string): any {
   const ext = path.extname(configPath).toLowerCase();
@@ -87,6 +87,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   };
   const scriptPlugins = setup?.plugins ?? [];
   const scriptPluginSettings = setup?.pluginSettings as Record<string, unknown> | undefined;
+  const scriptThemes = setup?.themes ?? [];
   const width = setup?.windowSize?.width ?? (opts.resolution || '1024x640').split('x').map(Number)[0];
   const height = setup?.windowSize?.height ?? (opts.resolution || '1024x640').split('x').map(Number)[1];
 
@@ -146,6 +147,8 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     // Defer screencast start when there are plugins to install, so the
     // recording only captures the actual demo — not the setup phase.
     const hasPlugins = scriptPlugins.length > 0;
+    const hasThemes = scriptThemes.length > 0;
+    const hasSetup = hasPlugins || hasThemes;
 
     const launchResult = await launchObsidian({
       vaultDir,
@@ -162,9 +165,15 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       pluginTimeout: Number(opts.pluginTimeout),
       frameDuplication: opts.frameDuplication !== false,
       logLevel,
-      deferRecording: hasPlugins,
+      deferRecording: hasSetup,
     });
     ({ browser, page, cleanup } = launchResult);
+
+    // Install community themes via Obsidian's Appearance settings
+    if (scriptThemes.length > 0) {
+      log('normal', `🎨 Installing ${scriptThemes.length} theme(s)...`);
+      await installThemes(page, scriptThemes, Number(opts.pluginTimeout));
+    }
 
     // Install community plugins via Obsidian's UI
     if (scriptPlugins.length > 0) {
@@ -223,7 +232,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     await runner.init();
 
     // Start the screencast now that setup is complete
-    if (hasPlugins) {
+    if (hasSetup) {
       await launchResult.startRecording();
     }
 

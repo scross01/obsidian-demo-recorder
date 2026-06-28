@@ -67,6 +67,7 @@ export interface ScriptSetup {
   };
   plugins?: string[];
   pluginSettings?: Record<string, unknown>;
+  themes?: string[];
   theme?: string;
   settings?: ObsidianSettings;
   corePlugins?: Record<string, boolean>;
