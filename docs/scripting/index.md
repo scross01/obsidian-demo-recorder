@@ -2,6 +2,15 @@
 
 Scripts describe what happens during a recording. Each script is a sequence of **scenes**, and each scene is a sequence of **actions**.
 
+::: tip Run from any directory
+Scripts can be written and recorded from any project directory. You don't need to add `obsidian-demo-recorder` to your project's dependencies — just run `obsidian-demo-recorder record script.ts` from your plugin project and the import will resolve automatically.
+
+```bash
+# From your plugin project directory
+obsidian-demo-recorder record scripts/demo.ts --plugin-path .obsidian/plugins/my-plugin
+```
+:::
+
 ## Script structure
 
 ```typescript

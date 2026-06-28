@@ -2,6 +2,15 @@
 
 Record your first Obsidian demo in under 5 minutes.
 
+::: tip Record from your plugin project
+You can write and record scripts directly from your plugin project directory — no need to copy files or install `obsidian-demo-recorder` as a dependency.
+
+```bash
+cd ~/Development/my-plugin
+obsidian-demo-recorder record scripts/demo.ts --plugin-path .obsidian/plugins/my-plugin
+```
+:::
+
 ## 1. Create a script
 
 Create a file called `hello.ts`:

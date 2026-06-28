@@ -1,19 +1,19 @@
 # Installation
 
-Demo Recorder for Obsidian is a Node.js CLI tool. It requires **Node.js** ≥ 18, **Obsidian**, and **ffmpeg** on your system.
+Demo Recorder for Obsidian is a Node.js CLI tool. It requires **Node.js** ≥ 22, **Obsidian**, and **ffmpeg** on your system.
 
 ## Prerequisites
 
 | Requirement | Check | Notes |
 |-------------|-------|-------|
-| **Node.js** ≥ 18 | `node --version` | |
+| **Node.js** ≥ 22 | `node --version` | |
 | **Obsidian** | `ls /Applications/Obsidian.app` | |
 | **ffmpeg** | `ffmpeg -version` | |
 | **Internet** | — | Required if using `setup.plugins` |
 
 ## Install from GitHub
 
-Clone and link globally:
+Clone, install, and link globally:
 
 ```bash
 git clone https://github.com/scross01/obsidian-demo-recorder.git
@@ -28,6 +28,16 @@ This makes the `obsidian-demo-recorder` command available globally:
 obsidian-demo-recorder record demo.ts
 ```
 
+::: tip Works from any directory
+You can run `obsidian-demo-recorder` from any project directory — scripts that `import { defineScript } from 'obsidian-demo-recorder'` will resolve correctly without needing to install the tool as a dependency in your project.
+
+```bash
+# Example: recording a script in a plugin project
+cd ~/Development/my-plugin
+obsidian-demo-recorder record scripts/demo.ts --plugin-path .obsidian/plugins/my-plugin
+```
+:::
+
 ## Verify
 
 ```bash
@@ -38,7 +48,7 @@ obsidian-demo-recorder doctor
 The `doctor` command checks all prerequisites and reports any issues:
 
 ```
-✅ Node.js 20.11.0
+✅ Node.js 22.0.0
 ✅ Obsidian 1.7.7 at /Applications/Obsidian.app
 ✅ ffmpeg 7.0.1
 ✅ CDP port 9333 available
