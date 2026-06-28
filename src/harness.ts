@@ -151,7 +151,7 @@ export async function stopScreencast(
 
 export async function launchObsidian(
   config: HarnessConfig,
-): Promise<{ browser: Browser; page: Page; cleanup: () => Promise<void> }> {
+): Promise<{ browser: Browser; page: Page; cleanup: () => Promise<void>; startRecording: () => Promise<void> }> {
   const log = createLogger(config.logLevel ?? 'normal');
 
   await killObsidianOnCDP(config.cdpPort);
@@ -200,8 +200,17 @@ export async function launchObsidian(
       `http://127.0.0.1:${config.cdpPort}`,
     );
     const contexts = browser.contexts();
-    const page =
-      contexts[0]?.pages()[0] ?? (await contexts[0]!.newPage());
+    // Wait for Electron to create its main window — don't try newPage()
+    // because Electron's CDP doesn't support Target.createTarget.
+    let page = contexts[0]?.pages()[0];
+    if (!page) {
+      const deadline = Date.now() + 15_000;
+      while (!page && Date.now() < deadline) {
+        await sleep(500);
+        page = contexts[0]?.pages()[0];
+      }
+      if (!page) throw new Error('Obsidian did not create a window within 15s');
+    }
 
     await page.setViewportSize({ width: config.width, height: config.height });
     await page.evaluate(
@@ -222,18 +231,25 @@ export async function launchObsidian(
     );
     await sleep(1_000);
 
-    const trustBtn = page.locator(
-      '.modal-button-container button, .modal button',
-      { hasText: 'Trust author and enable plugins' },
-    );
-    const visible = await trustBtn
-      .first()
-      .waitFor({ state: 'visible', timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (visible) {
-      await trustBtn.first().click().catch(() => { });
-      await sleep(500);
+    // Dismiss any startup modals: trust dialog, restricted mode, release notes, etc.
+    // Obsidian may show "Trust author and enable plugins" or "Restricted mode" dialogs
+    // that block community plugin access until dismissed.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const trustBtn = page.locator(
+        '.modal-button-container button, .modal button',
+        { hasText: /trust|enable|done|restricted/i },
+      );
+      const btnVisible = await trustBtn
+        .first()
+        .waitFor({ state: 'visible', timeout: 3_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (btnVisible) {
+        await trustBtn.first().click().catch(() => { });
+        await sleep(500);
+      } else {
+        break;
+      }
     }
 
     await page.waitForSelector('.workspace-leaf', { timeout: 30_000 });
@@ -253,22 +269,32 @@ export async function launchObsidian(
     });
     await sleep(300);
 
-    ffmpegProcess = startFfmpeg(
-      config.outputPath,
-      config.fps,
-      config.width,
-      config.height,
-    );
     cdpSession = await page.context().newCDPSession(page);
-    await startScreencast(
-      cdpSession,
-      ffmpegProcess,
-      config.fps,
-      config.frameDuplication,
-    );
 
-    log('normal', `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`);
-    log('normal', `📁 Output → ${path.relative(process.cwd(), config.outputPath)}`);
+    /** Start the screencast + ffmpeg pipeline. */
+    const doStartRecording = async () => {
+      if (!cdpSession || ffmpegProcess) return; // already started or no session
+      ffmpegProcess = startFfmpeg(
+        config.outputPath,
+        config.fps,
+        config.width,
+        config.height,
+      );
+      await startScreencast(
+        cdpSession,
+        ffmpegProcess,
+        config.fps,
+        config.frameDuplication,
+      );
+      log('normal', `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`);
+      const rel = path.relative(process.cwd(), config.outputPath);
+      log('normal', `📁 Output → ${path.isAbsolute(rel) ? rel : `./${rel}`}`);
+    };
+
+    if (!config.deferRecording) {
+      await doStartRecording();
+    }
+
     log('normal', '✅ Obsidian ready for recording');
 
     const cleanup = async () => {
@@ -304,7 +330,7 @@ export async function launchObsidian(
     process.on('SIGTERM', handleSignal);
     process.on('SIGINT', handleSignal);
 
-    return { browser, page, cleanup };
+    return { browser, page, cleanup, startRecording: doStartRecording };
   } catch (err) {
     if (cdpSession && ffmpegProcess) {
       await stopScreencast(cdpSession, ffmpegProcess).catch(() => { });

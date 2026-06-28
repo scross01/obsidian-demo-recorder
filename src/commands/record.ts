@@ -4,7 +4,7 @@ import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
 import { launchObsidian } from '../harness.js';
 import { SceneRunner } from '../runner.js';
-import { setupVault } from '../vault.js';
+import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
 import { installPlugins } from './install-plugin.js';
 
@@ -15,6 +15,11 @@ function loadVaultConfig(configPath: string): any {
     return yamlLoad(raw);
   }
   return JSON.parse(raw);
+}
+
+function relPath(p: string): string {
+  const r = path.relative(process.cwd(), p);
+  return path.isAbsolute(r) ? r : `./${r}`;
 }
 
 function formatDuration(ms: number): string {
@@ -91,9 +96,20 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   let page: any;
   let cleanup: (() => Promise<void>) | undefined;
   try {
+    if (opts.pluginPath) {
+      log('normal', `🔌 Loading plugin: ${path.basename(opts.pluginPath)}`);
+    }
+
     if (opts.vault) {
       vaultDir = tmpVault;
       fs.cpSync(opts.vault, tmpVault, { recursive: true });
+
+      // Handle --plugin-path when using --vault
+      if (opts.pluginPath) {
+        const pluginId = path.basename(opts.pluginPath);
+        installPlugin(tmpVault, pluginId, opts.pluginPath);
+        registerPlugin(tmpVault, pluginId);
+      }
     } else if (opts.vaultConfig) {
       const config = loadVaultConfig(opts.vaultConfig);
       vaultDir = tmpVault;
@@ -123,6 +139,14 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       });
     }
 
+    if (opts.pluginPath) {
+      log('normal', `✅ Plugin loaded: ${path.basename(opts.pluginPath)}`);
+    }
+
+    // Defer screencast start when there are plugins to install, so the
+    // recording only captures the actual demo — not the setup phase.
+    const hasPlugins = scriptPlugins.length > 0;
+
     const launchResult = await launchObsidian({
       vaultDir,
       userDataDir: opts.vault
@@ -138,33 +162,55 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       pluginTimeout: Number(opts.pluginTimeout),
       frameDuplication: opts.frameDuplication !== false,
       logLevel,
+      deferRecording: hasPlugins,
     });
     ({ browser, page, cleanup } = launchResult);
 
-    // Hide UI elements per setup config
-    if (setup?.hideLeftSidebar || setup?.hideRibbon || setup?.hideStatusBar) {
-      await page.evaluate((s: any) => {
-        if (s.hideLeftSidebar) {
-          const el = document.querySelector('.workspace-split.mod-left-split');
-          if (el) (el as HTMLElement).style.display = 'none';
-        }
-        if (s.hideRibbon) {
-          const el = document.querySelector('.workspace-ribbon');
-          if (el) (el as HTMLElement).style.display = 'none';
-        }
-        if (s.hideStatusBar) {
-          const el = document.querySelector('.status-bar');
-          if (el) (el as HTMLElement).style.display = 'none';
-        }
-      }, setup);
-      await page.waitForTimeout(300);
-    }
-
     // Install community plugins via Obsidian's UI
     if (scriptPlugins.length > 0) {
-      log('normal', `\n  📦 Installing ${scriptPlugins.length} plugin(s)...`);
+      log('normal', `📦 Installing ${scriptPlugins.length} plugin(s)...`);
       await installPlugins(page, scriptPlugins, scriptPluginSettings, Number(opts.pluginTimeout));
     }
+
+    // Reset layout: close all open pages, configure sidebars per ScriptSetup
+    await page.evaluate((s: any) => {
+      const app = (window as any).app;
+      if (!app?.workspace) return;
+
+      // Close all open leaves (tabs)
+      const leaves = app.workspace.getLeavesOfType('markdown');
+      for (const leaf of leaves) {
+        leaf.detach();
+      }
+
+      // Hide left sidebar per ScriptSetup config
+      if (s.hideLeftSidebar) {
+        const el = document.querySelector('.workspace-split.mod-left-split');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+
+      // Hide right sidebar per ScriptSetup config
+      if (s.hideRightSidebar) {
+        const el = document.querySelector('.workspace-split.mod-right-split');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+
+      // Hide ribbon and status bar per ScriptSetup config
+      if (s.hideRibbon) {
+        const el = document.querySelector('.workspace-ribbon');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+      if (s.hideStatusBar) {
+        const el = document.querySelector('.status-bar');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+    }, {
+      hideLeftSidebar: setup?.hideLeftSidebar ?? true,
+      hideRightSidebar: setup?.hideRightSidebar ?? true,
+      hideRibbon: setup?.hideRibbon ?? true,
+      hideStatusBar: setup?.hideStatusBar ?? true,
+    });
+    await page.waitForTimeout(300);
 
     const runner = new SceneRunner(page, {
       outputDir,
@@ -172,6 +218,14 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       screenshots: opts.screenshots || false,
       logLevel,
     });
+
+    // Inject cursor overlay and keyboard overlay before recording
+    await runner.init();
+
+    // Start the screencast now that setup is complete
+    if (hasPlugins) {
+      await launchResult.startRecording();
+    }
 
     const startTime = Date.now();
 
@@ -181,7 +235,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
 
     for (let i = 0; i < script.scenes.length; i++) {
       const scene = script.scenes[i];
-      log('normal', `\n  ▶ Scene ${i + 1}/${script.scenes.length}: ${scene.name}`);
+      log('normal', `\n▶ Scene ${i + 1}/${script.scenes.length}: ${scene.name}`);
       await runner.runScene(scene);
     }
 
@@ -198,11 +252,11 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     log('normal', `  • Actions:     ${stats.totalActions}`);
     log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
     log('normal', `  • Elapsed:     ${formatDuration(elapsed)}`);
-    log('normal', `\n✅ Recording complete: ${path.relative(process.cwd(), outputPath)}`);
+    log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
     if (opts.partial) {
-      console.log(`📁 Partial video may be available: ${path.relative(process.cwd(), outputPath)}`);
+      console.log(`📁 Partial video may be available: ${relPath(outputPath)}`);
     }
     process.exitCode = 1;
   } finally {

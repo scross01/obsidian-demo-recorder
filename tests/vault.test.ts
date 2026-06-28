@@ -51,4 +51,25 @@ describe('setupVault', () => {
     const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
     expect(corePlugins).toEqual({ sync: true });
   });
+
+  it('adds plugin id to community-plugins.json when installing a plugin', () => {
+    const src = path.join(os.tmpdir(), `fp-${Date.now()}`);
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'main.js'), '// p');
+    fs.writeFileSync(path.join(src, 'manifest.json'), '{}');
+    setupVault(tmpDir, { files: [], plugin: { id: 'todoseq', sourceDir: src } });
+    const communityPlugins = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, '.obsidian', 'community-plugins.json'), 'utf8'),
+    );
+    expect(communityPlugins).toContain('todoseq');
+    fs.rmSync(src, { recursive: true, force: true });
+  });
+
+  it('creates community-plugins.json as empty array when no plugin', () => {
+    setupVault(tmpDir, { files: [] });
+    const communityPlugins = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, '.obsidian', 'community-plugins.json'), 'utf8'),
+    );
+    expect(communityPlugins).toEqual([]);
+  });
 });

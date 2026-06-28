@@ -1,12 +1,12 @@
 {
   "name": "obsidian-demo-recorder",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Record scripted Obsidian interactions to MP4/GIF",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "odr": "bin/odr"
+    "obsidian-demo-recorder": "bin/obsidian-demo-recorder"
   },
   "scripts": {
     "build": "tsup",

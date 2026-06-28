@@ -12,7 +12,7 @@ export async function injectOverlay(page: Page): Promise<void> {
         bottom: 40px;
         left: 50%;
         transform: translateX(-50%);
-        z-index: 99999;
+        z-index: 2147483647;
         pointer-events: none;
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro', 'Segoe UI', sans-serif;
         font-size: 18px;

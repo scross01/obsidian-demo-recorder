@@ -16,9 +16,10 @@ export async function injectCursor(page: Page): Promise<void> {
         position: fixed;
         top: 0; left: 0;
         width: 24px; height: 28px;
-        z-index: 9999999;
+        z-index: 2147483647;
         pointer-events: none;
-        transition: left 0.15s ease-out, top 0.15s ease-out;
+        opacity: 0;
+        transition: left 0.15s ease-out, top 0.15s ease-out, opacity 0.2s ease-in;
         will-change: left, top;
       `;
       cursor.innerHTML = svg;
@@ -46,6 +47,7 @@ export async function moveCursor(page: Page, x: number, y: number): Promise<void
     ({ x, y }) => {
       const el = document.getElementById('odr-cursor');
       if (!el) return;
+      el.style.opacity = '1';
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
     },
@@ -72,6 +74,7 @@ export async function moveCursorToElement(
 
       const cursor = document.getElementById('odr-cursor');
       if (cursor) {
+        cursor.style.opacity = '1';
         cursor.style.left = `${x}px`;
         cursor.style.top = `${y}px`;
       }
@@ -101,7 +104,7 @@ export async function showClickHighlight(
         width: 40px; height: 40px;
         border-radius: 50%;
         border: 2px solid ${color};
-        z-index: 9999998;
+        z-index: 2147483647;
         pointer-events: none;
         animation: ${clickPrefix}-ripple 0.4s ease-out forwards;
       `;
@@ -114,7 +117,7 @@ export async function showClickHighlight(
         width: 8px; height: 8px;
         border-radius: 50%;
         background: ${color};
-        z-index: 9999998;
+        z-index: 2147483647;
         pointer-events: none;
         animation: ${clickPrefix}-dot 0.35s ease-out forwards;
       `;

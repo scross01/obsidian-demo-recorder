@@ -72,6 +72,7 @@ export interface ScriptSetup {
   corePlugins?: Record<string, boolean>;
   windowSize?: { width: number; height: number };
   hideLeftSidebar?: boolean;
+  hideRightSidebar?: boolean;
   hideRibbon?: boolean;
   hideStatusBar?: boolean;
 }
@@ -127,6 +128,8 @@ export interface HarnessConfig {
   pluginTimeout?: number;
   frameDuplication?: boolean;
   logLevel?: LogLevel;
+  /** If true, defer screencast start until startRecording() is called. */
+  deferRecording?: boolean;
 }
 
 export function macros<T extends (...args: any[]) => Action[]>(

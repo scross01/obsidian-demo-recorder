@@ -8,6 +8,7 @@ const DEFAULT_APP_CONFIG = {
   alwaysUpdateLinks: true,
   readableLineLength: true,
   promptDelete: false,
+  communityPluginsEnabled: true,
 };
 
 const DEFAULT_APPEARANCE_CONFIG = {
@@ -64,8 +65,16 @@ export function setupVault(dir: string, config: VaultConfig): void {
     JSON.stringify(corePlugins, null, 2),
   );
 
+  // Pre-enable community plugins (restricted mode OFF) so Obsidian
+  // doesn't show a trust dialog that blocks automated plugin installation.
+  const communityPluginsPath = path.join(obsidianDir, 'community-plugins.json');
+  if (!fs.existsSync(communityPluginsPath)) {
+    fs.writeFileSync(communityPluginsPath, '[]');
+  }
+
   if (config.plugin) {
     installPlugin(dir, config.plugin.id, config.plugin.sourceDir);
+    registerPlugin(dir, config.plugin.id);
   }
 }
 
@@ -77,5 +86,18 @@ export function installPlugin(vaultDir: string, pluginId: string, sourceDir: str
     if (file.endsWith('.js') || file.endsWith('.json') || file.endsWith('.css')) {
       fs.copyFileSync(path.join(sourceDir, file), path.join(pluginDir, file));
     }
+  }
+}
+
+/** Register a plugin in community-plugins.json so Obsidian auto-enables it. */
+export function registerPlugin(vaultDir: string, pluginId: string): void {
+  const communityPluginsPath = path.join(vaultDir, '.obsidian', 'community-plugins.json');
+  let communityPlugins: string[] = [];
+  if (fs.existsSync(communityPluginsPath)) {
+    communityPlugins = JSON.parse(fs.readFileSync(communityPluginsPath, 'utf8'));
+  }
+  if (!communityPlugins.includes(pluginId)) {
+    communityPlugins.push(pluginId);
+    fs.writeFileSync(communityPluginsPath, JSON.stringify(communityPlugins, null, 2));
   }
 }

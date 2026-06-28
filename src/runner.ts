@@ -36,6 +36,14 @@ export class SceneRunner {
     this.log = createLogger(this.config.logLevel ?? 'normal');
   }
 
+  /** Inject cursor overlay and keyboard overlay into the page. Call before running scenes. */
+  async init(): Promise<void> {
+    if (this.config.showOverlays) {
+      await injectOverlay(this.page);
+    }
+    await injectCursor(this.page);
+  }
+
   /** Run an entire video script. */
   async runScript(script: VideoScript): Promise<void> {
     this.log('normal', `\n🎬 Recording: ${script.title}`);
