@@ -34,6 +34,8 @@ export default defineScript({
 | `SELECTORS.EDITOR` | `.cm-editor` | CodeMirror 6 editor root |
 | `SELECTORS.EDITOR_CONTENT` | `.cm-content` | Editable content area |
 | `SELECTORS.EDITOR_LINE` | `.cm-line` | Individual line |
+| `SELECTORS.ACTIVE_EDITOR` | `.workspace-leaf.mod-active .cm-editor` | Active leaf's editor |
+| `SELECTORS.MARKDOWN_VIEW` | `.markdown-source-view .cm-editor` | Markdown source editor |
 | `SELECTORS.SOURCE_VIEW` | `.markdown-source-view` | Source mode view |
 | `SELECTORS.PREVIEW_VIEW` | `.markdown-preview-view` | Preview mode view |
 | `SELECTORS.PREVIEW_SECTION` | `.markdown-preview-section` | Scrollable preview content |
@@ -43,23 +45,38 @@ export default defineScript({
 | Constant | CSS Selector | Description |
 |----------|-------------|-------------|
 | `SELECTORS.WORKSPACE` | `.workspace` | Main workspace |
+| `SELECTORS.WORKSPACE_LEAF` | `.workspace-leaf` | Any leaf |
 | `SELECTORS.ACTIVE_LEAF` | `.workspace-leaf.mod-active` | Active leaf |
+| `SELECTORS.WORKSPACE_SPLIT` | `.workspace-split` | Any split container |
 | `SELECTORS.LEFT_SIDEBAR` | `.workspace-split.mod-left-split` | Left sidebar |
 | `SELECTORS.RIGHT_SIDEBAR` | `.workspace-split.mod-right-split` | Right sidebar |
 | `SELECTORS.RIBBON` | `.workspace-ribbon` | Ribbon bar |
+| `SELECTORS.TITLEBAR` | `.workspace-tabs` | Tab bar area |
 | `SELECTORS.TABS` | `.workspace-tabs` | Tab container |
 | `SELECTORS.TAB_HEADER` | `.workspace-tab-header` | Individual tab |
+| `SELECTORS.TAB_HEADER_ACTIVE` | `.workspace-tab-header.is-active` | Active tab |
+| `SELECTORS.STATUS_BAR` | `.status-bar` | Status bar |
 
-### Modals
+### Sidebar
+
+| Constant | CSS Selector | Description |
+|----------|-------------|-------------|
+| `SELECTORS.SIDEBAR_HEADER` | `.workspace-leaf.mod-left-split .workspace-leaf-header` | Left sidebar header |
+| `SELECTORS.SIDEBAR_CONTENT` | `.workspace-leaf.mod-left-split .workspace-leaf-content` | Left sidebar content |
+
+### Modals & Prompts
 
 | Constant | CSS Selector | Description |
 |----------|-------------|-------------|
 | `SELECTORS.MODAL` | `.modal` | Modal dialog |
 | `SELECTORS.MODAL_CONTENT` | `.modal-content` | Modal content |
 | `SELECTORS.MODAL_CLOSE` | `.modal-close-button` | Close button |
+| `SELECTORS.MODAL_BUTTON` | `.modal-button-container button` | Modal action button |
 | `SELECTORS.SUGGESTION_CONTAINER` | `.suggestion-container` | Suggestion popup |
 | `SELECTORS.SUGGESTION` | `.suggestion` | Individual suggestion |
+| `SELECTORS.COMMAND_PALETTE` | `.prompt` | Command palette container |
 | `SELECTORS.COMMAND_PALETTE_INPUT` | `.prompt-input` | Command palette input |
+| `SELECTORS.PROMPT_INPUT` | `.prompt-input` | Prompt input (alias) |
 
 ### File Explorer
 
@@ -69,15 +86,32 @@ export default defineScript({
 | `SELECTORS.NAV_FILE` | `.nav-file` | File item |
 | `SELECTORS.NAV_FILE_TITLE` | `.nav-file-title-content` | File name text |
 | `SELECTORS.NAV_FOLDER` | `.nav-folder` | Folder item |
+| `SELECTORS.NAV_FOLDER_TITLE` | `.nav-folder-title` | Folder name text |
+| `SELECTORS.TREE_ITEM` | `.tree-item` | Generic tree item |
+| `SELECTORS.TREE_ITEM_TITLE` | `.tree-item-title` | Tree item label |
 
 ### Search
 
 | Constant | CSS Selector | Description |
 |----------|-------------|-------------|
-| `SELECTORS.SEARCH_INPUT` | `.search-input` | Search input field |
+| `SELECTORS.SEARCH_INPUT` | `.document-search-container input` | Search input field |
+| `SELECTORS.SEARCH_INPUT_ALT` | `.search-input` | Search input (alternative) |
 | `SELECTORS.SEARCH_RESULTS` | `.search-results-container` | Results container |
 
-### Content
+### Settings & Panels
+
+| Constant | CSS Selector | Description |
+|----------|-------------|-------------|
+| `SELECTORS.SETTINGS_NAV` | `.vertical-tab-nav-item` | Settings nav item |
+| `SELECTORS.SETTINGS_CONTENT` | `.vertical-tab-content` | Settings content |
+| `SELECTORS.VIEW_HEADER` | `.view-header` | View header |
+| `SELECTORS.VIEW_CONTENT` | `.view-content` | View content |
+| `SELECTORS.OUTLINE` | `.outline` | Outline panel |
+| `SELECTORS.BACKLINK_PANEL` | `.backlink-pane` | Backlinks panel |
+| `SELECTORS.GRAPH_VIEW` | `.graph-view` | Graph view |
+| `SELECTORS.CANVAS` | `.canvas-wrapper` | Canvas view |
+
+### Content Elements
 
 | Constant | CSS Selector | Description |
 |----------|-------------|-------------|

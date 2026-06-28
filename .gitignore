@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vitepress/dist/
+.vitepress/cache/
+tests/output/
+tests/**/fixtures/obsidian-user-data/
+output/
+*.mp4
+*.gif
+.hermes

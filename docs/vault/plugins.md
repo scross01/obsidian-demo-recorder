@@ -1,16 +1,30 @@
 # Plugins
 
-Configure which community plugins are enabled and their settings.
+Configure community plugins and core plugins for your recording.
 
-## Enable plugins
+## Community plugins
 
-```yaml
-plugins:
-  enabled:
-    - dataview
-    - templater
-    - calendar
-    -obsidian-tasks-plugin
+List community plugins in the `setup` block of your script. Plugins are installed automatically via Obsidian's built-in community plugin browser using Playwright UI automation.
+
+```typescript
+import { defineScript } from 'obsidian-demo-recorder';
+
+export default defineScript({
+  // ...
+  setup: {
+    plugins: ['dataview', 'templater', 'calendar'],
+    pluginSettings: {
+      dataview: {
+        enableDataviewJs: true,
+        enableInlineDataview: true,
+      },
+      templater: {
+        folder: 'Templates',
+        templates_folder: 'Templates',
+      },
+    },
+  },
+});
 ```
 
 Plugins are identified by their **directory name** (the ID shown in Obsidian's community plugin list).
@@ -20,75 +34,58 @@ Find a plugin's ID by looking at its GitHub repository URL:
 `github.com/username/obsidian-plugin-name` → ID is `obsidian-plugin-name`
 :::
 
-## Plugin settings
+## How plugin installation works
 
-Configure individual plugin settings:
+When plugins are listed in `setup.plugins`, the tool:
 
-```yaml
-plugins:
-  enabled:
-    - dataview
-    - templater
-  settings:
-    dataview:
-      enableDataviewJs: true
-      enableInlineDataview: true
-      enableInlineDataviewJs: true
-    templater:
-      folder: Templates
-      templates_folder: Templates
-```
+1. Opens Obsidian's **Settings → Community plugins** via Playwright
+2. Enables community plugins if not already enabled
+3. Opens the **Browse** tab and searches for each plugin by ID
+4. Clicks **Install**, then **Enable** once installed
+5. Applies any `pluginSettings` via Obsidian's plugin API after installation
 
-Settings are passed as-is to the plugin's `data.json`. The structure depends on each plugin — check the plugin's documentation for available settings.
+This uses Obsidian's own UI — no GitHub API or external downloads needed. An internet connection is required before recording starts.
 
-## Plugin auto-install
+::: warning
+Plugin installation happens during recording, which adds time to your script. Plan for ~5-10 seconds per plugin. The `--plugin-timeout` CLI option controls the per-plugin install timeout (default: 30s).
+:::
 
-When plugins are listed in the config, the tool automatically:
-
-1. Downloads the latest release from GitHub (if not already present)
-2. Installs `main.js`, `manifest.json`, and `styles.css` into the vault's `.obsidian/plugins/<id>/` directory
-3. Enables the plugin via `community-plugins.json`
-
-If a plugin can't be installed (no GitHub release, private repo), the tool will:
-
-1. Check if the plugin is already installed in the vault
-2. Skip installation if present
-3. Fail with a clear error if not found
+If a plugin can't be found in the community plugin search, the tool will throw an error with the plugin ID.
 
 ## Plugin from local build
 
-For testing your own plugin during development:
-
-```yaml
-plugins:
-  enabled:
-    - my-plugin
-  settings:
-    my-plugin:
-      showInSidebar: true
-```
-
-Then use the `--plugin-path` CLI option to install from your local build:
+For testing your own plugin during development, use the `--plugin-path` CLI option:
 
 ```bash
-obsidian-demo-recorder record demo.ts --vault-config vault.yaml --plugin-path ./my-plugin/dist
+obsidian-demo-recorder record demo.ts --plugin-path ./my-plugin/dist
 ```
 
-This copies `main.js`, `manifest.json`, and `styles.css` from the specified directory.
+This copies `main.js`, `manifest.json`, and `styles.css` from the specified directory into the vault's `.obsidian/plugins/<id>/` directory and enables it via `community-plugins.json`.
+
+You can combine `--plugin-path` with `setup.plugins` — local plugins are installed first, then community plugins are installed via the UI.
 
 ## Core plugins
 
-Obsidian core plugins (backlinks, outline, etc.) are controlled via Obsidian's `core-plugins.json`. Disable unwanted core plugins for a cleaner recording:
+Obsidian core plugins (backlinks, outline, etc.) are controlled via `corePlugins` — a flat `Record<string, boolean>` where `true` enables and `false` disables. Plugins not listed default to enabled (Obsidian's own behavior).
 
-```yaml
-settings:
-  corePlugins:
-    - file-explorer
-    - global-search
-    - switcher
-    - graph
-    # - backlines    # disabled
-    # - outline      # disabled
+You can set `corePlugins` either in the top-level script or in `setup` (setup takes precedence):
+
+```typescript
+// Top-level (simpler)
+corePlugins: {
+  backlinks: false,
+  outline: false,
+},
+
+// Or in setup (merged with top-level)
+setup: {
+  corePlugins: {
+    backlinks: false,
+    outline: false,
+  },
+},
 ```
+
+Only disabled plugins need to be listed. The sync plugin is always disabled by default to prevent login prompts during recording.
 
 See [Themes & Settings](/vault/themes) for the full settings reference.

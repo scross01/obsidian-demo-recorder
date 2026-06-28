@@ -1,19 +1,27 @@
 import fs from 'fs';
 import path from 'path';
+import { VaultConfig } from './types.js';
 
-export interface VaultConfig {
-  files: Array<{ path: string; content: string }>;
-  plugin?: {
-    id: string;
-    sourceDir: string;
-  };
-  settings?: Record<string, unknown>;
-}
+export type { VaultConfig } from './types.js';
 
 const DEFAULT_APP_CONFIG = {
   alwaysUpdateLinks: true,
   readableLineLength: true,
   promptDelete: false,
+};
+
+const DEFAULT_APPEARANCE_CONFIG = {
+  theme: 'obsidian',
+  baseFontSize: 16,
+};
+
+function mergeSettings(base: Record<string, unknown>, overrides?: Record<string, unknown>): Record<string, unknown> {
+  if (!overrides) return { ...base };
+  return { ...base, ...overrides };
+}
+
+const DEFAULT_CORE_PLUGINS: Record<string, boolean> = {
+  sync: false,
 };
 
 export function setupVault(dir: string, config: VaultConfig): void {
@@ -28,9 +36,32 @@ export function setupVault(dir: string, config: VaultConfig): void {
   const obsidianDir = path.join(dir, '.obsidian');
   fs.mkdirSync(obsidianDir, { recursive: true });
 
+  const appSettings = config.settings ? mergeSettings(DEFAULT_APP_CONFIG, config.settings) : DEFAULT_APP_CONFIG;
   fs.writeFileSync(
     path.join(obsidianDir, 'app.json'),
-    JSON.stringify(config.settings ?? DEFAULT_APP_CONFIG),
+    JSON.stringify(appSettings, null, 2),
+  );
+
+  const appearanceKeys = ['theme', 'baseFontSize', 'accentColor', 'cssTheme', 'monospaceFontFamily', 'interfaceFontFamily', 'translucency'] as const;
+  const appearanceSettings: Record<string, unknown> = { ...DEFAULT_APPEARANCE_CONFIG };
+  if (config.settings) {
+    for (const key of appearanceKeys) {
+      if (config.settings[key] !== undefined) {
+        appearanceSettings[key] = config.settings[key];
+      }
+    }
+  }
+  fs.writeFileSync(
+    path.join(obsidianDir, 'appearance.json'),
+    JSON.stringify(appearanceSettings, null, 2),
+  );
+
+  const corePlugins = config.corePlugins
+    ? { ...DEFAULT_CORE_PLUGINS, ...config.corePlugins }
+    : DEFAULT_CORE_PLUGINS;
+  fs.writeFileSync(
+    path.join(obsidianDir, 'core-plugins.json'),
+    JSON.stringify(corePlugins, null, 2),
   );
 
   if (config.plugin) {

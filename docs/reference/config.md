@@ -12,51 +12,70 @@ defineScript({
   height: number,                // Viewport height in pixels
   fps: number,                   // Frames per second
 
+  // ── Core plugins (top-level, merged with setup.corePlugins) ──
+  corePlugins?: Record<string, boolean>,  // e.g. { sync: false, backlinks: true }
+
+  // ── Obsidian settings (merged with setup.settings) ──
+  settings?: ObsidianSettings,
+
   // ── Macros ──
   macros?: {                     // Reusable action sequences
-    [name: string]: Action[] | (...args: any[]) => Action[]
+    [name: string]: (...args: any[]) => Action[]
   },
 
   // ── Pre-recording setup ──
   setup?: {
-    vault?: VaultConfig,         // Vault file overrides
-    plugins?: string[],          // Plugin IDs to enable
+    vault?: {                    // Vault file overrides
+      files?: FileEntry[],
+    },
+    plugins?: string[],          // Plugin IDs to install via community browser
+    pluginSettings?: Record<string, unknown>,  // Per-plugin settings (applied after install)
+    corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
     theme?: string,              // Theme name
-    settings?: ObsidianSettings, // Obsidian core settings
+    settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },
     hideLeftSidebar?: boolean,
     hideRibbon?: boolean,
     hideStatusBar?: boolean,
   },
 
-  // ── Vault (alternative to --vault-config) ──
-  vault?: VaultConfig,
-
   // ── Title card ──
-  titleCard?: {
-    text: string,
-    subtitle?: string,
-    duration?: number,           // seconds (default: 3)
-  },
+  titleCard?: CardConfig,
 
   // ── Scenes ──
   scenes: Scene[],
 
   // ── End card ──
-  endCard?: {
-    text: string,
-    subtitle?: string,
-    duration?: number,           // seconds (default: 3)
-  },
+  endCard?: CardConfig,
 })
+```
+
+## CardConfig
+
+```typescript
+{
+  text: string,                  // Title text
+  subtitle?: string,             // Subtitle text
+  duration?: number,             // Duration in seconds (default: 3)
+  background?: string,           // Background color (default: '#1e1e2e')
+  color?: string,                // Text color (default: '#cdd6f4')
+  accentColor?: string,          // Accent/title color (default: '#cba6f7')
+  fontSize?: number,             // Title font size in px (default: 48)
+  fontFamily?: string,           // Font family (default: system stack)
+}
 ```
 
 ## VaultConfig
 
 ```typescript
 {
-  name?: string,                 // Vault directory name
   files?: FileEntry[],           // Files to create
+  plugin?: {                     // Local plugin to install (via --plugin-path)
+    id: string,
+    sourceDir: string,
+  },                             // Note: community plugins are installed via setup.plugins instead
+  settings?: Record<string, unknown>,
+  corePlugins?: Record<string, boolean>,
 }
 ```
 
@@ -66,6 +85,18 @@ defineScript({
 {
   path: string,                  // Relative path (e.g. 'Notes/Meeting.md')
   content: string,               // File content (raw markdown)
+}
+```
+
+## ObsidianSettings
+
+```typescript
+{
+  theme?: string,                // 'obsidian' | 'dark' | 'light' | custom theme name
+  baseFontSize?: number,         // Base font size in pixels
+  readableLineLength?: boolean,  // Constrain line length for readability
+  showFrontmatter?: boolean,     // Show frontmatter in editing mode
+  [key: string]: unknown,        // Any other Obsidian setting
 }
 ```
 
@@ -89,20 +120,17 @@ All action types and their parameters — see [Actions Reference](/reference/act
 ## Vault config file (YAML)
 
 ```yaml
-name: string                    # Vault directory name
-files:                          # Files to create
-  - path: string                #   Relative path
-    content: string             #   File content
-plugins:                        # Plugin configuration
-  enabled:                      #   Plugin IDs to enable
-    - string
-  settings:                     #   Per-plugin settings (JSON)
-    plugin-id:
-      key: value
-theme: string                   # Theme name
-settings:                       # Obsidian core settings
+files:                           # Files to create
+  - path: string                 #   Relative path
+    content: string              #   File content
+settings:                        # Obsidian core settings
   key: value
+corePlugins:                     # Core plugins (Record<string, boolean>)
+  backlinks: true
+  outline: false
 ```
+
+Note: The vault config file provides `files`, `settings`, and `corePlugins`. Plugin installation is configured in the script's `setup` block, not in the vault config.
 
 ## Obsidian settings reference
 
@@ -130,11 +158,11 @@ settings:                       # Obsidian core settings
 
 ### Core plugins
 
-| Key | Type | Description |
-|-----|------|-------------|
-| `corePlugins` | string[] | List of enabled core plugins |
+Core plugins are controlled via `corePlugins: Record<string, boolean>` in the script or vault config. Set `true` to enable, `false` to disable. Plugins not listed default to enabled (Obsidian's own behavior).
 
 Common core plugins: `file-explorer`, `global-search`, `switcher`, `graph`, `backlinks`, `outline`, `word-count`, `daily-notes`, `templates`, `command-palette`, `editor-status`, `bookmarks`, `tag-pane`, `page-preview`, `starred`, `outline`, `wiki-links`, `file-recovery`.
+
+The `sync` plugin is always disabled by default to prevent login prompts during recording.
 
 ## CLI options reference
 
@@ -150,7 +178,7 @@ Common core plugins: `file-explorer`, `global-search`, `switcher`, `graph`, `bac
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--vault <path>` | string | — | Existing vault directory |
-| `--vault-config <path>` | string | — | Vault config file (YAML) |
+| `--vault-config <path>` | string | — | Vault config file (YAML/JSON) |
 | `--plugin-path <path>` | string | — | Install plugin from local build |
 | `--obsidian-path <path>` | string | auto | Obsidian binary path |
 | `--obsidian-command <cmd>` | string | — | Custom launch command |
@@ -161,10 +189,12 @@ Common core plugins: `file-explorer`, `global-search`, `switcher`, `graph`, `bac
 | `--no-cursor` | boolean | `false` | Disable cursor overlay |
 | `--no-overlay` | boolean | `false` | Disable keyboard overlays |
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
-| `--verbose` | boolean | `false` | Detailed logging |
-| `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) |
+| `--verbose` | boolean | `false` | Detailed logging (per-action) |
+| `--quiet` | boolean | `false` | Quiet mode (errors only) |
+| `--plugin-timeout` | number | `30000` | Max wait for plugin install (ms) |
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
+| `--partial` | boolean | `false` | Keep partial output on failure |
 
 ### gif
 
@@ -179,7 +209,4 @@ Common core plugins: `file-explorer`, `global-search`, `switcher`, `graph`, `bac
 | Variable | Overrides |
 |----------|-----------|
 | `OBSIDIAN_PATH` | `--obsidian-path` |
-| `OBSIDIAN_COMMAND` | `--obsidian-command` |
-| `VIDEO_CDP_PORT` | `--cdp-port` |
-| `NO_OVERLAY` | `--no-overlay` |
-| `NO_CURSOR` | `--no-cursor` |
+| `CDP_PORT` | `--cdp-port` |

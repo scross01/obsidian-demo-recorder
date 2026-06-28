@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import { HarnessConfig } from './types.js';
+import { createLogger } from './log.js';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -85,12 +86,15 @@ export function startFfmpeg(
   return proc;
 }
 
+let frameCount = 0;
+
 export async function startScreencast(
   session: CDPSession,
   ffmpeg: ChildProcess,
   fps: number,
   frameDuplication = true,
 ): Promise<void> {
+  frameCount = 0;
   let lastFrameTime: number | null = null;
   let lastFrameBuffer: Buffer | null = null;
   const frameIntervalMs = 1000 / fps;
@@ -106,9 +110,11 @@ export async function startScreencast(
         const expectedFrames = Math.floor(elapsedMs / frameIntervalMs);
         for (let i = 1; i < expectedFrames; i++) {
           ffmpeg.stdin.write(lastFrameBuffer);
+          frameCount++;
         }
       }
       ffmpeg.stdin.write(pngBuffer);
+      frameCount++;
       lastFrameTime = now;
       lastFrameBuffer = pngBuffer;
     }
@@ -146,6 +152,8 @@ export async function stopScreencast(
 export async function launchObsidian(
   config: HarnessConfig,
 ): Promise<{ browser: Browser; page: Page; cleanup: () => Promise<void> }> {
+  const log = createLogger(config.logLevel ?? 'normal');
+
   await killObsidianOnCDP(config.cdpPort);
   fs.mkdirSync(config.userDataDir, { recursive: true });
 
@@ -185,6 +193,7 @@ export async function launchObsidian(
   let browser: Browser | null = null;
 
   try {
+    log('normal', '🚀 Launching Obsidian...');
     await waitForCDP(config.cdpPort);
 
     browser = await chromium.connectOverCDP(
@@ -258,11 +267,17 @@ export async function launchObsidian(
       config.frameDuplication,
     );
 
+    log('normal', `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`);
+    log('normal', `📁 Output → ${path.relative(process.cwd(), config.outputPath)}`);
+    log('normal', '✅ Obsidian ready for recording');
+
     const cleanup = async () => {
       if (cdpSession && ffmpegProcess) {
+        log('normal', '⏹  Stopping recording...');
         await stopScreencast(cdpSession, ffmpegProcess);
         cdpSession = null;
         ffmpegProcess = null;
+        log('verbose', `📊 Captured ${frameCount} frames`);
       }
       if (browser) {
         await browser.close().catch(() => { });

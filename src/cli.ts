@@ -31,11 +31,13 @@ program
   .option('--no-cursor', 'Hide cursor overlay')
   .option('--no-overlay', 'Hide keyboard overlays')
   .option('--screenshots', 'Save scene screenshots')
-  .option('--verbose', 'Verbose logging')
+  .option('--verbose', 'Verbose logging (per-action details)')
+  .option('--quiet', 'Quiet mode (errors only)')
   .option('--plugin-timeout <ms>', 'Plugin load timeout', '30000')
   .option('--no-frame-duplication', 'Disable frame duplication')
   .option('--partial', 'Keep partial output on failure')
   .action(async (script, opts) => {
+    opts.logLevel = opts.quiet ? 'quiet' : opts.verbose ? 'verbose' : 'normal';
     const { run } = await import('./commands/record.js');
     await run(script, opts);
   });
@@ -71,7 +73,7 @@ program
 
 const __filename = fileURLToPath(import.meta.url);
 const arg = process.argv[1] || '';
-const isDirectRun = arg === __filename || arg.endsWith('/dist/cli.js') || arg.endsWith('/bin/obsdr') || arg.endsWith('/obsidian-demo-recorder');
+const isDirectRun = arg === __filename || arg.endsWith('/dist/cli.js') || arg.endsWith('/bin/odr') || arg.endsWith('/obsidian-demo-recorder');
 if (isDirectRun) {
   program.parse();
 }

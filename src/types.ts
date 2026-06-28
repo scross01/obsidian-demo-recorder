@@ -2,16 +2,16 @@ export type Action =
   | { type: 'wait'; ms: number }
   | { type: 'type'; text: string; selector?: string; delay?: number }
   | { type: 'press'; key: string; repeat?: number }
-  | { type: 'click'; selector: string; description?: string }
+  | { type: 'click'; selector: string; description?: string; offset?: { x: number; y: number } }
   | { type: 'right-click'; selector: string; description?: string; offset?: { x: number; y: number } }
-  | { type: 'dblclick'; selector: string; description?: string }
+  | { type: 'dblclick'; selector: string; description?: string; offset?: { x: number; y: number } }
   | { type: 'hover'; selector: string }
   | { type: 'mouse-move'; x: number; y: number; steps?: number }
   | { type: 'mouse-click'; x: number; y: number; button?: 'left' | 'right' }
   | { type: 'fill'; selector: string; text: string }
   | { type: 'select'; selector: string; value: string }
-  | { type: 'drag'; from: string; to: string }
-  | { type: 'wait-for'; selector?: string; fn?: string; timeout?: number }
+  | { type: 'drag'; from: string | { x: number; y: number }; to: string | { x: number; y: number }; steps?: number }
+  | { type: 'wait-for'; selector?: string; text?: string; fn?: string; timeout?: number }
   | { type: 'evaluate'; fn: string; description?: string }
   | { type: 'command'; id: string; description?: string }
   | { type: 'open-file'; name: string }
@@ -26,9 +26,12 @@ export type Action =
   | { type: 'transition'; style: 'fade' | 'cut' | 'dissolve'; duration?: number }
   | { type: 'open-command-palette' }
   | { type: 'open-switcher' }
-  | { type: 'toggle-view' }
-  | { type: 'focus-sidebar'; side: 'left' | 'right' }
-  | { type: 'open-panel'; panel: string };
+  | { type: 'toggle-view'; mode?: 'source' | 'preview' }
+  | { type: 'focus-sidebar'; side?: 'left' | 'right' }
+  | { type: 'open-panel'; panel: string }
+  | { type: 'open-and-focus'; name: string }
+  | { type: 'type-in-file'; name: string; text: string; delay?: number }
+  | { type: 'move-cursor-to'; selector?: string; x?: number; y?: number };
 
 export interface Scene {
   id: string;
@@ -39,6 +42,40 @@ export interface Scene {
   backgroundColor?: string;
 }
 
+export interface CardConfig {
+  text: string;
+  subtitle?: string;
+  duration?: number;
+  background?: string;
+  color?: string;
+  accentColor?: string;
+  fontSize?: number;
+  fontFamily?: string;
+}
+
+export interface ObsidianSettings {
+  theme?: 'obsidian' | 'dark' | 'light' | string;
+  baseFontSize?: number;
+  readableLineLength?: boolean;
+  showFrontmatter?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ScriptSetup {
+  vault?: {
+    files?: Array<{ path: string; content: string }>;
+  };
+  plugins?: string[];
+  pluginSettings?: Record<string, unknown>;
+  theme?: string;
+  settings?: ObsidianSettings;
+  corePlugins?: Record<string, boolean>;
+  windowSize?: { width: number; height: number };
+  hideLeftSidebar?: boolean;
+  hideRibbon?: boolean;
+  hideStatusBar?: boolean;
+}
+
 export interface VideoScript {
   id: string;
   title: string;
@@ -47,28 +84,24 @@ export interface VideoScript {
   height: number;
   fps: number;
   scenes: Scene[];
-  titleCard?: {
-    text: string;
-    subtitle?: string;
-    duration?: number;
-  };
-  endCard?: {
-    text: string;
-    subtitle?: string;
-    duration?: number;
-  };
+  macros?: Record<string, (...args: any[]) => Action[]>;
+  titleCard?: CardConfig;
+  endCard?: CardConfig;
+  settings?: ObsidianSettings;
+  corePlugins?: Record<string, boolean>;
+  setup?: ScriptSetup;
 }
+
+export type LogLevel = 'quiet' | 'normal' | 'verbose';
 
 export interface RecorderConfig {
   outputDir: string;
   ffmpegPath?: string;
-  enableTTS: boolean;
-  ttsVoice?: string;
   showOverlays: boolean;
-  overlayOpacity?: number;
   actionDelay: number;
   sceneDelay: number;
   screenshots: boolean;
+  logLevel?: LogLevel;
 }
 
 export interface VaultConfig {
@@ -78,6 +111,7 @@ export interface VaultConfig {
     sourceDir: string;
   };
   settings?: Record<string, unknown>;
+  corePlugins?: Record<string, boolean>;
 }
 
 export interface HarnessConfig {
@@ -92,6 +126,14 @@ export interface HarnessConfig {
   outputPath: string;
   pluginTimeout?: number;
   frameDuplication?: boolean;
+  logLevel?: LogLevel;
+}
+
+export function macros<T extends (...args: any[]) => Action[]>(
+  fn: T,
+  ...args: Parameters<T>
+): ReturnType<T> {
+  return fn(...args) as ReturnType<T>;
 }
 
 export function defineScript<T extends VideoScript>(script: T): T {

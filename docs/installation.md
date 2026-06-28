@@ -4,11 +4,12 @@ Demo Recorder for Obsidian is a Node.js CLI tool. It requires **Node.js** ≥ 18
 
 ## Prerequisites
 
-| Requirement | Check |
-|-------------|-------|
-| **Node.js** ≥ 18 | `node --version` |
-| **Obsidian** | `ls /Applications/Obsidian.app` |
-| **ffmpeg** | `ffmpeg -version` |
+| Requirement | Check | Notes |
+|-------------|-------|-------|
+| **Node.js** ≥ 18 | `node --version` | |
+| **Obsidian** | `ls /Applications/Obsidian.app` | |
+| **ffmpeg** | `ffmpeg -version` | |
+| **Internet** | — | Required if using `setup.plugins` |
 
 ## Install from GitHub
 
@@ -42,3 +43,7 @@ The `doctor` command checks all prerequisites and reports any issues:
 ✅ ffmpeg 7.0.1
 ✅ CDP port 9333 available
 ```
+
+## Community plugin installation
+
+If your script lists community plugins in `setup.plugins`, an internet connection is required before recording starts. The tool automates Obsidian's built-in community plugin browser via Playwright to search, install, and enable each plugin. See [Plugins](/vault/plugins) for configuration details.

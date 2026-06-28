@@ -57,7 +57,7 @@ It fills a gap: Obsidian plugin developers and content creators currently have n
 | **Scene-based scripts** | Scripts are sequences of named scenes, each with actions, durations, and optional narration hooks. |
 | **Action types** | `type`, `press`, `click`, `right-click`, `dblclick`, `hover`, `mouse-move`, `mouse-click`, `fill`, `select`, `wait`, `wait-for`, `evaluate`, `command`, `open-file`, `focus-editor`, `overlay-show/hide`, `cursor-hide/show`, `scroll`, `scroll-to`, `screenshot`, `transition`. |
 | **GIF conversion** | `obsidian-demo-recorder gif` command converts MP4 → optimised GIF with configurable FPS, width, and loop settings. |
-| **Drag & drop** | `drag` action for drag-and-drop interactions — move from one element/coordinate to another. |
+| **Drag & drop** | `drag` action for drag-and-drop interactions — move from one element/coordinate to another. Supports element selectors and absolute coordinates. |
 | **Double-click** | `dblclick` action for entering edit mode, renaming files, selecting words. |
 | **Fill** | `fill` action sets input value directly (bypasses keystroke simulation) — ideal for search fields and form inputs. |
 | **Select** | `select` action for dropdown/select elements. |
@@ -66,28 +66,39 @@ It fills a gap: Obsidian plugin developers and content creators currently have n
 | **Keyboard combos** | `press` supports modifier combos: `Control+Shift+P`, `Meta+e`, `Alt+Enter`. Also supports repeat: `press` + `Enter` 3 times. |
 | **Script macros** | Reusable named action sequences defined once and referenced by name in any scene. |
 | **Title/end card themes** | Customizable colors, fonts, background, and layout for title and end cards. |
+| **Script setup block** | `setup` block in defineScript() for vault files, plugins, theme, settings, and window layout. |
+| **Cross-platform keybindings** | `open-command-palette` and `open-switcher` use `Meta+` on macOS and `Control+` on Windows/Linux. |
 
-### 4.2 Obsidian-Specific Actions (v0.2)
+### 4.2 Obsidian-Specific Actions
 
 | Feature | Description |
 |---------|-------------|
 | **open-command-palette** | Opens Obsidian's command palette (Cmd+P / Ctrl+P). |
 | **open-switcher** | Opens the quick file switcher (Cmd+O / Ctrl+O). |
-| **toggle-view** | Toggle between source mode and live preview / reading view. |
+| **toggle-view** | Toggle between source mode and live preview / reading view. Supports explicit `mode` parameter. |
 | **focus-sidebar** | Focus the left or right sidebar panel. |
 | **open-panel** | Open a sidebar panel by name (backlinks, outline, tags, bookmarks, etc.). |
-| **selector constants** | Runtime library of named Obsidian CSS selectors (`ObsidianSelectors.EDITOR`, `.SIDEBAR_LEFT`, etc.) — update once when Obsidian changes, all scripts benefit. |
+| **selector constants** | Runtime library of named Obsidian CSS selectors (`SELECTORS.EDITOR`, `.LEFT_SIDEBAR`, etc.) — update once when Obsidian changes, all scripts benefit. |
+| **Plugin install** | Install community plugins via Obsidian's built-in UI automation. Search, install, and enable plugins as part of the setup phase. |
+| **Obsidian settings preset** | Pre-configure Obsidian settings (theme, font size, readable line length) for consistent look. |
 
-### 4.3 Configuration & Extended Features (v0.2)
-
+### 4.3 Helper Actions
 
 | Feature | Description |
 |---------|-------------|
-| **Vault config file** | Declarative vault structure (files, content, plugin settings) without writing TypeScript. |
-| **Plugin install** | Install plugins from Obsidian's community plugin catalog, or place custom plugins manually in the vault's `.obsidian/plugins/` directory. |
+| **open-and-focus** | Open a file, wait for load, and focus the editor (combines 3 actions). |
+| **type-in-file** | Open a file, focus editor, and type text (combines 4 actions). |
+| **move-cursor-to** | Animate cursor from current position to target (choreography helper). |
+
+### 4.4 Configuration & Extended Features
+
+| Feature | Description |
+|---------|-------------|
+| **Vault config file** | Declarative vault structure (files, content, plugin settings) in YAML or JSON. |
+| **Plugin install** | Install plugins from Obsidian's community plugin catalog via UI automation, or place custom plugins manually in the vault's `.obsidian/plugins/` directory. |
 | **Obsidian settings preset** | Pre-configure Obsidian settings (theme, font size, readable line length) for consistent look. |
 
-### 4.4 Future / Experimental
+### 4.5 Future / Experimental
 
 | Feature | Description |
 |---------|-------------|
@@ -181,10 +192,13 @@ obsidian-demo-recorder --help
 | `--no-cursor` | Hide the DOM cursor overlay | false |
 | `--no-overlay` | Hide keyboard annotation overlays | false |
 | `--screenshots` | Capture per-step screenshots | false |
-| `--verbose` | Detailed logging | false |
+| `--verbose` | Detailed logging (per-action details) | false |
+| `--quiet` | Quiet mode (errors only) | false |
 | `--plugin-timeout <ms>` | Max wait for plugin load (ms) | `30000` |
 | `--frame-duplication` | Duplicate frames for correct timing | `true` |
 | `--no-frame-duplication` | Disable frame duplication | `false` |
+| `--partial` | Keep partial output on failure | false |
+
 ---
 
 ## 7. Scripting DSL
@@ -201,6 +215,15 @@ export default defineScript({
   width: 1024,
   height: 640,
   fps: 30,
+
+  // Optional: pre-recording setup
+  setup: {
+    plugins: ['dataview', 'templater'],
+    theme: 'obsidian',
+    settings: { readableLineLength: true, spellcheck: false },
+    hideLeftSidebar: true,
+    hideRibbon: true,
+  },
 
   titleCard: {
     text: 'My Plugin',
@@ -253,7 +276,7 @@ export default defineScript({
 | `mouse-click` | `x`, `y`, `button?`, `clickCount?` | Click at absolute coordinates. |
 | `fill` | `selector`, `text` | Set an input element's value directly (bypasses keystroke simulation). |
 | `select` | `selector`, `value` | Select an option in a `<select>` or custom dropdown element. |
-| `drag` | `from`, `to`, `steps?` | Drag from one element/coordinate to another. |
+| `drag` | `from`, `to`, `steps?` | Drag from one element/coordinate to another. Supports selectors and `{x, y}` coordinates. |
 | `wait` | `ms` | Pause for N milliseconds. |
 | `wait-for` | `selector?` / `text?` / `fn?`, `timeout?` | Wait for an element to appear, text to show, or a JS condition to be true. |
 | `evaluate` | `fn`, `description?` | Run arbitrary JavaScript in the page context. |
@@ -270,9 +293,9 @@ export default defineScript({
 | `transition` | `style`, `duration?` | Scene transition marker. Informational — pauses for `duration` seconds. Use `wait` for simple pauses. |
 | | | |
 | **Obsidian-specific** | | |
-| `open-command-palette` | — | Open Obsidian's command palette (Cmd+P). |
-| `open-switcher` | — | Open the quick file switcher (Cmd+O). |
-| `toggle-view` | `mode?` | Toggle source/preview. Optional `mode` to set explicitly. |
+| `open-command-palette` | — | Open Obsidian's command palette (Cmd+P / Ctrl+P). |
+| `open-switcher` | — | Open the quick file switcher (Cmd+O / Ctrl+O). |
+| `toggle-view` | `mode?` | Toggle source/preview. Optional `mode` to set explicitly (`'source'` or `'preview'`). |
 | `focus-sidebar` | `side?` | Focus left or right sidebar (default: left). |
 | `open-panel` | `panel` | Open a sidebar panel (backlinks, outline, tags, bookmarks, graph, search). |
 | | | |
@@ -443,8 +466,7 @@ Before recording, the tool validates:
 2. **Obsidian binary exists** — at configured path or auto-detected.
 3. **ffmpeg installed** — required for video encoding.
 4. **CDP port available** — no other process using the configured port.
-5. **Obsidian version** — warn if Obsidian version is significantly different from expected (DOM selectors may have changed).
-6. **Vault config valid** — file paths, content encoding, plugin references.
+5. **Vault config valid** — file paths, content encoding, plugin references.
 
 Fail fast with clear error messages:
 ```
@@ -465,43 +487,46 @@ Fail fast with clear error messages:
 
 ## 11. Roadmap
 
-### v0.1 — Base Framework MVP
+### v0.1 — Base Framework MVP ✅
 
-- [ ] Extract from TODOseq into independent npm package
-- [ ] CLI with commander.js
-- [ ] `obsidian-demo-recorder` bin entry (via `npm link`)
-- [ ] Script validation (pre-flight checks)
-- [ ] TypeScript script loader with `defineScript()` (via tsx)
-- [ ] CDP screencast → ffmpeg pipeline
-- [ ] Frame duplication for correct timing (with `--no-frame-duplication` opt-out)
-- [ ] DOM cursor overlay with click highlights
-- [ ] Keyboard annotation overlays
-- [ ] Basic action types: `type`, `press`, `click`, `right-click`, `hover`, `mouse-move`, `mouse-click`, `wait`, `wait-for`, `evaluate`, `command`, `open-file`, `focus-editor`, `scroll`, `screenshot`
-- [ ] Vault setup from config or existing path
-- [ ] Isolated Obsidian instance with `--user-data-dir`
-- [ ] Error recovery with partial video support
-- [ ] `obsidian-demo-recorder doctor` pre-flight checks
-- [ ] Obsidian version validation
-- [ ] README with quick start guide
-- [ ] Standardize cursor element ID (`odr-cursor`)
-- [ ] Standardize import path (`obsidian-demo-recorder`)
+- [x] Extract from TODOseq into independent npm package
+- [x] CLI with commander.js
+- [x] `obsidian-demo-recorder` bin entry (via `npm link`)
+- [x] Script validation (pre-flight checks)
+- [x] TypeScript script loader with `defineScript()` (via tsx)
+- [x] CDP screencast → ffmpeg pipeline
+- [x] Frame duplication for correct timing (with `--no-frame-duplication` opt-out)
+- [x] DOM cursor overlay with click highlights
+- [x] Keyboard annotation overlays
+- [x] Basic action types: `type`, `press`, `click`, `right-click`, `hover`, `mouse-move`, `mouse-click`, `wait`, `wait-for`, `evaluate`, `command`, `open-file`, `focus-editor`, `scroll`, `screenshot`
+- [x] Advanced action types: `dblclick`, `fill`, `select`, `drag`, `scroll-to`
+- [x] `press` with modifier combos and repeat count
+- [x] Obsidian-specific actions: `open-command-palette`, `open-switcher`, `toggle-view`, `focus-sidebar`, `open-panel`
+- [x] Vault setup from config or existing path
+- [x] Isolated Obsidian instance with `--user-data-dir`
+- [x] Error recovery with partial video support (`--partial`)
+- [x] `obsidian-demo-recorder doctor` pre-flight checks
+- [x] README with quick start guide
+- [x] Standardize cursor element ID (`odr-cursor`)
+- [x] Standardize import path (`obsidian-demo-recorder`)
 
 ### v0.2 — Core Features (General Release)
 
-- [ ] New action types: `dblclick`, `fill`, `select`, `drag`, `scroll-to`
-- [ ] `press` with modifier combos and repeat count
-- [ ] Obsidian-specific actions: `open-command-palette`, `open-switcher`, `toggle-view`, `focus-sidebar`, `open-panel`
-- [ ] Helper actions: `open-and-focus`, `type-in-file`, `move-cursor-to`
-- [ ] Script macros (reusable action sequences)
-- [ ] `obsidian-demo-recorder` selector constants library
-- [ ] Title/end card customization (colors, fonts, layout)
-- [ ] GIF conversion command
+- [x] Script macros (reusable action sequences)
+- [x] `obsidian-demo-recorder` selector constants library
+- [x] Title/end card customization (colors, fonts, layout)
+- [x] GIF conversion command
 - [ ] Multi-resolution recording
-- [ ] Vault config file format (YAML)
-- [ ] Plugin install from Obsidian community catalog or manual placement
-- [ ] `--vault` flag for existing vaults
-- [ ] Obsidian settings preset (theme, font, layout)
-- [ ] Improved error messages with suggestions
+- [x] Vault config file format (YAML)
+- [x] Plugin install from Obsidian community catalog (via UI automation) or manual placement
+- [x] `--vault` flag for existing vaults
+- [x] Obsidian settings preset (theme, font, layout)
+- [x] Script `setup` block for pre-recording configuration
+- [x] Helper actions: `open-and-focus`, `type-in-file`, `move-cursor-to`
+- [x] Cross-platform keybindings for Obsidian actions
+- [x] `wait-for` with text matching
+- [x] `drag` with coordinate support
+- [x] `click` and `dblclick` with offset support
 
 ### v1.0 — Directional Roadmap
 
@@ -561,11 +586,11 @@ obsidian-demo-recorder record demo.ts --partial
 | VHS Feature | Our Equivalent | Status |
 |-------------|---------------|--------|
 | **One-line-per-command syntax** | Our action-based DSL | ✅ Similar philosophy |
-| **Repeat counts** (`Enter 3`) | `press` with `repeat` param | 🆕 Added in v0.2 |
-| **Wait for pattern** (`Wait /regex/`) | `wait-for` with `text` param | 🆕 Added in v0.2 |
-| **Source include** (`Source other.tape`) | Script `import` / macros | 🆕 Planned v0.2 |
-| **Record mode** (`vhs record`) | `obsidian-demo-recorder record --interactive` | 📋 Planned v0.3 |
-| **Themes** (`Set Theme`) | Title card themes | 🆕 Added in v0.2 |
+| **Repeat counts** (`Enter 3`) | `press` with `repeat` param | ✅ Implemented |
+| **Wait for pattern** (`Wait /regex/`) | `wait-for` with `text` / `fn` param | ✅ Implemented |
+| **Source include** (`Source other.tape`) | Script `import` / macros | ✅ Implemented |
+| **Record mode** (`vhs record`) | `obsidian-demo-recorder record --interactive` | 📋 Planned v1.0 |
+| **Themes** (`Set Theme`) | Title card themes | ✅ Implemented |
 | **Publish** (`vhs publish`) | GitHub Pages deployment | 📋 Planned v1.0 |
 | **Clipboard** (`Copy`/`Paste`) | Not needed (Obsidian handles internally) | ❌ N/A |
 
@@ -577,19 +602,3 @@ obsidian-demo-recorder record demo.ts --partial
 4. **Script macros** — reusable action sequences (VHS has `Source`, we have `macros`)
 5. **Obsidian-specific actions** — first-class `open-command-palette`, `toggle-view`, etc.
 6. **Compound helpers** — `open-and-focus`, `type-in-file` reduce script verbosity
-
-### Gaps identified and addressed
-
-| Gap | Solution | Priority |
-|-----|----------|----------|
-| No double-click action | Added `dblclick` | v0.2 |
-| No drag-and-drop | Added `drag` | v0.2 |
-| No fill/select actions | Added `fill`, `select` | v0.2 |
-| No wait-for-element | Added `wait-for` | v0.2 |
-| No Obsidian-specific actions | Added 5 Obsidian actions | v0.2 |
-| No helper/composite actions | Added `open-and-focus`, `type-in-file`, `move-cursor-to` | v0.2 |
-| No script macros | Added macro system | v0.2 |
-| No title card customization | Added style/color/font options | v0.2 |
-| No keyboard combo documentation | Enhanced `press` docs with modifier examples | v0.2 |
-| No troubleshooting section | Add to docs | v0.2 |
-| No Obsidian selector reference | Add to docs + runtime constants | v0.2 |

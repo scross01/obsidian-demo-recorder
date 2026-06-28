@@ -33,4 +33,22 @@ describe('setupVault', () => {
     setupVault(tmpDir, { files: [{ path: 'test.md', content: 'v2' }] });
     expect(fs.readFileSync(path.join(tmpDir, 'test.md'), 'utf8')).toBe('v2');
   });
+
+  it('writes default core-plugins.json with sync disabled', () => {
+    setupVault(tmpDir, { files: [] });
+    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    expect(corePlugins).toEqual({ sync: false });
+  });
+
+  it('merges custom corePlugins with defaults', () => {
+    setupVault(tmpDir, { files: [], corePlugins: { graph: true, canvas: false } });
+    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    expect(corePlugins).toEqual({ sync: false, graph: true, canvas: false });
+  });
+
+  it('custom corePlugins can override defaults', () => {
+    setupVault(tmpDir, { files: [], corePlugins: { sync: true } });
+    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    expect(corePlugins).toEqual({ sync: true });
+  });
 });

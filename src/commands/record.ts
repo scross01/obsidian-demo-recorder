@@ -1,18 +1,59 @@
 import fs from 'fs';
 import path from 'path';
+import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
 import { launchObsidian } from '../harness.js';
 import { SceneRunner } from '../runner.js';
 import { setupVault } from '../vault.js';
+import { createLogger } from '../log.js';
+import { installPlugins } from './install-plugin.js';
+
+function loadVaultConfig(configPath: string): any {
+  const ext = path.extname(configPath).toLowerCase();
+  const raw = fs.readFileSync(path.resolve(configPath), 'utf8');
+  if (ext === '.yaml' || ext === '.yml') {
+    return yamlLoad(raw);
+  }
+  return JSON.parse(raw);
+}
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toFixed(1)}s`;
+  const m = Math.floor(s / 60);
+  const r = (s % 60).toFixed(0);
+  return `${m}m ${r}s`;
+}
+
+function computeStats(script: any) {
+  const sceneCount = script.scenes.length;
+  let totalActions = 0;
+  let totalDurationMs = 0;
+
+  for (const scene of script.scenes) {
+    totalActions += scene.actions.length;
+    if (scene.duration) totalDurationMs += scene.duration * 1000;
+    for (const action of scene.actions) {
+      if (action.type === 'wait') totalDurationMs += action.ms;
+    }
+  }
+
+  if (script.titleCard?.duration) totalDurationMs += script.titleCard.duration * 1000;
+  if (script.endCard?.duration) totalDurationMs += script.endCard.duration * 1000;
+
+  return { sceneCount, totalActions, totalDurationMs };
+}
 
 export async function run(scriptPath: string, opts: Record<string, any>): Promise<void> {
+  const logLevel: 'quiet' | 'normal' | 'verbose' = opts.logLevel ?? 'normal';
+  const log = createLogger(logLevel);
+
   const resolvedPath = path.resolve(scriptPath);
   if (!fs.existsSync(resolvedPath)) {
     console.error(`❌ Script not found: ${resolvedPath}`);
     process.exit(1);
   }
-
-  const [width, height] = (opts.resolution || '1024x640').split('x').map(Number);
 
   const scriptName = path.basename(resolvedPath, path.extname(resolvedPath));
   const outputDir = opts.outputDir || path.join(process.cwd(), 'output', scriptName);
@@ -21,37 +62,68 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   const tmpVault = path.join(outputDir, `.tmp-vault-${Date.now()}`);
   const tmpUserData = path.join(outputDir, `.tmp-userdata-${Date.now()}`);
 
-  const script = loadScript(resolvedPath);
+  let script;
+  try {
+    script = loadScript(resolvedPath);
+  } catch (err: any) {
+    console.error(`❌ Failed to load script: ${err.message}`);
+    process.exit(1);
+  }
+
+  // Merge setup block with top-level settings (setup takes precedence)
+  const setup = script.setup;
+  const scriptSettings = {
+    ...(script.settings as Record<string, unknown> | undefined),
+    ...(setup?.settings as Record<string, unknown> | undefined),
+  };
+  const scriptCorePlugins = {
+    ...script.corePlugins,
+    ...setup?.corePlugins,
+  };
+  const scriptPlugins = setup?.plugins ?? [];
+  const scriptPluginSettings = setup?.pluginSettings as Record<string, unknown> | undefined;
+  const width = setup?.windowSize?.width ?? (opts.resolution || '1024x640').split('x').map(Number)[0];
+  const height = setup?.windowSize?.height ?? (opts.resolution || '1024x640').split('x').map(Number)[1];
 
   let vaultDir: string;
-  if (opts.vault) {
-    vaultDir = tmpVault;
-    fs.cpSync(opts.vault, tmpVault, { recursive: true });
-  } else if (opts.vaultConfig) {
-    const config = JSON.parse(fs.readFileSync(path.resolve(opts.vaultConfig), 'utf8'));
-    vaultDir = tmpVault;
-    setupVault(vaultDir, {
-      files: config.files || [],
-      plugin: opts.pluginPath
-        ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
-        : undefined,
-      settings: config.settings,
-    });
-  } else {
-    vaultDir = tmpVault;
-    setupVault(vaultDir, {
-      files: [{ path: 'Untitled.md', content: '' }],
-      plugin: opts.pluginPath
-        ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
-        : undefined,
-    });
-  }
 
   let browser: any;
   let page: any;
   let cleanup: (() => Promise<void>) | undefined;
   try {
-    ({ browser, page, cleanup } = await launchObsidian({
+    if (opts.vault) {
+      vaultDir = tmpVault;
+      fs.cpSync(opts.vault, tmpVault, { recursive: true });
+    } else if (opts.vaultConfig) {
+      const config = loadVaultConfig(opts.vaultConfig);
+      vaultDir = tmpVault;
+      setupVault(vaultDir, {
+        files: [
+          ...(config.files || []),
+          ...(setup?.vault?.files || []),
+        ],
+        plugin: opts.pluginPath
+          ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
+          : undefined,
+        settings: { ...scriptSettings, ...config.settings },
+        corePlugins: { ...scriptCorePlugins, ...config.corePlugins },
+      });
+    } else {
+      vaultDir = tmpVault;
+      setupVault(vaultDir, {
+        files: [
+          { path: 'Untitled.md', content: '' },
+          ...(setup?.vault?.files || []),
+        ],
+        plugin: opts.pluginPath
+          ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
+          : undefined,
+        settings: scriptSettings,
+        corePlugins: scriptCorePlugins,
+      });
+    }
+
+    const launchResult = await launchObsidian({
       vaultDir,
       userDataDir: opts.vault
         ? path.join(outputDir, '.obsidian-user-data')
@@ -65,20 +137,51 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       outputPath,
       pluginTimeout: Number(opts.pluginTimeout),
       frameDuplication: opts.frameDuplication !== false,
-    }));
+      logLevel,
+    });
+    ({ browser, page, cleanup } = launchResult);
+
+    // Hide UI elements per setup config
+    if (setup?.hideLeftSidebar || setup?.hideRibbon || setup?.hideStatusBar) {
+      await page.evaluate((s: any) => {
+        if (s.hideLeftSidebar) {
+          const el = document.querySelector('.workspace-split.mod-left-split');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
+        if (s.hideRibbon) {
+          const el = document.querySelector('.workspace-ribbon');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
+        if (s.hideStatusBar) {
+          const el = document.querySelector('.status-bar');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
+      }, setup);
+      await page.waitForTimeout(300);
+    }
+
+    // Install community plugins via Obsidian's UI
+    if (scriptPlugins.length > 0) {
+      log('normal', `\n  📦 Installing ${scriptPlugins.length} plugin(s)...`);
+      await installPlugins(page, scriptPlugins, scriptPluginSettings, Number(opts.pluginTimeout));
+    }
 
     const runner = new SceneRunner(page, {
       outputDir,
       showOverlays: opts.overlay !== false,
       screenshots: opts.screenshots || false,
+      logLevel,
     });
+
+    const startTime = Date.now();
 
     if (script.titleCard) {
       await runner.showTitleCard(script.titleCard);
     }
 
-    for (const scene of script.scenes) {
-      console.log(`  ▶ ${scene.name}`);
+    for (let i = 0; i < script.scenes.length; i++) {
+      const scene = script.scenes[i];
+      log('normal', `\n  ▶ Scene ${i + 1}/${script.scenes.length}: ${scene.name}`);
       await runner.runScene(scene);
     }
 
@@ -86,11 +189,20 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       await runner.showEndCard(script.endCard);
     }
 
-    console.log(`\n✅ Recording complete: ${outputPath}`);
+    const elapsed = Date.now() - startTime;
+    const stats = computeStats(script);
+
+    log('normal', '');
+    log('normal', '📊 Summary');
+    log('normal', `  • Scenes:      ${stats.sceneCount}`);
+    log('normal', `  • Actions:     ${stats.totalActions}`);
+    log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
+    log('normal', `  • Elapsed:     ${formatDuration(elapsed)}`);
+    log('normal', `\n✅ Recording complete: ${path.relative(process.cwd(), outputPath)}`);
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
     if (opts.partial) {
-      console.log(`📁 Partial video may be available: ${outputPath}`);
+      console.log(`📁 Partial video may be available: ${path.relative(process.cwd(), outputPath)}`);
     }
     process.exitCode = 1;
   } finally {

@@ -124,10 +124,21 @@ titleCard: {
 
 ## Macros
 
-Macros are reusable named action sequences. Define them once and reference them by name in any scene.
+Macros are reusable action sequences defined as functions. Pass function references to the `macros()` helper to expand them inline.
 
 ```typescript
-import { defineScript } from 'obsidian-demo-recorder';
+import { defineScript, macros } from 'obsidian-demo-recorder';
+
+const typeTask = (text: string) => [
+  { type: 'type' as const, text: `TODO ${text}`, delay: 40 },
+  { type: 'press' as const, key: 'Enter' as const },
+];
+
+const openAndFocus = (name: string) => [
+  { type: 'open-file' as const, name },
+  { type: 'wait' as const, ms: 300 },
+  { type: 'focus-editor' as const },
+];
 
 export default defineScript({
   id: 'my-demo',
@@ -136,34 +147,17 @@ export default defineScript({
   width: 1024,
   height: 640,
   fps: 30,
-
-  // Define reusable macros
-  macros: {
-    // A macro that opens a file and focuses the editor
-    openAndFocus: [
-      { type: 'open-file', name: 'My Note' },
-      { type: 'wait', ms: 300 },
-      { type: 'focus-editor' },
-    ],
-
-    // A macro that types a task line
-    typeTask: (text: string) => [
-      { type: 'type', text: `TODO ${text}`, delay: 40 },
-      { type: 'press', key: 'Enter' },
-    ],
-  },
+  macros: { typeTask, openAndFocus },
 
   scenes: [
     {
       id: 'demo',
       name: 'Demo scene',
       actions: [
-        // Use macro by name (expands inline)
-        ...macros('openAndFocus'),
-
-        // Use parameterized macro
-        ...macros('typeTask', 'Buy groceries'),
-        ...macros('typeTask', 'Write report'),
+        // Pass the function reference + args to macros()
+        ...macros(openAndFocus, 'My Note'),
+        ...macros(typeTask, 'Buy groceries'),
+        ...macros(typeTask, 'Write report'),
       ],
     },
   ],
