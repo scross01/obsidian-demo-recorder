@@ -113,17 +113,27 @@ Move the cursor to an element without clicking.
 
 ### mouse-move
 
-Move the cursor to absolute viewport coordinates.
+Move the cursor to an element or absolute viewport coordinates.
 
 ```typescript
 { type: 'mouse-move', x: 500, y: 300, steps: 15 }
+{ type: 'mouse-move', x: 500, y: 300, movement: 'natural' }
+{ type: 'mouse-move', x: 500, y: 300, movement: 'natural', duration: 600 }  // slow sweep
+
+// Move to an element (resolves selector to center coordinates)
+{ type: 'mouse-move', selector: '.sidebar-header' }
+{ type: 'mouse-move', selector: '.task-item', offset: { x: 50, y: 10 }, movement: 'natural' }
 ```
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `x` | number | — | X coordinate in pixels |
 | `y` | number | — | Y coordinate in pixels |
+| `selector` | string | — | CSS selector to move to (center of element, or offset if provided) |
+| `offset` | `{ x, y }` | — | Offset from element's top-left corner (requires `selector`) |
 | `steps` | number | `10` | Number of intermediate steps (smoother movement) |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
+| `duration` | number | `300` | Animation duration in ms (natural movement only) |
 
 ### mouse-click
 
@@ -131,7 +141,17 @@ Click at absolute coordinates.
 
 ```typescript
 { type: 'mouse-click', x: 500, y: 300, button: 'left' }
+{ type: 'mouse-click', x: 500, y: 300, movement: 'natural' }
+{ type: 'mouse-click', x: 500, y: 300, movement: 'natural', duration: 500 }  // deliberate approach
 ```
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `x` | number | — | X coordinate in pixels |
+| `y` | number | — | Y coordinate in pixels |
+| `button` | `'left'` \| `'right'` | `'left'` | Mouse button |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
+| `duration` | number | `300` | Animation duration in ms (natural movement only) |
 
 ## Form Interactions
 
@@ -446,4 +466,33 @@ Animate the cursor from its current position to a target element or coordinates.
 ```typescript
 { type: 'move-cursor-to', selector: '.sidebar-header' }
 { type: 'move-cursor-to', x: 500, y: 300 }
+{ type: 'move-cursor-to', selector: '.sidebar-header', movement: 'natural' }
+{ type: 'move-cursor-to', x: 500, y: 300, movement: 'natural', duration: 800 }  // slow sweep
 ```
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `selector` | string | — | CSS selector for the target element |
+| `x` | number | — | Target X coordinate |
+| `y` | number | — | Target Y coordinate |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
+| `duration` | number | `300` | Animation duration in ms (natural movement only) |
+
+::: tip Movement styles
+- **`natural`** (default): Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
+- **`linear`**: Direct point-to-point movement at constant speed with even stepping.
+- **`natural`**: Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
+
+Natural movement is the default. To force linear movement globally:
+
+```typescript
+const runner = new SceneRunner(page, { movement: 'linear' });
+```
+
+Individual actions override the global default:
+
+```typescript
+// Global natural, but this action uses linear
+{ type: 'mouse-move', x: 100, y: 100, movement: 'linear' }
+```
+:::

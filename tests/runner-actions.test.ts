@@ -155,9 +155,15 @@ describe('SceneRunner', () => {
     expect(page.evaluate).toHaveBeenCalled();
   });
 
-  it('mouse-move → moveCursor + mouse.move', async () => {
-    await runner.runAction({ type: 'mouse-move', x: 100, y: 200 });
+  it('mouse-move (linear) → moveCursor + mouse.move', async () => {
+    await runner.runAction({ type: 'mouse-move', x: 100, y: 200, movement: 'linear' });
     expect(page.mouse.move).toHaveBeenCalledWith(100, 200, { steps: 10 });
+  });
+
+  it('mouse-move (natural default) → moveCursorNatural + moveMouseNatural', async () => {
+    await runner.runAction({ type: 'mouse-move', x: 100, y: 200 });
+    // Natural path uses mouse.move with steps: 1 for each bezier point
+    expect(page.mouse.move).toHaveBeenCalled();
   });
 
   it('dblclick → click with clickCount 2', async () => {

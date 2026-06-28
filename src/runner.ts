@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { VideoScript, Scene, Action, RecorderConfig, CardConfig } from './types.js';
 import { createLogger } from './log.js';
 import { injectOverlay, showOverlay, hideOverlay } from './overlay.js';
-import { injectCursor, moveCursor, moveCursorToElement, showClickHighlight, hideCursor, showCursor, removeCursor } from './cursor.js';
+import { injectCursor, moveCursor, moveCursorNatural, moveCursorToElement, resolveCursorTarget, showClickHighlight, hideCursor, showCursor, removeCursor } from './cursor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_MAC = process.platform === 'darwin';
@@ -29,11 +29,61 @@ export class SceneRunner {
   private config: RecorderConfig;
   private log: ReturnType<typeof createLogger>;
   private screenshotIndex = 0;
+  private cursorX = 0;
+  private cursorY = 0;
 
   constructor(page: Page, config: Partial<RecorderConfig> = {}) {
     this.page = page;
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.log = createLogger(this.config.logLevel ?? 'normal');
+  }
+
+  /** Resolve the effective movement style for an action. */
+  private resolveMovement(actionMovement?: 'linear' | 'natural'): 'linear' | 'natural' {
+    return actionMovement ?? this.config.movement ?? 'natural';
+  }
+
+  /**
+   * Move the actual Playwright mouse along a quadratic bezier curve
+   * with ease-in-out timing for natural-looking movement.
+   */
+  private async moveMouseNatural(
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    options?: { steps?: number; duration?: number },
+  ): Promise<void> {
+    const numSteps = options?.steps ?? 25;
+    const durationMs = options?.duration ?? 300;
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const arc = Math.min(dist * 0.15, 40);
+    const midX = (fromX + toX) / 2 + (-dy / (dist || 1)) * arc;
+    const midY = (fromY + toY) / 2 + (dx / (dist || 1)) * arc;
+
+    // Ease-in-out cubic timing function
+    const easeInOutCubic = (t: number): number =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+    const stepDuration = durationMs / numSteps;
+    let lastTime = Date.now();
+
+    for (let i = 0; i <= numSteps; i++) {
+      const rawT = i / numSteps;
+      const t = easeInOutCubic(rawT);
+      const u = 1 - t;
+      const px = Math.round(u * u * fromX + 2 * u * t * midX + t * t * toX);
+      const py = Math.round(u * u * fromY + 2 * u * t * midY + t * t * toY);
+      await this.page.mouse.move(px, py, { steps: 1 });
+      if (i < numSteps) {
+        const elapsed = Date.now() - lastTime;
+        const delay = Math.max(0, stepDuration - elapsed);
+        if (delay > 0) await this.page.waitForTimeout(delay);
+        lastTime = Date.now();
+      }
+    }
   }
 
   /** Inject cursor overlay and keyboard overlay into the page. Call before running scenes. */
@@ -150,7 +200,11 @@ export class SceneRunner {
 
       case 'type':
         if (action.selector) {
-          await moveCursorToElement(this.page, action.selector);
+          const typePos = await moveCursorToElement(this.page, action.selector);
+          if (typePos) {
+            this.cursorX = typePos.x;
+            this.cursorY = typePos.y;
+          }
           await this.page.waitForTimeout(100);
           await this.page.locator(action.selector).first().click();
           await this.page.waitForTimeout(100);
@@ -170,6 +224,10 @@ export class SceneRunner {
 
       case 'click': {
         const clickPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        if (clickPos) {
+          this.cursorX = clickPos.x;
+          this.cursorY = clickPos.y;
+        }
         await this.page.waitForTimeout(200);
         await this.page.locator(action.selector).first().click({
           timeout: 5_000,
@@ -183,6 +241,10 @@ export class SceneRunner {
 
       case 'right-click': {
         const rcPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        if (rcPos) {
+          this.cursorX = rcPos.x;
+          this.cursorY = rcPos.y;
+        }
         await this.page.waitForTimeout(200);
         await this.page.locator(action.selector).first().click({
           button: 'right',
@@ -197,6 +259,10 @@ export class SceneRunner {
 
       case 'dblclick': {
         const dblPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        if (dblPos) {
+          this.cursorX = dblPos.x;
+          this.cursorY = dblPos.y;
+        }
         await this.page.waitForTimeout(200);
         await this.page.locator(action.selector).first().click({
           clickCount: 2,
@@ -209,24 +275,58 @@ export class SceneRunner {
         break;
       }
 
-      case 'hover':
-        await moveCursorToElement(this.page, action.selector);
+      case 'hover': {
+        const hoverPos = await moveCursorToElement(this.page, action.selector);
+        if (hoverPos) {
+          this.cursorX = hoverPos.x;
+          this.cursorY = hoverPos.y;
+        }
         await this.page.waitForTimeout(150);
         break;
+      }
 
-      case 'mouse-move':
-        await moveCursor(this.page, action.x, action.y);
-        await this.page.mouse.move(action.x, action.y, { steps: action.steps ?? 10 });
+      case 'mouse-move': {
+        let targetX = action.x;
+        let targetY = action.y;
+        if (action.selector) {
+          const resolved = await resolveCursorTarget(this.page, action.selector, action.offset);
+          if (resolved) {
+            targetX = resolved.x;
+            targetY = resolved.y;
+          }
+        }
+        if (targetX !== undefined && targetY !== undefined) {
+          const movement = this.resolveMovement(action.movement);
+          if (movement === 'natural') {
+            await moveCursorNatural(this.page, targetX, targetY, action.duration);
+            await this.moveMouseNatural(this.cursorX, this.cursorY, targetX, targetY, { steps: action.steps, duration: action.duration });
+          } else {
+            await moveCursor(this.page, targetX, targetY);
+            await this.page.mouse.move(targetX, targetY, { steps: action.steps ?? 10 });
+          }
+          this.cursorX = targetX;
+          this.cursorY = targetY;
+        }
         break;
+      }
 
-      case 'mouse-click':
-        await moveCursor(this.page, action.x, action.y);
+      case 'mouse-click': {
+        const clickMovement = this.resolveMovement(action.movement);
+        if (clickMovement === 'natural') {
+          await moveCursorNatural(this.page, action.x, action.y, action.duration);
+          await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, { duration: action.duration });
+        } else {
+          await moveCursor(this.page, action.x, action.y);
+        }
+        this.cursorX = action.x;
+        this.cursorY = action.y;
         await this.page.waitForTimeout(150);
         await this.page.mouse.click(action.x, action.y, {
           button: action.button ?? 'left',
         });
         await showClickHighlight(this.page, action.x, action.y, action.button ?? 'left');
         break;
+      }
 
       case 'fill':
         await this.page.locator(action.selector).first().fill(action.text);
@@ -373,13 +473,38 @@ export class SceneRunner {
         await this.page.keyboard.type(action.text, { delay: action.delay ?? 50 });
         break;
 
-      case 'move-cursor-to':
+      case 'move-cursor-to': {
+        const mcMovement = this.resolveMovement(action.movement);
         if (action.selector) {
-          await moveCursorToElement(this.page, action.selector);
+          if (mcMovement === 'natural') {
+            const target = await resolveCursorTarget(this.page, action.selector, action.offset);
+            if (target) {
+              await moveCursorNatural(this.page, target.x, target.y, action.duration);
+              await this.moveMouseNatural(this.cursorX, this.cursorY, target.x, target.y, { duration: action.duration });
+              this.cursorX = target.x;
+              this.cursorY = target.y;
+            } else {
+              await moveCursorToElement(this.page, action.selector);
+            }
+          } else {
+            const pos = await moveCursorToElement(this.page, action.selector, action.offset);
+            if (pos) {
+              this.cursorX = pos.x;
+              this.cursorY = pos.y;
+            }
+          }
         } else if (action.x !== undefined && action.y !== undefined) {
-          await moveCursor(this.page, action.x, action.y);
+          if (mcMovement === 'natural') {
+            await moveCursorNatural(this.page, action.x, action.y, action.duration);
+            await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, { duration: action.duration });
+          } else {
+            await moveCursor(this.page, action.x, action.y);
+          }
+          this.cursorX = action.x;
+          this.cursorY = action.y;
         }
         break;
+      }
     }
   }
 

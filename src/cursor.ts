@@ -55,6 +55,104 @@ export async function moveCursor(page: Page, x: number, y: number): Promise<void
   );
 }
 
+/**
+ * Move the visual cursor along a natural, human-like path using a quadratic
+ * bezier curve with ease-in-out timing. The cursor accelerates at the start
+ * and decelerates at the end, with a slight perpendicular arc.
+ */
+export async function moveCursorNatural(
+  page: Page,
+  x: number,
+  y: number,
+  durationMs?: number,
+): Promise<void> {
+  await page.evaluate(
+    ({ x, y, duration }) => {
+      const el = document.getElementById('odr-cursor');
+      if (!el) return;
+      el.style.opacity = '1';
+      // Disable CSS transition so requestAnimationFrame controls position
+      el.style.transition = 'none';
+
+      // Read current position from the element (or default to 0,0)
+      const fromX = parseFloat(el.style.left) || 0;
+      const fromY = parseFloat(el.style.top) || 0;
+
+      // Quadratic bezier control point: perpendicular offset for natural arc
+      const dx = x - fromX;
+      const dy = y - fromY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      // Arc magnitude scales with distance but is capped
+      const arc = Math.min(dist * 0.15, 40);
+      // Perpendicular direction (rotate 90 degrees)
+      const midX = (fromX + x) / 2 + (-dy / (dist || 1)) * arc;
+      const midY = (fromY + y) / 2 + (dx / (dist || 1)) * arc;
+
+      const startTime = performance.now();
+      const originalTransition = 'left 0.15s ease-out, top 0.15s ease-out, opacity 0.2s ease-in';
+
+      // Ease-in-out cubic timing
+      function easeInOutCubic(t: number): number {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      }
+
+      function quadraticBezier(t: number): [number, number] {
+        const u = 1 - t;
+        const px = u * u * fromX + 2 * u * t * midX + t * t * x;
+        const py = u * u * fromY + 2 * u * t * midY + t * t * y;
+        return [px, py];
+      }
+
+      // el is guaranteed non-null by the guard above; capture for TS narrowing
+      const cursor = el;
+
+      function frame(now: number) {
+        const elapsed = now - startTime;
+        const rawT = Math.min(elapsed / duration, 1);
+        const t = easeInOutCubic(rawT);
+        const [rawPx, rawPy] = quadraticBezier(t);
+        const px = Math.round(rawPx);
+        const py = Math.round(rawPy);
+        cursor.style.left = `${px}px`;
+        cursor.style.top = `${py}px`;
+        if (rawT < 1) {
+          requestAnimationFrame(frame);
+        } else {
+          // Restore CSS transition for subsequent linear moves
+          cursor.style.transition = originalTransition;
+        }
+      }
+
+      requestAnimationFrame(frame);
+    },
+    { x, y, duration: durationMs ?? 300 },
+  );
+  // Wait for the animation to complete plus a small buffer
+  await page.waitForTimeout((durationMs ?? 300) + 16);
+}
+
+/**
+ * Resolve the target position of a move-cursor-to action without moving.
+ * Returns the final {x,y} the cursor will land on.
+ */
+export async function resolveCursorTarget(
+  page: Page,
+  selector: string,
+  offset?: { x: number; y: number },
+): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    ({ selector, offset }) => {
+      const target = document.querySelector(selector);
+      if (!target || !(target instanceof HTMLElement)) return null;
+      const rect = target.getBoundingClientRect();
+      const x = offset ? rect.left + offset.x : rect.left + rect.width / 2;
+      const y = offset ? rect.top + offset.y : rect.top + rect.height / 2;
+      return { x, y };
+    },
+    { selector, offset },
+  );
+}
+
 export async function moveCursorToElement(
   page: Page,
   selector: string,
