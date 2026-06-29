@@ -55,7 +55,6 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
     { text, duration, overlayId: 'odr-overlay' },
   );
 
-  await page.waitForTimeout(duration + 300);
 }
 
 export async function hideOverlay(page: Page): Promise<void> {

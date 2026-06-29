@@ -7,6 +7,7 @@ import { defineScript } from '../../src/index.js';
  *   - overlay-show with text (auto-styled key names)
  *   - overlay-show with custom duration
  *   - overlay-hide (manual dismiss)
+ *   - overlay-show is non-blocking (actions run while overlay is visible)
  *   - titleCard (full-screen intro with text, subtitle, duration, colors)
  *   - endCard (full-screen outro)
  *   - cursor-hide (hide cursor for distraction-free scenes)
@@ -70,6 +71,28 @@ export default defineScript({
         { type: 'wait', ms: 3000 },
         { type: 'overlay-show', text: 'Alt + Enter', duration: 2500 },
         { type: 'wait', ms: 3000 },
+      ],
+    },
+
+    // ── Overlay is non-blocking: actions run while overlay is visible ──
+    {
+      id: 'overlay-non-blocking',
+      name: 'Overlay — non-blocking (actions run while overlay shows)',
+      actions: [
+        { type: 'overlay-show', text: 'Type while overlay is visible', duration: 4000 },
+        { type: 'open-file', name: 'Untitled' },
+        { type: 'wait', ms: 500 },
+        { type: 'focus-editor' },
+        { type: 'type', text: 'This text appears while the overlay is still showing!', delay: 40 },
+        { type: 'overlay-show', text: 'Cursor moves under the overlay', duration: 3000 },
+        { type: 'move-cursor-to', x: 200, y: 200 },
+        { type: 'wait', ms: 500 },
+        { type: 'move-cursor-to', x: 600, y: 400 },
+        { type: 'wait', ms: 500 },
+        { type: 'overlay-show', text: 'Click happens immediately', duration: 3000 },
+        { type: 'press', key: 'Enter' },
+        { type: 'type', text: 'Next line typed right away.', delay: 40 },
+        { type: 'wait', ms: 1500 },
       ],
     },
 

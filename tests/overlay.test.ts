@@ -16,10 +16,10 @@ describe('overlay', () => {
     expect(JSON.stringify(page.evaluate.mock.calls[0])).toContain('odr-overlay');
   });
 
-  it('showOverlay waits duration + 300ms', async () => {
+  it('showOverlay does not block', async () => {
     const { showOverlay } = await import('../src/overlay.js');
     await showOverlay(page, 'Ctrl+S', 1000);
-    expect(page.waitForTimeout).toHaveBeenCalledWith(1300);
+    expect(page.waitForTimeout).not.toHaveBeenCalled();
   });
 
   it('hideOverlay/removeOverlay call evaluate', async () => {
