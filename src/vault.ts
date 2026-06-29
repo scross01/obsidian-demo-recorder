@@ -43,13 +43,21 @@ export function setupVault(dir: string, config: VaultConfig): void {
     JSON.stringify(appSettings, null, 2),
   );
 
-  const appearanceKeys = ['theme', 'baseFontSize', 'accentColor', 'cssTheme', 'monospaceFontFamily', 'interfaceFontFamily', 'translucency'] as const;
+  const appearanceKeys = ['baseFontSize', 'accentColor', 'monospaceFontFamily', 'interfaceFontFamily', 'translucency'] as const;
   const appearanceSettings: Record<string, unknown> = { ...DEFAULT_APPEARANCE_CONFIG };
   if (config.settings) {
     for (const key of appearanceKeys) {
       if (config.settings[key] !== undefined) {
         appearanceSettings[key] = config.settings[key];
       }
+    }
+    // themeMode ('light'|'dark') → appearance.json 'theme' ('default'|'obsidian')
+    if ((config.settings as any).themeMode !== undefined) {
+      appearanceSettings.theme = (config.settings as any).themeMode === 'light' ? 'default' : 'obsidian';
+    }
+    // settings.theme (CSS theme name) → appearance.json 'cssTheme'
+    if ((config.settings as any).theme !== undefined) {
+      appearanceSettings.cssTheme = (config.settings as any).theme;
     }
   }
   fs.writeFileSync(

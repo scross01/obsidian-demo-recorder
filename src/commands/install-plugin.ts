@@ -169,12 +169,12 @@ async function applyPluginSettings(
 export async function installThemes(
   page: Page,
   themeIds: string[],
-  pluginTimeout = 30_000,
+  timeout = 30_000,
 ): Promise<void> {
   if (themeIds.length === 0) return;
 
   for (const themeId of themeIds) {
-    await installOneTheme(page, themeId, pluginTimeout);
+    await installOneTheme(page, themeId, timeout);
   }
 }
 

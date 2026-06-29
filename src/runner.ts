@@ -229,13 +229,14 @@ export class SceneRunner {
           this.cursorY = clickPos.y;
         }
         await this.page.waitForTimeout(200);
+        if (clickPos) {
+          await showClickHighlight(this.page, clickPos.x, clickPos.y, 'left');
+          await this.page.waitForTimeout(200);
+        }
         await this.page.locator(action.selector).first().click({
           timeout: 5_000,
           position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
         });
-        if (clickPos) {
-          await showClickHighlight(this.page, clickPos.x, clickPos.y, 'left');
-        }
         break;
       }
 
@@ -246,14 +247,15 @@ export class SceneRunner {
           this.cursorY = rcPos.y;
         }
         await this.page.waitForTimeout(200);
+        if (rcPos) {
+          await showClickHighlight(this.page, rcPos.x, rcPos.y, 'right');
+          await this.page.waitForTimeout(200);
+        }
         await this.page.locator(action.selector).first().click({
           button: 'right',
           timeout: 5_000,
           position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
         });
-        if (rcPos) {
-          await showClickHighlight(this.page, rcPos.x, rcPos.y, 'right');
-        }
         break;
       }
 
@@ -264,14 +266,15 @@ export class SceneRunner {
           this.cursorY = dblPos.y;
         }
         await this.page.waitForTimeout(200);
+        if (dblPos) {
+          await showClickHighlight(this.page, dblPos.x, dblPos.y, 'left');
+          await this.page.waitForTimeout(200);
+        }
         await this.page.locator(action.selector).first().click({
           clickCount: 2,
           timeout: 5_000,
           position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
         });
-        if (dblPos) {
-          await showClickHighlight(this.page, dblPos.x, dblPos.y, 'left');
-        }
         break;
       }
 
@@ -321,10 +324,11 @@ export class SceneRunner {
         this.cursorX = action.x;
         this.cursorY = action.y;
         await this.page.waitForTimeout(150);
+        await showClickHighlight(this.page, action.x, action.y, action.button ?? 'left');
+        await this.page.waitForTimeout(200);
         await this.page.mouse.click(action.x, action.y, {
           button: action.button ?? 'left',
         });
-        await showClickHighlight(this.page, action.x, action.y, action.button ?? 'left');
         break;
       }
 
@@ -511,22 +515,26 @@ export class SceneRunner {
   /** Show a title card via DOM injection. */
   async showTitleCard(card: CardConfig): Promise<void> {
     const duration = (card.duration ?? 3) * 1000;
-    const bg = card.background ?? '#1e1e2e';
-    const color = card.color ?? '#cdd6f4';
-    const accent = card.accentColor ?? '#cba6f7';
     const fontSize = card.fontSize ?? 48;
-    const fontFamily = card.fontFamily ?? '-apple-system, BlinkMacSystemFont, sans-serif';
 
     await this.page.evaluate(
       (c) => {
         const el = document.createElement('div');
         el.id = 'odr-title-card';
-        el.style.cssText = `position:fixed;top:0;left:0;right:0;bottom:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${c.bg};color:${c.color};font-family:${c.fontFamily};`;
-        el.innerHTML = `<h1 style="font-size:${c.fontSize}px;font-weight:700;margin:0 0 16px 0;color:${c.accent}">${c.text}</h1>${c.subtitle ? `<p style="font-size:${Math.round(c.fontSize / 2)}px;margin:0;opacity:0.7">${c.subtitle}</p>` : ''}`;
+
+        // Use Obsidian CSS variables directly — they inherit from the active theme.
+        // User overrides take precedence via inline styles.
+        const bg = c.bg || 'var(--background-primary)';
+        const color = c.color || 'var(--text-normal)';
+        const accent = c.accent || 'var(--text-accent)';
+        const fontFamily = c.fontFamily || 'var(--font-interface)';
+
+        el.style.cssText = `position:fixed;top:0;left:0;right:0;bottom:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${bg};color:${color};font-family:${fontFamily};`;
+        el.innerHTML = `<h1 style="font-size:${c.fontSize}px;font-weight:700;margin:0 0 16px 0;color:${accent}">${c.text}</h1>${c.subtitle ? `<p style="font-size:${Math.round(c.fontSize / 2)}px;margin:0;opacity:0.7">${c.subtitle}</p>` : ''}`;
         document.body.appendChild(el);
         setTimeout(() => el.remove(), c.duration);
       },
-      { text: card.text, subtitle: card.subtitle, duration, bg, color, accent, fontSize, fontFamily },
+      { text: card.text, subtitle: card.subtitle, duration, bg: card.background, color: card.color, accent: card.accentColor, fontSize, fontFamily: card.fontFamily },
     );
 
     await this.page.waitForTimeout(duration);

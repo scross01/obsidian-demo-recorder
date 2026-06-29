@@ -54,7 +54,10 @@ export interface CardConfig {
 }
 
 export interface ObsidianSettings {
-  theme?: 'obsidian' | 'dark' | 'light' | string;
+  /** CSS theme name (maps to cssTheme in appearance.json) */
+  theme?: string;
+  /** Base theme mode: 'light' or 'dark' (maps to theme in appearance.json) */
+  themeMode?: 'light' | 'dark';
   baseFontSize?: number;
   readableLineLength?: boolean;
   showFrontmatter?: boolean;
@@ -68,7 +71,6 @@ export interface ScriptSetup {
   plugins?: string[];
   pluginSettings?: Record<string, unknown>;
   themes?: string[];
-  theme?: string;
   settings?: ObsidianSettings;
   corePlugins?: Record<string, boolean>;
   windowSize?: { width: number; height: number };

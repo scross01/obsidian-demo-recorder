@@ -228,6 +228,8 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       logLevel,
     });
 
+    // Apply script-level theme mode for card styling
+
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
 

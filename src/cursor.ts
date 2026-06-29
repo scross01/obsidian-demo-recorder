@@ -228,6 +228,8 @@ export async function showClickHighlight(
     },
     { x, y, button, clickPrefix: 'odr-click' },
   );
+  // Wait one frame so the browser paints the animation before we proceed
+  await page.waitForTimeout(16);
 }
 
 export async function hideCursor(page: Page): Promise<void> {

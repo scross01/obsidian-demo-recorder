@@ -18,13 +18,15 @@ describe('YAML vault config', () => {
       '  - path: "n.md"',
       '    content: "hello"',
       'settings:',
-      '  theme: dark',
+      '  themeMode: dark',
+      '  theme: Minimal',
       '  baseFontSize: 18',
     ].join('\n')) as any;
 
     setupVault(tmpDir, config);
     const appearance = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'appearance.json'), 'utf8'));
-    expect(appearance.theme).toBe('dark');
+    expect(appearance.theme).toBe('obsidian');
+    expect(appearance.cssTheme).toBe('Minimal');
     expect(appearance.baseFontSize).toBe(18);
   });
 

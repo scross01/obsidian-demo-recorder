@@ -35,14 +35,15 @@ describe('Card customization', () => {
     runner = new SceneRunner(page, { showOverlays: false });
   });
 
-  it('showTitleCard uses default colors when not specified', async () => {
+  it('showTitleCard uses Obsidian CSS vars when not specified', async () => {
     await runner.showTitleCard({ text: 'Hello' });
     const args = page.evaluate.mock.calls[0][1];
-    expect(args.bg).toBe('#1e1e2e');
-    expect(args.color).toBe('#cdd6f4');
-    expect(args.accent).toBe('#cba6f7');
+    // When no overrides are provided, undefined is passed so the browser reads CSS vars
+    expect(args.bg).toBeUndefined();
+    expect(args.color).toBeUndefined();
+    expect(args.accent).toBeUndefined();
     expect(args.fontSize).toBe(48);
-    expect(args.fontFamily).toContain('apple-system');
+    expect(args.fontFamily).toBeUndefined();
     expect(page.waitForTimeout).toHaveBeenCalledWith(3000);
   });
 
@@ -75,6 +76,8 @@ describe('Card customization', () => {
     const args = page.evaluate.mock.calls[0][1];
     expect(args.fontFamily).toBe('Georgia, serif');
   });
+
+
 
   it('showEndCard uses custom options', async () => {
     await runner.showEndCard({ text: 'End', background: '#222', color: '#eee' });

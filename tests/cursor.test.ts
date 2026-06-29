@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 function mockPage() {
   return {
     evaluate: vi.fn(async () => null),
+    waitForTimeout: vi.fn(async () => undefined),
   };
 }
 

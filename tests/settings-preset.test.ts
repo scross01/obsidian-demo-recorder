@@ -15,15 +15,17 @@ describe('Obsidian settings preset', () => {
       id: 't', title: 'T', format: 'mp4',
       width: 1024, height: 640, fps: 30,
       scenes: [{ id: 's1', name: 'S1', actions: [] }],
-      settings: { theme: 'dark', baseFontSize: 18, readableLineLength: false },
+      settings: { themeMode: 'dark', theme: 'Minimal', baseFontSize: 18, readableLineLength: false },
     });
-    expect(script.settings?.theme).toBe('dark');
+    expect(script.settings?.themeMode).toBe('dark');
+    expect(script.settings?.theme).toBe('Minimal');
 
     setupVault(tmpDir, { files: [], settings: script.settings });
     const app = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'app.json'), 'utf8'));
     expect(app.readableLineLength).toBe(false);
     const appearance = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'appearance.json'), 'utf8'));
-    expect(appearance.theme).toBe('dark');
+    expect(appearance.theme).toBe('obsidian');
+    expect(appearance.cssTheme).toBe('Minimal');
     expect(appearance.baseFontSize).toBe(18);
   });
 
