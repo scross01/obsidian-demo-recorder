@@ -17,18 +17,17 @@ export default defineScript({
 
   setup: {
     plugins: ['taskflow-plugin'],
-    theme: 'obsidian',
     settings: {
+      themeMode: 'dark',
       hideLeftSidebar: true,
       hideRibbon: true,
     },
-  },
-
-  vault: {
-    files: [
-      { path: 'Projects.md', content: '' },
-      { path: 'My Tasks.md', content: '' },
-    ],
+    vault: {
+      files: [
+        { path: 'Projects.md', content: '' },
+        { path: 'My Tasks.md', content: '' },
+      ],
+    },
   },
 
   titleCard: {

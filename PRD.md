@@ -1,6 +1,6 @@
 # PRD: obsidian-demo-recorder
 
-> **Status:** Draft v0.1
+> **Status:** v0.2
 > **Created:** 2026-06-27
 > **Author:** Stephen Cross
 
@@ -68,6 +68,14 @@ It fills a gap: Obsidian plugin developers and content creators currently have n
 | **Title/end card themes** | Customizable colors, fonts, background, and layout for title and end cards. |
 | **Script setup block** | `setup` block in defineScript() for vault files, plugins, theme, settings, and window layout. |
 | **Cross-platform keybindings** | `open-command-palette` and `open-switcher` use `Meta+` on macOS and `Control+` on Windows/Linux. |
+| **Natural cursor movement** | `mouse-move`, `mouse-click`, and `move-cursor-to` support `movement: 'natural'` — quadratic bezier curve with ease-in-out timing for realistic mouse paths. Default movement style. |
+| **Deferred recording** | When plugins or themes need installation via UI automation, the screencast is deferred until setup completes — viewers see only the demo, not the setup phase. |
+| **Script-level vault overrides** | `setup.vault.files` lets scripts add or override vault files directly, merging with `--vault-config` file contents. |
+| **YAML vault config** | Vault config files support both YAML and JSON formats. `--vault-config vault.yaml` works out of the box. |
+| **Theme installation** | Install and activate community themes automatically via Obsidian's built-in theme browser UI. Listed in `setup.themes`. |
+| **Recording statistics** | After recording completes, a summary shows scene count, action count, script duration, and elapsed wall-clock time. |
+| **Multi-resolution CLI override** | `--width` and `--height` CLI options override the script's viewport dimensions, enabling multi-resolution output from a single script. |
+| **Leveled logging** | `--quiet` (errors only), default (normal), and `--verbose` (per-action details) log levels. |
 
 ### 4.2 Obsidian-Specific Actions
 
@@ -104,8 +112,7 @@ It fills a gap: Obsidian plugin developers and content creators currently have n
 |---------|-------------|
 | **TTS narration** | Generate voiceover from script narration text (edge-tts / OpenAI TTS). |
 | **Subtitle/caption generation** | Auto-generate SRT subtitles from narration text. |
-| **Overlay annotations** | Keyboard shortcut overlays, callout boxes, and step labels. |
-| **Multi-resolution** | Record at different resolutions (1080p, 720p, mobile) from the same script. |
+| **Overlay annotations** | Callout boxes with arrows pointing to specific UI elements. |
 | **Scene-level scripts** | Record scenes as independent scripts, stitch together in post-production. |
 | **Hot reload** | Watch mode: re-record when script or vault files change. |
 | **Baseline snapshots** | Compare recordings against a baseline to detect visual regressions. |
@@ -181,13 +188,15 @@ obsidian-demo-recorder --help
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--vault <path>` | Use an existing vault directory | (creates temp vault) |
-| `--vault-config <path>` | Vault config file (YAML) to generate a fresh vault | — |
+| `--vault-config <path>` | Vault config file (YAML/JSON) to generate a fresh vault | — |
 | `--plugin-path <path>` | Install plugin from local build directory | — |
 | `--obsidian-path <path>` | Path to Obsidian binary | auto-detect |
 | `--obsidian-command <cmd>` | Custom launch command (e.g. `flatpak run md.obsidian.Obsidian`) | — |
 | `--cdp-port <port>` | CDP debugging port | 9333 |
 | `--fps <n>` | Output frame rate | 30 |
 | `--resolution <WxH>` | Output resolution | 1024x640 |
+| `--width <px>` | Output width in pixels (overrides script and `--resolution`) | — |
+| `--height <px>` | Output height in pixels (overrides script and `--resolution`) | — |
 | `--output-dir <path>` | Output directory | `./output/<script-name>/` |
 | `--no-cursor` | Hide the DOM cursor overlay | false |
 | `--no-overlay` | Hide keyboard annotation overlays | false |
@@ -219,10 +228,12 @@ export default defineScript({
   // Optional: pre-recording setup
   setup: {
     plugins: ['dataview', 'templater'],
-    theme: 'obsidian',
-    settings: { readableLineLength: true, spellcheck: false },
+    themes: ['Minimal'],
+    settings: { themeMode: 'dark', readableLineLength: true, spellcheck: false },
     hideLeftSidebar: true,
+    hideRightSidebar: true,
     hideRibbon: true,
+    hideStatusBar: true,
   },
 
   titleCard: {
@@ -272,8 +283,8 @@ export default defineScript({
 | `right-click` | `selector`, `offset?` | Right-click an element. Shows green ripple. |
 | `dblclick` | `selector`, `offset?` | Double-click an element (enter edit mode, select word). |
 | `hover` | `selector` | Move cursor to element without clicking. |
-| `mouse-move` | `x`, `y`, `steps?` | Move cursor to absolute coordinates. |
-| `mouse-click` | `x`, `y`, `button?`, `clickCount?` | Click at absolute coordinates. |
+| `mouse-move` | `x?`, `y?`, `selector?`, `offset?`, `steps?`, `movement?`, `duration?` | Move cursor to absolute coordinates or element. Supports natural bezier movement. |
+| `mouse-click` | `x`, `y`, `button?`, `movement?`, `duration?` | Click at absolute coordinates. Supports natural bezier movement. |
 | `fill` | `selector`, `text` | Set an input element's value directly (bypasses keystroke simulation). |
 | `select` | `selector`, `value` | Select an option in a `<select>` or custom dropdown element. |
 | `drag` | `from`, `to`, `steps?` | Drag from one element/coordinate to another. Supports selectors and `{x, y}` coordinates. |
@@ -312,7 +323,6 @@ export default defineScript({
 
 ```yaml
 # vault.yaml
-name: demo-vault
 files:
   - path: Notes/My Note.md
     content: |
@@ -329,12 +339,13 @@ files:
       TODO Prepare presentation
       TODO Update documentation
 
-plugins:
-  enabled:
-    - my-plugin
-  settings:
-    my-plugin:
-      showInSidebar: true
+settings:
+  readableLineLength: true
+  spellcheck: false
+
+corePlugins:
+  sync: false
+  backlinks: true
 ```
 
 ### 8.2 Existing Vault
@@ -527,6 +538,7 @@ Fail fast with clear error messages:
 - [x] `wait-for` with text matching
 - [x] `drag` with coordinate support
 - [x] `click` and `dblclick` with offset support
+- [x] Multi-resolution recording (`--width`/`--height` CLI override)
 
 ### v1.0 — Directional Roadmap
 

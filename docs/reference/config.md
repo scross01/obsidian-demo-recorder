@@ -35,6 +35,7 @@ defineScript({
     settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },
     hideLeftSidebar?: boolean,
+    hideRightSidebar?: boolean,
     hideRibbon?: boolean,
     hideStatusBar?: boolean,
   },
@@ -57,11 +58,11 @@ defineScript({
   text: string,                  // Title text
   subtitle?: string,             // Subtitle text
   duration?: number,             // Duration in seconds (default: 3)
-  background?: string,           // Background color (default: '#1e1e2e')
-  color?: string,                // Text color (default: '#cdd6f4')
-  accentColor?: string,          // Accent/title color (default: '#cba6f7')
+  background?: string,           // Background color (default: var(--background-primary) or '#1e1e2e')
+  color?: string,                // Text color (default: var(--text-normal) or '#cdd6f4')
+  accentColor?: string,          // Accent/title color (default: var(--text-accent) or '#cba6f7')
   fontSize?: number,             // Title font size in px (default: 48)
-  fontFamily?: string,           // Font family (default: system stack)
+  fontFamily?: string,           // Font family (default: var(--font-interface) or system stack)
 }
 ```
 
@@ -186,6 +187,8 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
 | `--fps <n>` | number | `30` | Output frame rate |
 | `--resolution <WxH>` | string | `1024x640` | Output resolution |
+| `--width <px>` | number | — | Output width in pixels (overrides script and `--resolution`) |
+| `--height <px>` | number | — | Output height in pixels (overrides script and `--resolution`) |
 | `--output-dir <path>` | string | `./output/<id>/` | Output directory |
 | `--no-cursor` | boolean | `false` | Disable cursor overlay |
 | `--no-overlay` | boolean | `false` | Disable keyboard overlays |

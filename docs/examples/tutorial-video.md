@@ -15,11 +15,11 @@ export default defineScript({
 
   setup: {
     plugins: ['dataview'],
-    theme: 'obsidian',
     settings: {
+      themeMode: 'dark',
       readableLineLength: true,
-      hideLeftSidebar: true,
     },
+    hideLeftSidebar: true,
   },
 
   titleCard: {

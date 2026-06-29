@@ -88,8 +88,12 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   const scriptPlugins = setup?.plugins ?? [];
   const scriptPluginSettings = setup?.pluginSettings as Record<string, unknown> | undefined;
   const scriptThemes = setup?.themes ?? [];
-  const width = setup?.windowSize?.width ?? (opts.resolution || '1024x640').split('x').map(Number)[0];
-  const height = setup?.windowSize?.height ?? (opts.resolution || '1024x640').split('x').map(Number)[1];
+  // Parse resolution: --width/--height override script setup, which overrides --resolution
+  const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
+  const width = opts.width ? Number(opts.width) : setup?.windowSize?.width ?? resW;
+  const height = opts.height ? Number(opts.height) : setup?.windowSize?.height ?? resH;
+  if (opts.width && isNaN(width)) { console.error('❌ --width must be a number'); process.exit(1); }
+  if (opts.height && isNaN(height)) { console.error('❌ --height must be a number'); process.exit(1); }
 
   let vaultDir: string;
 

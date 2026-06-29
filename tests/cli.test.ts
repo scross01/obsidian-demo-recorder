@@ -27,6 +27,8 @@ describe('CLI', () => {
     expect(opts).toContain('--plugin-timeout');
     expect(opts).toContain('--no-frame-duplication');
     expect(opts).toContain('--partial');
+    expect(opts).toContain('--width');
+    expect(opts).toContain('--height');
   });
 
   it('gif has fps/width/loop', async () => {

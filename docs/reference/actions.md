@@ -111,17 +111,26 @@ Move cursor to an element without clicking.
 
 ### `mouse-move`
 
-Move cursor to absolute viewport coordinates.
+Move cursor to absolute viewport coordinates or to an element by selector.
 
 ```typescript
-{ type: 'mouse-move', x: number, y: number, steps?: number }
+{ type: 'mouse-move', x: 500, y: 300, steps: 15 }
+{ type: 'mouse-move', x: 500, y: 300, movement: 'natural' }
+{ type: 'mouse-move', selector: '.sidebar-header' }
+{ type: 'mouse-move', selector: '.task-item', offset: { x: 50, y: 10 }, movement: 'natural' }
 ```
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
-| `x` | number | — | ✅ | X coordinate in pixels |
-| `y` | number | — | ✅ | Y coordinate in pixels |
+| `x` | number | — | * | X coordinate in pixels |
+| `y` | number | — | * | Y coordinate in pixels |
+| `selector` | string | — | * | CSS selector to move to (center of element, or offset if provided) |
+| `offset` | `{ x, y }` | — | — | Offset from element's top-left corner (requires `selector`) |
 | `steps` | number | `10` | — | Intermediate steps (smoother = more steps) |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | — | Movement style: `natural` (bezier curve, default) or `linear` (straight line) |
+| `duration` | number | `300` | — | Animation duration in ms (natural movement only) |
+
+*One of `x`/`y` or `selector` is required.*
 
 ---
 
@@ -130,7 +139,8 @@ Move cursor to absolute viewport coordinates.
 Click at absolute coordinates.
 
 ```typescript
-{ type: 'mouse-click', x: number, y: number, button?: 'left' | 'right' }
+{ type: 'mouse-click', x: 500, y: 300, button: 'left' }
+{ type: 'mouse-click', x: 500, y: 300, movement: 'natural' }
 ```
 
 | Parameter | Type | Default | Required | Description |
@@ -138,6 +148,8 @@ Click at absolute coordinates.
 | `x` | number | — | ✅ | X coordinate in pixels |
 | `y` | number | — | ✅ | Y coordinate in pixels |
 | `button` | string | `'left'` | — | Mouse button |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | — | Movement style |
+| `duration` | number | `300` | — | Animation duration in ms (natural movement only) |
 
 ---
 

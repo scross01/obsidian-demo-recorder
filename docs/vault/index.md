@@ -11,8 +11,6 @@ Define your vault in a YAML config file:
 
 ```yaml
 # vault.yaml
-name: demo-vault
-
 files:
   - path: Notes/My Note.md
     content: |
@@ -27,15 +25,13 @@ files:
 
       TODO Prepare presentation
 
-plugins:
-  enabled:
-    - dataview
-    - templater
-  settings:
-    dataview:
-      enableDataviewJs: true
+settings:
+  readableLineLength: true
+  spellcheck: false
 
-theme: obsidian
+corePlugins:
+  sync: false
+  backlinks: true
 ```
 
 Record with:
@@ -64,12 +60,13 @@ Using an existing vault means your recording depends on the vault's current stat
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `name` | string | Vault directory name |
 | `files` | array | Files to create (see [Files & Content](/vault/files)) |
-| `plugins.enabled` | string[] | Plugin IDs to enable |
-| `plugins.settings` | object | Per-plugin settings (JSON) |
-| `theme` | string | CSS theme name (e.g. `'Minimal'`, `'Primary'`) |
 | `settings` | object | Obsidian core settings (see [Themes & Settings](/vault/themes)) |
+| `corePlugins` | object | Core plugins to enable/disable (see [Plugins](/vault/plugins)) |
+
+::: tip
+Plugin installation is configured in the script's `setup` block (`setup.plugins`, `setup.themes`), not in the vault config file. This separation keeps vault configs focused on file structure and settings.
+:::
 
 ## Pre-recording setup (in script)
 
