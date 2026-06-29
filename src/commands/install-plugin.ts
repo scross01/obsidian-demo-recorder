@@ -34,11 +34,7 @@ export async function installPlugins(
   }
 }
 
-async function installOnePlugin(
-  page: Page,
-  pluginId: string,
-  timeout: number,
-): Promise<void> {
+async function installOnePlugin(page: Page, pluginId: string, timeout: number): Promise<void> {
   // Open Settings
   await page.evaluate(() => {
     (window as any).app.commands.executeCommandById('app:open-settings');
@@ -81,9 +77,12 @@ async function installOnePlugin(
   }
 
   // Find the plugin in search results — items use .community-item with .community-item-name
-  const pluginItem = page.locator('.community-item').filter({
-    has: page.locator('.community-item-name', { hasText: pluginId }),
-  }).first();
+  const pluginItem = page
+    .locator('.community-item')
+    .filter({
+      has: page.locator('.community-item-name', { hasText: pluginId }),
+    })
+    .first();
 
   if (await pluginItem.isVisible().catch(() => false)) {
     await pluginItem.click();
@@ -135,10 +134,7 @@ async function installOnePlugin(
   await page.waitForTimeout(300);
 }
 
-async function applyPluginSettings(
-  page: Page,
-  settings: Record<string, unknown>,
-): Promise<void> {
+async function applyPluginSettings(page: Page, settings: Record<string, unknown>): Promise<void> {
   await page.evaluate((s: Record<string, unknown>) => {
     const app = (window as any).app;
     if (!app) return;
@@ -178,11 +174,7 @@ export async function installThemes(
   }
 }
 
-async function installOneTheme(
-  page: Page,
-  themeId: string,
-  timeout: number,
-): Promise<void> {
+async function installOneTheme(page: Page, themeId: string, timeout: number): Promise<void> {
   // Open Settings
   await page.evaluate(() => {
     (window as any).app.commands.executeCommandById('app:open-settings');
@@ -200,9 +192,11 @@ async function installOneTheme(
   }
 
   // Click "Manage" to open the community theme browser
-  const manageBtn = page.locator('.community-manage button, button', {
-    hasText: 'Manage',
-  }).first();
+  const manageBtn = page
+    .locator('.community-manage button, button', {
+      hasText: 'Manage',
+    })
+    .first();
   if (await manageBtn.isVisible().catch(() => false)) {
     await manageBtn.click();
     await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
@@ -223,9 +217,12 @@ async function installOneTheme(
   }
 
   // Find the theme in search results
-  const themeItem = page.locator('.community-item').filter({
-    has: page.locator('.community-item-name, .community-item-title', { hasText: themeId }),
-  }).first();
+  const themeItem = page
+    .locator('.community-item')
+    .filter({
+      has: page.locator('.community-item-name, .community-item-title', { hasText: themeId }),
+    })
+    .first();
 
   if (await themeItem.isVisible().catch(() => false)) {
     await themeItem.click();
@@ -250,9 +247,12 @@ async function installOneTheme(
       await page.waitForTimeout(500);
 
       // Click "Use" or "Apply" to activate the theme
-      const useBtn = page.locator('.mod-cta, button').filter({
-        hasText: /^(Use|Apply)$/,
-      }).first();
+      const useBtn = page
+        .locator('.mod-cta, button')
+        .filter({
+          hasText: /^(Use|Apply)$/,
+        })
+        .first();
       if (await useBtn.isVisible().catch(() => false)) {
         await useBtn.click();
         await page.waitForTimeout(1000);

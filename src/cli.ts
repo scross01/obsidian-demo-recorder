@@ -4,9 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(
-  readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'),
-);
+const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
 export const program = new Command();
 
@@ -75,7 +73,11 @@ program
 
 const __filename = fileURLToPath(import.meta.url);
 const arg = process.argv[1] || '';
-const isDirectRun = arg === __filename || arg.endsWith('/dist/cli.js') || arg.endsWith('/bin/odr') || arg.endsWith('/obsidian-demo-recorder');
+const isDirectRun =
+  arg === __filename ||
+  arg.endsWith('/dist/cli.js') ||
+  arg.endsWith('/bin/odr') ||
+  arg.endsWith('/obsidian-demo-recorder');
 if (isDirectRun) {
   program.parse();
 }

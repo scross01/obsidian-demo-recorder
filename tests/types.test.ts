@@ -4,8 +4,12 @@ import { defineScript } from '../src/index.js';
 describe('defineScript', () => {
   it('returns script unchanged with titleCard/endCard', () => {
     const script = defineScript({
-      id: 'test', title: 'Test', format: 'mp4',
-      width: 1024, height: 640, fps: 30,
+      id: 'test',
+      title: 'Test',
+      format: 'mp4',
+      width: 1024,
+      height: 640,
+      fps: 30,
       titleCard: { text: 'Title', subtitle: 'Sub', duration: 3 },
       endCard: { text: 'End', duration: 2 },
       scenes: [{ id: 's1', name: 'Scene 1', actions: [{ type: 'wait', ms: 100 }] }],
@@ -17,8 +21,12 @@ describe('defineScript', () => {
 
   it('titleCard and endCard are optional', () => {
     const script = defineScript({
-      id: 'no-cards', title: 'No Cards', format: 'mp4',
-      width: 1024, height: 640, fps: 30,
+      id: 'no-cards',
+      title: 'No Cards',
+      format: 'mp4',
+      width: 1024,
+      height: 640,
+      fps: 30,
       scenes: [{ id: 's1', name: 'Scene', actions: [] }],
     });
     expect(script.titleCard).toBeUndefined();
@@ -59,8 +67,12 @@ describe('defineScript', () => {
       { type: 'open-panel' as const, panel: 'backlink' },
     ];
     const script = defineScript({
-      id: 'test', title: 'Test', format: 'mp4',
-      width: 1024, height: 640, fps: 30,
+      id: 'test',
+      title: 'Test',
+      format: 'mp4',
+      width: 1024,
+      height: 640,
+      fps: 30,
       scenes: [{ id: 's1', name: 'Scene 1', actions }],
     });
     expect(script.scenes[0].actions).toHaveLength(30);

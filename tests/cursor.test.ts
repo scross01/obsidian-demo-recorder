@@ -9,7 +9,9 @@ function mockPage() {
 
 describe('cursor', () => {
   let page: any;
-  beforeEach(() => { page = mockPage(); });
+  beforeEach(() => {
+    page = mockPage();
+  });
 
   it('injectCursor references odr-cursor', async () => {
     const { injectCursor } = await import('../src/cursor.js');
@@ -37,7 +39,9 @@ describe('cursor', () => {
 
   it('hideCursor/showCursor/removeCursor call evaluate', async () => {
     const { hideCursor, showCursor, removeCursor } = await import('../src/cursor.js');
-    await hideCursor(page); await showCursor(page); await removeCursor(page);
+    await hideCursor(page);
+    await showCursor(page);
+    await removeCursor(page);
     expect(page.evaluate).toHaveBeenCalledTimes(3);
   });
 });

@@ -76,8 +76,6 @@ describe('Card customization', () => {
     expect(args.fontFamily).toBe('Georgia, serif');
   });
 
-
-
   it('showEndCard uses custom options', async () => {
     await runner.showEndCard({ text: 'End', background: '#222', color: '#eee' });
     const args = page.evaluate.mock.calls[0][1];
@@ -88,9 +86,20 @@ describe('Card customization', () => {
   it('CardConfig is accepted via defineScript', async () => {
     const { defineScript } = await import('../src/types.js');
     const script = defineScript({
-      id: 't', title: 'T', format: 'mp4',
-      width: 1024, height: 640, fps: 30,
-      titleCard: { text: 'Title', background: '#1e1e2e', color: '#cdd6f4', accentColor: '#cba6f7', fontSize: 48, fontFamily: 'sans-serif' },
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 1024,
+      height: 640,
+      fps: 30,
+      titleCard: {
+        text: 'Title',
+        background: '#1e1e2e',
+        color: '#cdd6f4',
+        accentColor: '#cba6f7',
+        fontSize: 48,
+        fontFamily: 'sans-serif',
+      },
       endCard: { text: 'End', background: '#111' },
       scenes: [{ id: 's1', name: 'S1', actions: [] }],
     });

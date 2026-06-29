@@ -6,7 +6,9 @@ function mockPage() {
 
 describe('overlay', () => {
   let page: any;
-  beforeEach(() => { page = mockPage(); });
+  beforeEach(() => {
+    page = mockPage();
+  });
 
   it('injectOverlay references odr-overlay', async () => {
     const { injectOverlay } = await import('../src/overlay.js');
@@ -22,7 +24,8 @@ describe('overlay', () => {
 
   it('hideOverlay/removeOverlay call evaluate', async () => {
     const { hideOverlay, removeOverlay } = await import('../src/overlay.js');
-    await hideOverlay(page); await removeOverlay(page);
+    await hideOverlay(page);
+    await removeOverlay(page);
     expect(page.evaluate).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const IS_MAC = process.platform === 'darwin';
+
 function mockPage() {
   return {
     evaluate: vi.fn().mockResolvedValue(null),
@@ -62,14 +64,14 @@ describe('SceneRunner', () => {
     expect(page.evaluate).toHaveBeenCalled();
   });
 
-  it('open-command-palette → Meta+p', async () => {
+  it('open-command-palette → Meta+p / Control+p', async () => {
     await runner.runAction({ type: 'open-command-palette' });
-    expect(page.keyboard.press).toHaveBeenCalledWith('Meta+p');
+    expect(page.keyboard.press).toHaveBeenCalledWith(IS_MAC ? 'Meta+p' : 'Control+p');
   });
 
-  it('open-switcher → Meta+o', async () => {
+  it('open-switcher → Meta+o / Control+o', async () => {
     await runner.runAction({ type: 'open-switcher' });
-    expect(page.keyboard.press).toHaveBeenCalledWith('Meta+o');
+    expect(page.keyboard.press).toHaveBeenCalledWith(IS_MAC ? 'Meta+o' : 'Control+o');
   });
 
   it('toggle-view → evaluate', async () => {

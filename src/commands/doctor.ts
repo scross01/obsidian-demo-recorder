@@ -44,7 +44,9 @@ function findObsidian(): { path: string; flatpak: boolean } | null {
     try {
       const which = execSync('which obsidian', { encoding: 'utf8' }).trim();
       if (which) return { path: which, flatpak: false };
-    } catch { }
+    } catch {
+      /* no-op */
+    }
   }
   return null;
 }

@@ -14,5 +14,5 @@
     "lib": ["ESNext", "dom"]
   },
   "include": ["src"],
-  "exclude": ["node_modules", "dist", "tests", "docs"]
+  "exclude": ["node_modules", "dist", "docs"]
 }

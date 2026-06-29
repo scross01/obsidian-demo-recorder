@@ -29,12 +29,14 @@ describe('macros', () => {
   });
 
   it('macros field in defineScript stores functions', () => {
-    const typeTask = (text: string) => [
-      { type: 'type' as const, text: `TODO ${text}`, delay: 30 },
-    ];
+    const typeTask = (text: string) => [{ type: 'type' as const, text: `TODO ${text}`, delay: 30 }];
     const script = defineScript({
-      id: 'test', title: 'Test', format: 'mp4',
-      width: 1024, height: 640, fps: 30,
+      id: 'test',
+      title: 'Test',
+      format: 'mp4',
+      width: 1024,
+      height: 640,
+      fps: 30,
       macros: { typeTask },
       scenes: [{ id: 's1', name: 'S1', actions: [] }],
     });
@@ -48,13 +50,8 @@ describe('macros', () => {
   });
 
   it('macros helper works with inline functions for spread', () => {
-    const typeTask = (text: string) => [
-      { type: 'type' as const, text: `TODO ${text}`, delay: 30 },
-    ];
-    const actions = [
-      ...macros(typeTask, 'Buy groceries'),
-      ...macros(typeTask, 'Write report'),
-    ];
+    const typeTask = (text: string) => [{ type: 'type' as const, text: `TODO ${text}`, delay: 30 }];
+    const actions = [...macros(typeTask, 'Buy groceries'), ...macros(typeTask, 'Write report')];
     expect(actions).toHaveLength(2);
     expect(actions[0].text).toBe('TODO Buy groceries');
     expect(actions[1].text).toBe('TODO Write report');

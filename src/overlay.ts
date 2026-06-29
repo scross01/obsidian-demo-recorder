@@ -1,13 +1,12 @@
 import { Page } from 'playwright';
 
 export async function injectOverlay(page: Page): Promise<void> {
-  await page.evaluate(
-    (overlayId) => {
-      if (document.getElementById(overlayId)) return;
+  await page.evaluate((overlayId) => {
+    if (document.getElementById(overlayId)) return;
 
-      const overlay = document.createElement('div');
-      overlay.id = overlayId;
-      overlay.style.cssText = `
+    const overlay = document.createElement('div');
+    overlay.id = overlayId;
+    overlay.style.cssText = `
         position: fixed;
         bottom: 40px;
         left: 50%;
@@ -29,17 +28,11 @@ export async function injectOverlay(page: Page): Promise<void> {
         -webkit-backdrop-filter: blur(10px);
         border: 1px solid rgba(255, 255, 255, 0.1);
       `;
-      document.body.appendChild(overlay);
-    },
-    'odr-overlay',
-  );
+    document.body.appendChild(overlay);
+  }, 'odr-overlay');
 }
 
-export async function showOverlay(
-  page: Page,
-  text: string,
-  duration = 2000,
-): Promise<void> {
+export async function showOverlay(page: Page, text: string, duration = 2000): Promise<void> {
   await page.evaluate(
     ({ text, duration, overlayId }) => {
       const overlay = document.getElementById(overlayId);
@@ -50,10 +43,7 @@ export async function showOverlay(
           /\b(Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b/g,
           '<span style="display:inline-block;background:rgba(255,255,255,0.2);border-radius:4px;padding:2px 8px;margin:0 2px;font-size:16px">$1</span>',
         )
-        .replace(
-          /\+/g,
-          '<span style="color:rgba(255,255,255,0.5);margin:0 1px">+</span>',
-        );
+        .replace(/\+/g, '<span style="color:rgba(255,255,255,0.5);margin:0 1px">+</span>');
 
       overlay.innerHTML = formatted;
       overlay.style.opacity = '1';
@@ -69,21 +59,15 @@ export async function showOverlay(
 }
 
 export async function hideOverlay(page: Page): Promise<void> {
-  await page.evaluate(
-    (overlayId) => {
-      const overlay = document.getElementById(overlayId);
-      if (overlay) overlay.style.opacity = '0';
-    },
-    'odr-overlay',
-  );
+  await page.evaluate((overlayId) => {
+    const overlay = document.getElementById(overlayId);
+    if (overlay) overlay.style.opacity = '0';
+  }, 'odr-overlay');
 }
 
 export async function removeOverlay(page: Page): Promise<void> {
-  await page.evaluate(
-    (overlayId) => {
-      const overlay = document.getElementById(overlayId);
-      overlay?.remove();
-    },
-    'odr-overlay',
-  );
+  await page.evaluate((overlayId) => {
+    const overlay = document.getElementById(overlayId);
+    overlay?.remove();
+  }, 'odr-overlay');
 }

@@ -95,19 +95,26 @@ export function loadScript(scriptPath: string): VideoScript {
     // --import tsx: loads tsx loader (parent hook)
     // --import register.mjs: installs our resolver as child hook (called first)
     // NODE_PATH: CJS fallback when no tsconfig exists
-    const json = execFileSync(process.execPath, [
-      '--import', tsxPath,
-      '--import', path.join(tmpDir, 'register.mjs'),
-      '-e', `import(${JSON.stringify(pathToFileURL(resolvedPath).href)}).then(m => process.stdout.write(JSON.stringify(m.default)))`,
-    ], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        NODE_PATH: tmpDir,
+    const json = execFileSync(
+      process.execPath,
+      [
+        '--import',
+        tsxPath,
+        '--import',
+        path.join(tmpDir, 'register.mjs'),
+        '-e',
+        `import(${JSON.stringify(pathToFileURL(resolvedPath).href)}).then(m => process.stdout.write(JSON.stringify(m.default)))`,
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 30_000,
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          NODE_PATH: tmpDir,
+        },
       },
-    });
+    );
 
     return JSON.parse(json);
   } finally {

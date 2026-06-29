@@ -3,14 +3,40 @@ export type Action =
   | { type: 'type'; text: string; selector?: string; delay?: number }
   | { type: 'press'; key: string; repeat?: number }
   | { type: 'click'; selector: string; description?: string; offset?: { x: number; y: number } }
-  | { type: 'right-click'; selector: string; description?: string; offset?: { x: number; y: number } }
+  | {
+      type: 'right-click';
+      selector: string;
+      description?: string;
+      offset?: { x: number; y: number };
+    }
   | { type: 'dblclick'; selector: string; description?: string; offset?: { x: number; y: number } }
   | { type: 'hover'; selector: string }
-  | { type: 'mouse-move'; x?: number; y?: number; selector?: string; offset?: { x: number; y: number }; steps?: number; movement?: 'linear' | 'natural'; duration?: number }
-  | { type: 'mouse-click'; x: number; y: number; button?: 'left' | 'right'; movement?: 'linear' | 'natural'; duration?: number }
+  | {
+      type: 'mouse-move';
+      x?: number;
+      y?: number;
+      selector?: string;
+      offset?: { x: number; y: number };
+      steps?: number;
+      movement?: 'linear' | 'natural';
+      duration?: number;
+    }
+  | {
+      type: 'mouse-click';
+      x: number;
+      y: number;
+      button?: 'left' | 'right';
+      movement?: 'linear' | 'natural';
+      duration?: number;
+    }
   | { type: 'fill'; selector: string; text: string }
   | { type: 'select'; selector: string; value: string }
-  | { type: 'drag'; from: string | { x: number; y: number }; to: string | { x: number; y: number }; steps?: number }
+  | {
+      type: 'drag';
+      from: string | { x: number; y: number };
+      to: string | { x: number; y: number };
+      steps?: number;
+    }
   | { type: 'wait-for'; selector?: string; text?: string; fn?: string; timeout?: number }
   | { type: 'evaluate'; fn: string; description?: string }
   | { type: 'command'; id: string; description?: string }
@@ -31,7 +57,15 @@ export type Action =
   | { type: 'open-panel'; panel: string }
   | { type: 'open-and-focus'; name: string }
   | { type: 'type-in-file'; name: string; text: string; delay?: number }
-  | { type: 'move-cursor-to'; selector?: string; x?: number; y?: number; offset?: { x: number; y: number }; movement?: 'linear' | 'natural'; duration?: number };
+  | {
+      type: 'move-cursor-to';
+      selector?: string;
+      x?: number;
+      y?: number;
+      offset?: { x: number; y: number };
+      movement?: 'linear' | 'natural';
+      duration?: number;
+    };
 
 export interface Scene {
   id: string;

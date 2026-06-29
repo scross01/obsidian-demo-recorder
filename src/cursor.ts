@@ -163,12 +163,8 @@ export async function moveCursorToElement(
       const target = document.querySelector(selector);
       if (!target || !(target instanceof HTMLElement)) return null;
       const rect = target.getBoundingClientRect();
-      const x = offset
-        ? rect.left + offset.x
-        : rect.left + rect.width / 2;
-      const y = offset
-        ? rect.top + offset.y
-        : rect.top + rect.height / 2;
+      const x = offset ? rect.left + offset.x : rect.left + rect.width / 2;
+      const y = offset ? rect.top + offset.y : rect.top + rect.height / 2;
 
       const cursor = document.getElementById('odr-cursor');
       if (cursor) {
@@ -190,10 +186,7 @@ export async function showClickHighlight(
 ): Promise<void> {
   await page.evaluate(
     ({ x, y, button, clickPrefix }) => {
-      const color =
-        button === 'right'
-          ? 'rgba(74, 222, 128, 0.6)'
-          : 'rgba(96, 165, 250, 0.6)';
+      const color = button === 'right' ? 'rgba(74, 222, 128, 0.6)' : 'rgba(96, 165, 250, 0.6)';
 
       const ripple = document.createElement('div');
       ripple.style.cssText = `

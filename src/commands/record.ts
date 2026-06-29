@@ -90,14 +90,19 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   const scriptThemes = setup?.themes ?? [];
   // Parse resolution: --width/--height override script setup, which overrides --resolution
   const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
-  const width = opts.width ? Number(opts.width) : setup?.windowSize?.width ?? resW;
-  const height = opts.height ? Number(opts.height) : setup?.windowSize?.height ?? resH;
-  if (opts.width && isNaN(width)) { console.error('❌ --width must be a number'); process.exit(1); }
-  if (opts.height && isNaN(height)) { console.error('❌ --height must be a number'); process.exit(1); }
+  const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
+  const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
+  if (opts.width && isNaN(width)) {
+    console.error('❌ --width must be a number');
+    process.exit(1);
+  }
+  if (opts.height && isNaN(height)) {
+    console.error('❌ --height must be a number');
+    process.exit(1);
+  }
 
   let vaultDir: string;
 
-  let browser: any;
   let page: any;
   let cleanup: (() => Promise<void>) | undefined;
   try {
@@ -119,10 +124,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       const config = loadVaultConfig(opts.vaultConfig);
       vaultDir = tmpVault;
       setupVault(vaultDir, {
-        files: [
-          ...(config.files || []),
-          ...(setup?.vault?.files || []),
-        ],
+        files: [...(config.files || []), ...(setup?.vault?.files || [])],
         plugin: opts.pluginPath
           ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
           : undefined,
@@ -132,10 +134,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     } else {
       vaultDir = tmpVault;
       setupVault(vaultDir, {
-        files: [
-          { path: 'Untitled.md', content: '' },
-          ...(setup?.vault?.files || []),
-        ],
+        files: [{ path: 'Untitled.md', content: '' }, ...(setup?.vault?.files || [])],
         plugin: opts.pluginPath
           ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
           : undefined,
@@ -150,15 +149,9 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
 
     // Defer screencast start when there are plugins to install, so the
     // recording only captures the actual demo — not the setup phase.
-    const hasPlugins = scriptPlugins.length > 0;
-    const hasThemes = scriptThemes.length > 0;
-    const hasSetup = hasPlugins || hasThemes;
-
     const launchResult = await launchObsidian({
       vaultDir,
-      userDataDir: opts.vault
-        ? path.join(outputDir, '.obsidian-user-data')
-        : tmpUserData,
+      userDataDir: opts.vault ? path.join(outputDir, '.obsidian-user-data') : tmpUserData,
       cdpPort: Number(opts.cdpPort),
       obsidianPath: opts.obsidianPath,
       obsidianCommand: opts.obsidianCommand,
@@ -171,7 +164,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       logLevel,
       deferRecording: true,
     });
-    ({ browser, page, cleanup } = launchResult);
+    ({ page, cleanup } = launchResult);
 
     // Install community themes via Obsidian's Appearance settings
     if (scriptThemes.length > 0) {
@@ -186,43 +179,46 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     }
 
     // Reset layout: close all open pages, configure sidebars per ScriptSetup
-    await page.evaluate((s: any) => {
-      const app = (window as any).app;
-      if (!app?.workspace) return;
+    await page.evaluate(
+      (s: any) => {
+        const app = (window as any).app;
+        if (!app?.workspace) return;
 
-      // Close all open leaves (tabs)
-      const leaves = app.workspace.getLeavesOfType('markdown');
-      for (const leaf of leaves) {
-        leaf.detach();
-      }
+        // Close all open leaves (tabs)
+        const leaves = app.workspace.getLeavesOfType('markdown');
+        for (const leaf of leaves) {
+          leaf.detach();
+        }
 
-      // Hide left sidebar per ScriptSetup config
-      if (s.hideLeftSidebar) {
-        const el = document.querySelector('.workspace-split.mod-left-split');
-        if (el) (el as HTMLElement).style.display = 'none';
-      }
+        // Hide left sidebar per ScriptSetup config
+        if (s.hideLeftSidebar) {
+          const el = document.querySelector('.workspace-split.mod-left-split');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
 
-      // Hide right sidebar per ScriptSetup config
-      if (s.hideRightSidebar) {
-        const el = document.querySelector('.workspace-split.mod-right-split');
-        if (el) (el as HTMLElement).style.display = 'none';
-      }
+        // Hide right sidebar per ScriptSetup config
+        if (s.hideRightSidebar) {
+          const el = document.querySelector('.workspace-split.mod-right-split');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
 
-      // Hide ribbon and status bar per ScriptSetup config
-      if (s.hideRibbon) {
-        const el = document.querySelector('.workspace-ribbon');
-        if (el) (el as HTMLElement).style.display = 'none';
-      }
-      if (s.hideStatusBar) {
-        const el = document.querySelector('.status-bar');
-        if (el) (el as HTMLElement).style.display = 'none';
-      }
-    }, {
-      hideLeftSidebar: setup?.hideLeftSidebar ?? true,
-      hideRightSidebar: setup?.hideRightSidebar ?? true,
-      hideRibbon: setup?.hideRibbon ?? true,
-      hideStatusBar: setup?.hideStatusBar ?? true,
-    });
+        // Hide ribbon and status bar per ScriptSetup config
+        if (s.hideRibbon) {
+          const el = document.querySelector('.workspace-ribbon');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
+        if (s.hideStatusBar) {
+          const el = document.querySelector('.status-bar');
+          if (el) (el as HTMLElement).style.display = 'none';
+        }
+      },
+      {
+        hideLeftSidebar: setup?.hideLeftSidebar ?? true,
+        hideRightSidebar: setup?.hideRightSidebar ?? true,
+        hideRibbon: setup?.hideRibbon ?? true,
+        hideStatusBar: setup?.hideStatusBar ?? true,
+      },
+    );
     await page.waitForTimeout(300);
 
     const runner = new SceneRunner(page, {

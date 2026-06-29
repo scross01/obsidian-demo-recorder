@@ -16,7 +16,10 @@ const DEFAULT_APPEARANCE_CONFIG = {
   baseFontSize: 16,
 };
 
-function mergeSettings(base: Record<string, unknown>, overrides?: Record<string, unknown>): Record<string, unknown> {
+function mergeSettings(
+  base: Record<string, unknown>,
+  overrides?: Record<string, unknown>,
+): Record<string, unknown> {
   if (!overrides) return { ...base };
   return { ...base, ...overrides };
 }
@@ -37,13 +40,18 @@ export function setupVault(dir: string, config: VaultConfig): void {
   const obsidianDir = path.join(dir, '.obsidian');
   fs.mkdirSync(obsidianDir, { recursive: true });
 
-  const appSettings = config.settings ? mergeSettings(DEFAULT_APP_CONFIG, config.settings) : DEFAULT_APP_CONFIG;
-  fs.writeFileSync(
-    path.join(obsidianDir, 'app.json'),
-    JSON.stringify(appSettings, null, 2),
-  );
+  const appSettings = config.settings
+    ? mergeSettings(DEFAULT_APP_CONFIG, config.settings)
+    : DEFAULT_APP_CONFIG;
+  fs.writeFileSync(path.join(obsidianDir, 'app.json'), JSON.stringify(appSettings, null, 2));
 
-  const appearanceKeys = ['baseFontSize', 'accentColor', 'monospaceFontFamily', 'interfaceFontFamily', 'translucency'] as const;
+  const appearanceKeys = [
+    'baseFontSize',
+    'accentColor',
+    'monospaceFontFamily',
+    'interfaceFontFamily',
+    'translucency',
+  ] as const;
   const appearanceSettings: Record<string, unknown> = { ...DEFAULT_APPEARANCE_CONFIG };
   if (config.settings) {
     for (const key of appearanceKeys) {
@@ -53,7 +61,8 @@ export function setupVault(dir: string, config: VaultConfig): void {
     }
     // themeMode ('light'|'dark') → appearance.json 'theme' ('default'|'obsidian')
     if ((config.settings as any).themeMode !== undefined) {
-      appearanceSettings.theme = (config.settings as any).themeMode === 'light' ? 'default' : 'obsidian';
+      appearanceSettings.theme =
+        (config.settings as any).themeMode === 'light' ? 'default' : 'obsidian';
     }
     // settings.theme (CSS theme name) → appearance.json 'cssTheme'
     if ((config.settings as any).theme !== undefined) {

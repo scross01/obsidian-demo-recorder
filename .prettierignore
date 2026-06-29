@@ -1,0 +1,8 @@
+dist/
+node_modules/
+docs/
+.vitepress/
+output/
+*.mp4
+*.gif
+package-lock.json

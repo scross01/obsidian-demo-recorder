@@ -24,7 +24,9 @@ describe('setupVault', () => {
     fs.writeFileSync(path.join(src, 'main.js'), '// p');
     fs.writeFileSync(path.join(src, 'manifest.json'), '{}');
     setupVault(tmpDir, { files: [], plugin: { id: 'my-plugin', sourceDir: src } });
-    expect(fs.existsSync(path.join(tmpDir, '.obsidian', 'plugins', 'my-plugin', 'main.js'))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, '.obsidian', 'plugins', 'my-plugin', 'main.js'))).toBe(
+      true,
+    );
     fs.rmSync(src, { recursive: true, force: true });
   });
 
@@ -36,19 +38,25 @@ describe('setupVault', () => {
 
   it('writes default core-plugins.json with sync disabled', () => {
     setupVault(tmpDir, { files: [] });
-    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    const corePlugins = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'),
+    );
     expect(corePlugins).toEqual({ sync: false });
   });
 
   it('merges custom corePlugins with defaults', () => {
     setupVault(tmpDir, { files: [], corePlugins: { graph: true, canvas: false } });
-    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    const corePlugins = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'),
+    );
     expect(corePlugins).toEqual({ sync: false, graph: true, canvas: false });
   });
 
   it('custom corePlugins can override defaults', () => {
     setupVault(tmpDir, { files: [], corePlugins: { sync: true } });
-    const corePlugins = JSON.parse(fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'));
+    const corePlugins = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, '.obsidian', 'core-plugins.json'), 'utf8'),
+    );
     expect(corePlugins).toEqual({ sync: true });
   });
 

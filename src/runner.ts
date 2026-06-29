@@ -5,7 +5,17 @@ import { fileURLToPath } from 'url';
 import { VideoScript, Scene, Action, RecorderConfig, CardConfig } from './types.js';
 import { createLogger } from './log.js';
 import { injectOverlay, showOverlay, hideOverlay } from './overlay.js';
-import { injectCursor, moveCursor, moveCursorNatural, moveCursorToElement, resolveCursorTarget, showClickHighlight, hideCursor, showCursor, removeCursor } from './cursor.js';
+import {
+  injectCursor,
+  moveCursor,
+  moveCursorNatural,
+  moveCursorToElement,
+  resolveCursorTarget,
+  showClickHighlight,
+  hideCursor,
+  showCursor,
+  removeCursor,
+} from './cursor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_MAC = process.platform === 'darwin';
@@ -97,7 +107,10 @@ export class SceneRunner {
   /** Run an entire video script. */
   async runScript(script: VideoScript): Promise<void> {
     this.log('normal', `\n🎬 Recording: ${script.title}`);
-    this.log('normal', `   Format: ${script.format} | ${script.width}x${script.height} @ ${script.fps}fps`);
+    this.log(
+      'normal',
+      `   Format: ${script.format} | ${script.width}x${script.height} @ ${script.fps}fps`,
+    );
     this.log('normal', `   Scenes: ${script.scenes.length}\n`);
 
     if (this.config.showOverlays) {
@@ -138,9 +151,10 @@ export class SceneRunner {
     }
 
     if (this.config.screenshots) {
-      const label = index !== undefined
-        ? `scene-${String(index + 1).padStart(2, '0')}-${scene.id}`
-        : `scene-${scene.id}`;
+      const label =
+        index !== undefined
+          ? `scene-${String(index + 1).padStart(2, '0')}-${scene.id}`
+          : `scene-${scene.id}`;
       await this.screenshot(label);
     }
 
@@ -150,44 +164,79 @@ export class SceneRunner {
   /** Format a brief summary of an action for CLI output. */
   private formatActionSummary(action: Action): string {
     switch (action.type) {
-      case 'wait': return `⏳ wait ${action.ms}ms`;
-      case 'type': return `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`;
-      case 'press': return `⏎ press ${action.key}`;
-      case 'click': return `🖱 click ${action.selector}`;
-      case 'right-click': return `🖱 right-click ${action.selector}`;
-      case 'dblclick': return `🖱 dblclick ${action.selector}`;
-      case 'hover': return `👆 hover ${action.selector}`;
-      case 'mouse-move': return `📍 mouse-move (${action.x}, ${action.y})`;
-      case 'mouse-click': return `📍 mouse-click (${action.x}, ${action.y})`;
-      case 'fill': return `📝 fill ${action.selector}`;
-      case 'select': return `📝 select ${action.selector}`;
+      case 'wait':
+        return `⏳ wait ${action.ms}ms`;
+      case 'type':
+        return `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`;
+      case 'press':
+        return `⏎ press ${action.key}`;
+      case 'click':
+        return `🖱 click ${action.selector}`;
+      case 'right-click':
+        return `🖱 right-click ${action.selector}`;
+      case 'dblclick':
+        return `🖱 dblclick ${action.selector}`;
+      case 'hover':
+        return `👆 hover ${action.selector}`;
+      case 'mouse-move':
+        return `📍 mouse-move (${action.x}, ${action.y})`;
+      case 'mouse-click':
+        return `📍 mouse-click (${action.x}, ${action.y})`;
+      case 'fill':
+        return `📝 fill ${action.selector}`;
+      case 'select':
+        return `📝 select ${action.selector}`;
       case 'drag': {
-        const fromLabel = typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
-        const toLabel = typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
+        const fromLabel =
+          typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
+        const toLabel =
+          typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
         return `↔ drag ${fromLabel} → ${toLabel}`;
       }
-      case 'wait-for': return `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`;
-      case 'evaluate': return `⚡ evaluate`;
-      case 'command': return `⚡ command ${action.id}`;
-      case 'open-file': return `📂 open-file "${action.name}"`;
-      case 'focus-editor': return `📂 focus-editor`;
-      case 'scroll': return `📜 scroll ${action.selector} ${action.direction}`;
-      case 'scroll-to': return `📜 scroll-to ${action.selector}`;
-      case 'overlay-show': return `🏷 overlay-show`;
-      case 'overlay-hide': return `🏷 overlay-hide`;
-      case 'cursor-hide': return `🖱 cursor-hide`;
-      case 'cursor-show': return `🖱 cursor-show`;
-      case 'screenshot': return `📸 screenshot ${action.name}`;
-      case 'transition': return `🔀 transition ${action.style}`;
-      case 'open-command-palette': return `🎛 open-command-palette`;
-      case 'open-switcher': return `🎛 open-switcher`;
-      case 'toggle-view': return `🎛 toggle-view${action.mode ? ` → ${action.mode}` : ''}`;
-      case 'focus-sidebar': return `🎛 focus-sidebar ${action.side ?? 'left'}`;
-      case 'open-panel': return `🎛 open-panel ${action.panel}`;
-      case 'open-and-focus': return `📂 open-and-focus "${action.name}"`;
-      case 'type-in-file': return `⌨ type-in-file "${action.name}"`;
-      case 'move-cursor-to': return `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`;
-      default: return `▸ ${(action as any).type}`;
+      case 'wait-for':
+        return `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`;
+      case 'evaluate':
+        return `⚡ evaluate`;
+      case 'command':
+        return `⚡ command ${action.id}`;
+      case 'open-file':
+        return `📂 open-file "${action.name}"`;
+      case 'focus-editor':
+        return `📂 focus-editor`;
+      case 'scroll':
+        return `📜 scroll ${action.selector} ${action.direction}`;
+      case 'scroll-to':
+        return `📜 scroll-to ${action.selector}`;
+      case 'overlay-show':
+        return `🏷 overlay-show`;
+      case 'overlay-hide':
+        return `🏷 overlay-hide`;
+      case 'cursor-hide':
+        return `🖱 cursor-hide`;
+      case 'cursor-show':
+        return `🖱 cursor-show`;
+      case 'screenshot':
+        return `📸 screenshot ${action.name}`;
+      case 'transition':
+        return `🔀 transition ${action.style}`;
+      case 'open-command-palette':
+        return `🎛 open-command-palette`;
+      case 'open-switcher':
+        return `🎛 open-switcher`;
+      case 'toggle-view':
+        return `🎛 toggle-view${action.mode ? ` → ${action.mode}` : ''}`;
+      case 'focus-sidebar':
+        return `🎛 focus-sidebar ${action.side ?? 'left'}`;
+      case 'open-panel':
+        return `🎛 open-panel ${action.panel}`;
+      case 'open-and-focus':
+        return `📂 open-and-focus "${action.name}"`;
+      case 'type-in-file':
+        return `⌨ type-in-file "${action.name}"`;
+      case 'move-cursor-to':
+        return `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`;
+      default:
+        return `▸ ${(action as any).type}`;
     }
   }
 
@@ -234,10 +283,13 @@ export class SceneRunner {
           await showClickHighlight(this.page, clickPos.x, clickPos.y, 'left');
           await this.page.waitForTimeout(200);
         }
-        await this.page.locator(action.selector).first().click({
-          timeout: 5_000,
-          position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-        });
+        await this.page
+          .locator(action.selector)
+          .first()
+          .click({
+            timeout: 5_000,
+            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+          });
         break;
       }
 
@@ -252,11 +304,14 @@ export class SceneRunner {
           await showClickHighlight(this.page, rcPos.x, rcPos.y, 'right');
           await this.page.waitForTimeout(200);
         }
-        await this.page.locator(action.selector).first().click({
-          button: 'right',
-          timeout: 5_000,
-          position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-        });
+        await this.page
+          .locator(action.selector)
+          .first()
+          .click({
+            button: 'right',
+            timeout: 5_000,
+            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+          });
         break;
       }
 
@@ -271,11 +326,14 @@ export class SceneRunner {
           await showClickHighlight(this.page, dblPos.x, dblPos.y, 'left');
           await this.page.waitForTimeout(200);
         }
-        await this.page.locator(action.selector).first().click({
-          clickCount: 2,
-          timeout: 5_000,
-          position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-        });
+        await this.page
+          .locator(action.selector)
+          .first()
+          .click({
+            clickCount: 2,
+            timeout: 5_000,
+            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+          });
         break;
       }
 
@@ -303,7 +361,10 @@ export class SceneRunner {
           const movement = this.resolveMovement(action.movement);
           if (movement === 'natural') {
             await moveCursorNatural(this.page, targetX, targetY, action.duration);
-            await this.moveMouseNatural(this.cursorX, this.cursorY, targetX, targetY, { steps: action.steps, duration: action.duration });
+            await this.moveMouseNatural(this.cursorX, this.cursorY, targetX, targetY, {
+              steps: action.steps,
+              duration: action.duration,
+            });
           } else {
             await moveCursor(this.page, targetX, targetY);
             await this.page.mouse.move(targetX, targetY, { steps: action.steps ?? 10 });
@@ -318,7 +379,9 @@ export class SceneRunner {
         const clickMovement = this.resolveMovement(action.movement);
         if (clickMovement === 'natural') {
           await moveCursorNatural(this.page, action.x, action.y, action.duration);
-          await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, { duration: action.duration });
+          await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, {
+            duration: action.duration,
+          });
         } else {
           await moveCursor(this.page, action.x, action.y);
         }
@@ -362,11 +425,9 @@ export class SceneRunner {
         if (action.selector) {
           await this.page.waitForSelector(action.selector, { timeout: action.timeout ?? 10_000 });
         } else if (action.text) {
-          await this.page.waitForFunction(
-            (t) => document.body.innerText.includes(t),
-            action.text,
-            { timeout: action.timeout ?? 10_000 },
-          );
+          await this.page.waitForFunction((t) => document.body.innerText.includes(t), action.text, {
+            timeout: action.timeout ?? 10_000,
+          });
         } else if (action.fn) {
           await this.page.waitForFunction(action.fn, { timeout: action.timeout ?? 10_000 });
         }
@@ -389,10 +450,13 @@ export class SceneRunner {
         break;
 
       case 'scroll':
-        await this.page.locator(action.selector).first().evaluate(
-          (el: any, dir: string) => el.scrollBy(0, dir === 'down' ? 200 : -200),
-          action.direction,
-        );
+        await this.page
+          .locator(action.selector)
+          .first()
+          .evaluate(
+            (el: any, dir: string) => el.scrollBy(0, dir === 'down' ? 200 : -200),
+            action.direction,
+          );
         break;
 
       case 'scroll-to':
@@ -485,7 +549,9 @@ export class SceneRunner {
             const target = await resolveCursorTarget(this.page, action.selector, action.offset);
             if (target) {
               await moveCursorNatural(this.page, target.x, target.y, action.duration);
-              await this.moveMouseNatural(this.cursorX, this.cursorY, target.x, target.y, { duration: action.duration });
+              await this.moveMouseNatural(this.cursorX, this.cursorY, target.x, target.y, {
+                duration: action.duration,
+              });
               this.cursorX = target.x;
               this.cursorY = target.y;
             } else {
@@ -501,7 +567,9 @@ export class SceneRunner {
         } else if (action.x !== undefined && action.y !== undefined) {
           if (mcMovement === 'natural') {
             await moveCursorNatural(this.page, action.x, action.y, action.duration);
-            await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, { duration: action.duration });
+            await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, {
+              duration: action.duration,
+            });
           } else {
             await moveCursor(this.page, action.x, action.y);
           }
@@ -533,7 +601,16 @@ export class SceneRunner {
         document.body.appendChild(el);
         setTimeout(() => el.remove(), c.duration);
       },
-      { text: card.text, subtitle: card.subtitle, duration, bg: card.background, color: card.color, accent: card.accentColor, fontSize, fontFamily: card.fontFamily },
+      {
+        text: card.text,
+        subtitle: card.subtitle,
+        duration,
+        bg: card.background,
+        color: card.color,
+        accent: card.accentColor,
+        fontSize,
+        fontFamily: card.fontFamily,
+      },
     );
 
     return duration;
