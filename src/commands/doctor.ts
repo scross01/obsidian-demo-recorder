@@ -84,5 +84,14 @@ export async function run(): Promise<void> {
     console.log('❌ Playwright not installed. Run: npm install');
   }
 
+  if (process.platform === 'linux') {
+    try {
+      execSync('which lsof', { stdio: 'ignore' });
+      console.log('✅ lsof');
+    } catch {
+      console.log('❌ lsof not found. Install via your system package manager.');
+    }
+  }
+
   console.log('\nDone.');
 }
