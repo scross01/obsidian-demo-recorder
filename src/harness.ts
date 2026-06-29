@@ -169,12 +169,27 @@ export async function launchObsidian(
   );
 
   const commandParts = (config.obsidianCommand?.trim() ?? '').split(/\s+/);
-  const obsidianPath =
-    config.obsidianPath ||
-    process.env.OBSIDIAN_PATH ||
-    '/Applications/Obsidian.app/Contents/MacOS/Obsidian';
+  async function resolveObsidianArgs(): Promise<[string, ...string[]]> {
+    if (config.obsidianPath) return [config.obsidianPath];
+    if (process.env.OBSIDIAN_PATH) return [process.env.OBSIDIAN_PATH];
+    if (process.platform === 'darwin') {
+      return ['/Applications/Obsidian.app/Contents/MacOS/Obsidian'];
+    }
+    // Check for Flatpak install
+    const { execSync } = await import('child_process');
+    try {
+      execSync('flatpak info md.obsidian.Obsidian', { stdio: 'ignore' });
+      return ['flatpak', 'run', 'md.obsidian.Obsidian'];
+    } catch {
+      // fall through
+    }
+    return ['obsidian'];
+  }
+
   const launchArgs =
-    commandParts.length > 0 && commandParts[0] ? commandParts : [obsidianPath];
+    commandParts.length > 0 && commandParts[0]
+      ? commandParts
+      : await resolveObsidianArgs();
   const [program, ...prefixArgs] = launchArgs;
 
   const obsidianProcess = spawn(

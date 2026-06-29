@@ -1,39 +1,86 @@
 import fs from 'fs';
-import { execFileSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+
+function hasFlatpakObsidian(): boolean {
+  try {
+    execSync('flatpak info md.obsidian.Obsidian', { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getObsidianVersion(binPath: string): string {
+  try {
+    const out = execSync(`${binPath} --version`, { encoding: 'utf8', timeout: 5000 }).trim();
+    return out.split('\n').pop()?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function getFlatpakObsidianVersion(): string {
+  try {
+    const out = execSync('flatpak info md.obsidian.Obsidian', { encoding: 'utf8' });
+    const m = out.match(/Version:\s*(.+)/);
+    return m ? m[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function findObsidian(): { path: string; flatpak: boolean } | null {
+  if (process.env.OBSIDIAN_PATH && fs.existsSync(process.env.OBSIDIAN_PATH)) {
+    return { path: process.env.OBSIDIAN_PATH, flatpak: false };
+  }
+  if (process.platform === 'darwin') {
+    const p = '/Applications/Obsidian.app/Contents/MacOS/Obsidian';
+    if (fs.existsSync(p)) return { path: p, flatpak: false };
+  }
+  if (process.platform === 'linux') {
+    if (hasFlatpakObsidian()) return { path: 'flatpak run md.obsidian.Obsidian', flatpak: true };
+    try {
+      const which = execSync('which obsidian', { encoding: 'utf8' }).trim();
+      if (which) return { path: which, flatpak: false };
+    } catch { }
+  }
+  return null;
+}
 
 export async function run(): Promise<void> {
   console.log('🔍 Checking prerequisites...\n');
 
   console.log(`✅ Node.js ${process.version}`);
 
-  const obsidianPath = process.env.OBSIDIAN_PATH || detectObsidian();
-  if (obsidianPath && fs.existsSync(obsidianPath)) {
-    console.log(`✅ Obsidian found: ${obsidianPath}`);
+  const obsidian = findObsidian();
+  if (obsidian) {
+    if (obsidian.flatpak) {
+      const version = getFlatpakObsidianVersion();
+      console.log(`✅ Obsidian ${version}: ${obsidian.path}`);
+    } else {
+      const version = getObsidianVersion(obsidian.path);
+      console.log(`✅ Obsidian ${version}: ${obsidian.path}`);
+    }
   } else {
     console.log('❌ Obsidian not found. Set OBSIDIAN_PATH or install Obsidian.');
   }
 
   try {
-    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
-    console.log('✅ ffmpeg found');
+    const raw = execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }).split('\n')[0];
+    const version = raw.replace(/ copyright.*$/i, '').trim();
+    console.log(`✅ ${version}`);
   } catch {
-    console.log('❌ ffmpeg not found. Install: brew install ffmpeg');
+    console.log('❌ ffmpeg not found. Install ffmpeg via your system package manager.');
   }
 
   try {
-    require.resolve('playwright');
-    console.log('✅ Playwright installed');
+    const version = require('playwright/package.json').version;
+    console.log(`✅ Playwright ${version}`);
   } catch {
     console.log('❌ Playwright not installed. Run: npm install');
   }
 
   console.log('\nDone.');
-}
-
-function detectObsidian(): string | null {
-  if (process.platform === 'darwin') return '/Applications/Obsidian.app/Contents/MacOS/Obsidian';
-  if (process.platform === 'linux') return '/usr/bin/obsidian';
-  return null;
 }
