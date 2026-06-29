@@ -68,7 +68,7 @@ Using an existing vault means your recording depends on the vault's current stat
 | `files` | array | Files to create (see [Files & Content](/vault/files)) |
 | `plugins.enabled` | string[] | Plugin IDs to enable |
 | `plugins.settings` | object | Per-plugin settings (JSON) |
-| `theme` | string | Theme name (`obsidian` for default dark) |
+| `theme` | string | CSS theme name (e.g. `'Minimal'`, `'Primary'`) |
 | `settings` | object | Obsidian core settings (see [Themes & Settings](/vault/themes)) |
 
 ## Pre-recording setup (in script)
@@ -89,9 +89,11 @@ TODO This file is added by setup' },
       ],
     },
     plugins: ['dataview'],
-    theme: 'obsidian',
+    themes: ['Minimal'],
     settings: {
-      'readableLineLength': true,
+      themeMode: 'dark',
+      theme: 'Minimal',
+      readableLineLength: true,
     },
   },
 

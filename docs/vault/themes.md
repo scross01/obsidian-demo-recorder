@@ -2,62 +2,86 @@
 
 Control Obsidian's appearance and behaviour for consistent recordings.
 
-## Theme
+## Theme mode (light / dark)
 
-```yaml
-theme: obsidian     # default dark theme
+Set the base theme via `themeMode` in `settings`:
+
+```typescript
+settings: {
+  themeMode: 'dark',   // 'dark' (default) or 'light'
+}
+```
+
+This maps to Obsidian's `appearance.json` `theme` field (`'obsidian'` for dark, `'default'` for light).
+
+## CSS theme
+
+Set the community CSS theme name via `theme` in `settings`:
+
+```typescript
+settings: {
+  theme: 'Minimal',    // CSS theme name
+}
 ```
 
 | Value | Description |
 |-------|-------------|
-| `obsidian` | Default dark theme (recommended for demos) |
-| `obsidian-classic` | Classic dark theme |
-| Theme CSS filename | Any installed community theme |
+| `'Minimal'` | Popular clean theme |
+| `'Primary'` | Colorful accent theme |
+| Any theme name | Any installed community theme |
 
-### Community themes
+This maps to `cssTheme` in Obsidian's `appearance.json`.
 
-To use a community theme, install it first or include it in the vault:
+## Community theme installation
 
-```yaml
-theme: Primary
+Install community themes automatically during vault setup via the `themes` array in `setup`:
+
+```typescript
+setup: {
+  themes: ['Minimal', 'Primary'],
+  settings: {
+    themeMode: 'light',
+    theme: 'Minimal',
+  },
+}
 ```
 
-The theme CSS file must be at `.obsidian/themes/Primary/primary.css` in the vault.
+Themes are installed via Obsidian's built-in theme browser — no external downloads needed. The theme is searched by name, downloaded, and activated before recording starts.
+
+::: tip
+`themes` installs **and activates** the theme automatically. You can also set `settings.theme` to ensure it persists, and `settings.themeMode` to control light/dark.
+:::
 
 ## Obsidian settings
 
 Configure Obsidian's core settings via the `settings` field:
 
-```yaml
-settings:
-  # ── Appearance ──
-  baseFontSize: 16
-  interfaceFontSize: 14
-  readableLineLength: true
-  strictLineBreaks: false
-  showFrontmatter: false
+```typescript
+settings: {
+  // ── Appearance ──
+  themeMode: 'dark',          // 'light' | 'dark'
+  theme: 'obsidian',          // CSS theme name
+  baseFontSize: 16,
+  readableLineLength: true,
+  strictLineBreaks: false,
+  showFrontmatter: false,
 
-  # ── Editor ──
-  defaultViewMode: 'source'    # 'source' or 'preview'
-  spellcheck: false            # disable for clean recordings
-  livePreview: true
-  showLineNumber: true
+  // ── Editor ──
+  defaultViewMode: 'source',  // 'source' or 'preview'
+  spellcheck: false,          // disable for clean recordings
+  livePreview: true,
+  showLineNumber: true,
 
-  # ── Core plugins ──
-  corePlugins:
-    - file-explorer
-    - global-search
-    - switcher
-    - graph
-    - backlinks
-    - outline
-
-  # ── Appearance JSON ──
-  # These go directly into .obsidian/appearance.json
-  appearance:
-    theme: obsidian
-    accentColor: ''
-    cssTheme: ''
+  // ── Core plugins ──
+  corePlugins: {
+    'file-explorer': true,
+    'global-search': true,
+    'switcher': true,
+    'graph': true,
+    'backlinks': true,
+    'outline': true,
+  },
+}
 ```
 
 ## Window size
@@ -104,17 +128,23 @@ settings:
 
 ## Recommended demo settings
 
-```yaml
-settings:
-  baseFontSize: 16
-  readableLineLength: true
-  spellcheck: false
-  livePreview: true
-  defaultViewMode: 'source'
-  hideLeftSidebar: true
-  hideRibbon: true
+```typescript
+settings: {
+  themeMode: 'dark',
+  theme: 'obsidian',
+  baseFontSize: 16,
+  readableLineLength: true,
+  spellcheck: false,
+  livePreview: true,
+  defaultViewMode: 'source',
+},
+```
 
-theme: obsidian
+```typescript
+setup: {
+  hideLeftSidebar: true,
+  hideRibbon: true,
+}
 ```
 
 This gives you:

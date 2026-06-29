@@ -28,9 +28,13 @@ export default defineScript({
   // ── Optional: pre-recording setup ──
   setup: {
     vault: { /* vault overrides */ },
-    theme: 'obsidian',
+    themes: ['Minimal'],              // install community themes
     plugins: ['dataview', 'templater'],
-    settings: { /* Obsidian settings */ },
+    settings: {
+      themeMode: 'dark',             // 'light' | 'dark'
+      theme: 'Minimal',              // CSS theme name
+      baseFontSize: 16,
+    },
   },
 
   // ── Title card ──
@@ -103,7 +107,22 @@ An **action** is a single step within a scene — type text, click a button, wai
 
 ### Setup
 
-The optional `setup` block configures the Obsidian environment **before** recording starts. This is where you enable plugins, set themes, and configure settings. See [Vault Configuration](/vault/).
+The optional `setup` block configures the Obsidian environment **before** recording starts. This is where you enable plugins, install themes, and configure settings.
+
+```typescript
+setup: {
+  themes: ['Minimal', 'Primary'],   // install community themes
+  plugins: ['dataview'],             // install community plugins
+  settings: {
+    themeMode: 'dark',              // 'light' | 'dark' base theme
+    theme: 'Minimal',               // CSS theme name
+    baseFontSize: 16,
+  },
+  corePlugins: { 'backlinks': true },
+}
+```
+
+See [Themes & Settings](/vault/themes) and [Plugins](/vault/plugins) for details.
 
 ### Title & end cards
 

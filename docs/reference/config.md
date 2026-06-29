@@ -30,8 +30,8 @@ defineScript({
     },
     plugins?: string[],          // Plugin IDs to install via community browser
     pluginSettings?: Record<string, unknown>,  // Per-plugin settings (applied after install)
+    themes?: string[],           // Theme names to install via community theme browser
     corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
-    theme?: string,              // Theme name
     settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },
     hideLeftSidebar?: boolean,
@@ -92,7 +92,8 @@ defineScript({
 
 ```typescript
 {
-  theme?: string,                // 'obsidian' | 'dark' | 'light' | custom theme name
+  themeMode?: 'light' | 'dark',  // Base theme (maps to appearance.json 'theme')
+  theme?: string,                // CSS theme name (maps to appearance.json 'cssTheme')
   baseFontSize?: number,         // Base font size in pixels
   readableLineLength?: boolean,  // Constrain line length for readability
   showFrontmatter?: boolean,     // Show frontmatter in editing mode
@@ -138,11 +139,11 @@ Note: The vault config file provides `files`, `settings`, and `corePlugins`. Plu
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| `themeMode` | string | `'dark'` | Base theme: `'light'` or `'dark'` (maps to `appearance.json` `theme`) |
+| `theme` | string | `'obsidian'` | CSS theme name (maps to `appearance.json` `cssTheme`) |
 | `baseFontSize` | number | `16` | Base font size in pixels |
 | `interfaceFontSize` | number | `14` | UI font size in pixels |
-| `theme` | string | `'obsidian'` | Theme (`obsidian`, `obsidian-classic`, or theme name) |
 | `accentColor` | string | `''` | Accent color hex |
-| `cssTheme` | string | `''` | Community theme CSS filename |
 
 ### Editor
 
