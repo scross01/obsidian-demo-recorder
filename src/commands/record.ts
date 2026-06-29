@@ -169,7 +169,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       pluginTimeout: Number(opts.pluginTimeout),
       frameDuplication: opts.frameDuplication !== false,
       logLevel,
-      deferRecording: hasSetup,
+      deferRecording: true,
     });
     ({ browser, page, cleanup } = launchResult);
 
@@ -237,15 +237,20 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
 
-    // Start the screencast now that setup is complete
-    if (hasSetup) {
-      await launchResult.startRecording();
+    // If the script has a title card, inject it into the DOM before starting
+    // the screencast so the first captured frame already shows the card.
+    if (script.titleCard) {
+      await runner.displayTitleCard(script.titleCard);
     }
+
+    // Start the screencast
+    await launchResult.startRecording();
 
     const startTime = Date.now();
 
+    // Wait for the title card duration (the element is already in the DOM)
     if (script.titleCard) {
-      await runner.showTitleCard(script.titleCard);
+      await runner.waitForTitleCard(script.titleCard);
     }
 
     for (let i = 0; i < script.scenes.length; i++) {

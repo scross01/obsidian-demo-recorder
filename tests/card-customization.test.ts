@@ -35,8 +35,8 @@ describe('Card customization', () => {
     runner = new SceneRunner(page, { showOverlays: false });
   });
 
-  it('showTitleCard uses Obsidian CSS vars when not specified', async () => {
-    await runner.showTitleCard({ text: 'Hello' });
+  it('displayTitleCard uses Obsidian CSS vars when not specified', async () => {
+    await runner.displayTitleCard({ text: 'Hello' });
     const args = page.evaluate.mock.calls[0][1];
     // When no overrides are provided, undefined is passed so the browser reads CSS vars
     expect(args.bg).toBeUndefined();
@@ -44,35 +44,34 @@ describe('Card customization', () => {
     expect(args.accent).toBeUndefined();
     expect(args.fontSize).toBe(48);
     expect(args.fontFamily).toBeUndefined();
-    expect(page.waitForTimeout).toHaveBeenCalledWith(3000);
   });
 
-  it('showTitleCard uses custom background', async () => {
-    await runner.showTitleCard({ text: 'X', background: '#000' });
+  it('displayTitleCard uses custom background', async () => {
+    await runner.displayTitleCard({ text: 'X', background: '#000' });
     const args = page.evaluate.mock.calls[0][1];
     expect(args.bg).toBe('#000');
   });
 
-  it('showTitleCard uses custom color', async () => {
-    await runner.showTitleCard({ text: 'X', color: '#fff' });
+  it('displayTitleCard uses custom color', async () => {
+    await runner.displayTitleCard({ text: 'X', color: '#fff' });
     const args = page.evaluate.mock.calls[0][1];
     expect(args.color).toBe('#fff');
   });
 
-  it('showTitleCard uses custom accentColor', async () => {
-    await runner.showTitleCard({ text: 'X', accentColor: '#f00' });
+  it('displayTitleCard uses custom accentColor', async () => {
+    await runner.displayTitleCard({ text: 'X', accentColor: '#f00' });
     const args = page.evaluate.mock.calls[0][1];
     expect(args.accent).toBe('#f00');
   });
 
-  it('showTitleCard uses custom fontSize', async () => {
-    await runner.showTitleCard({ text: 'X', fontSize: 64 });
+  it('displayTitleCard uses custom fontSize', async () => {
+    await runner.displayTitleCard({ text: 'X', fontSize: 64 });
     const args = page.evaluate.mock.calls[0][1];
     expect(args.fontSize).toBe(64);
   });
 
-  it('showTitleCard uses custom fontFamily', async () => {
-    await runner.showTitleCard({ text: 'X', fontFamily: 'Georgia, serif' });
+  it('displayTitleCard uses custom fontFamily', async () => {
+    await runner.displayTitleCard({ text: 'X', fontFamily: 'Georgia, serif' });
     const args = page.evaluate.mock.calls[0][1];
     expect(args.fontFamily).toBe('Georgia, serif');
   });

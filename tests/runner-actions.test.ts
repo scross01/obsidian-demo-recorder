@@ -203,27 +203,36 @@ describe('SceneRunner', () => {
 
   // --- Title/end card tests ---
 
-  it('showTitleCard injects DOM overlay', async () => {
-    await runner.showTitleCard({ text: 'Hello', subtitle: 'World', duration: 2 });
+  it('displayTitleCard injects DOM overlay', async () => {
+    await runner.displayTitleCard({ text: 'Hello', subtitle: 'World', duration: 2 });
     expect(page.evaluate).toHaveBeenCalled();
     const fn = page.evaluate.mock.calls[0][0];
     expect(fn.toString()).toContain('odr-title-card');
+  });
+
+  it('displayTitleCard does not wait', async () => {
+    await runner.displayTitleCard({ text: 'Test' });
+    expect(page.waitForTimeout).not.toHaveBeenCalled();
+  });
+
+  it('waitForTitleCard waits for duration', async () => {
+    await runner.waitForTitleCard({ text: 'Test', duration: 2 });
     expect(page.waitForTimeout).toHaveBeenCalledWith(2000);
   });
 
-  it('showTitleCard uses default duration of 3s', async () => {
-    await runner.showTitleCard({ text: 'Test' });
+  it('waitForTitleCard defaults to 3s', async () => {
+    await runner.waitForTitleCard({ text: 'Test' });
     expect(page.waitForTimeout).toHaveBeenCalledWith(3000);
   });
 
-  it('showEndCard reuses showTitleCard logic', async () => {
+  it('showEndCard displays card and waits', async () => {
     await runner.showEndCard({ text: 'End', duration: 1 });
     expect(page.evaluate).toHaveBeenCalled();
     expect(page.waitForTimeout).toHaveBeenCalledWith(1000);
   });
 
-  it('showTitleCard removes overlay after duration', async () => {
-    await runner.showTitleCard({ text: 'X', duration: 1 });
+  it('displayTitleCard removes overlay after duration', async () => {
+    await runner.displayTitleCard({ text: 'X', duration: 1 });
     const fn = page.evaluate.mock.calls[0][0];
     expect(fn.toString()).toContain('remove()');
   });

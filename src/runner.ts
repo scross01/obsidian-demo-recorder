@@ -108,7 +108,8 @@ export class SceneRunner {
     await this.resizeWindow(script.width, script.height);
 
     if (script.titleCard) {
-      await this.showTitleCard(script.titleCard);
+      await this.displayTitleCard(script.titleCard);
+      await this.waitForTitleCard(script.titleCard);
     }
 
     for (let i = 0; i < script.scenes.length; i++) {
@@ -439,7 +440,7 @@ export class SceneRunner {
       case 'toggle-view':
         if (action.mode === 'preview') {
           await this.page.evaluate(() => {
-            (window as any).app.commands.executeCommandById('editor:toggle-preview');
+            (window as any).app.commands.executeCommandById('app:toggle-preview');
           });
         } else {
           await this.page.evaluate(() => {
@@ -512,8 +513,8 @@ export class SceneRunner {
     }
   }
 
-  /** Show a title card via DOM injection. */
-  async showTitleCard(card: CardConfig): Promise<void> {
+  /** Create the title card DOM element without waiting for its duration. */
+  private async createCardElement(card: CardConfig): Promise<number> {
     const duration = (card.duration ?? 3) * 1000;
     const fontSize = card.fontSize ?? 48;
 
@@ -522,8 +523,6 @@ export class SceneRunner {
         const el = document.createElement('div');
         el.id = 'odr-title-card';
 
-        // Use Obsidian CSS variables directly — they inherit from the active theme.
-        // User overrides take precedence via inline styles.
         const bg = c.bg || 'var(--background-primary)';
         const color = c.color || 'var(--text-normal)';
         const accent = c.accent || 'var(--text-accent)';
@@ -537,12 +536,24 @@ export class SceneRunner {
       { text: card.text, subtitle: card.subtitle, duration, bg: card.background, color: card.color, accent: card.accentColor, fontSize, fontFamily: card.fontFamily },
     );
 
+    return duration;
+  }
+
+  /** Inject title card into DOM without waiting for its duration. */
+  async displayTitleCard(card: CardConfig): Promise<void> {
+    await this.createCardElement(card);
+  }
+
+  /** Wait for the title card duration to elapse. */
+  async waitForTitleCard(card: CardConfig): Promise<void> {
+    const duration = (card.duration ?? 3) * 1000;
     await this.page.waitForTimeout(duration);
   }
 
   /** Show an end card. */
   async showEndCard(card: CardConfig): Promise<void> {
-    await this.showTitleCard(card);
+    await this.displayTitleCard(card);
+    await this.waitForTitleCard(card);
   }
 
   /** Run an Obsidian command by ID. */
