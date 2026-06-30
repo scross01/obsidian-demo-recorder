@@ -171,13 +171,13 @@ export class SceneRunner {
       case 'press':
         return `⏎ press ${action.key}`;
       case 'click':
-        return `🖱 click ${action.selector}`;
+        return `🖱 click ${action.text ? `"${action.text}"` : action.selector}`;
       case 'right-click':
-        return `🖱 right-click ${action.selector}`;
+        return `🖱 right-click ${action.text ? `"${action.text}"` : action.selector}`;
       case 'dblclick':
-        return `🖱 dblclick ${action.selector}`;
+        return `🖱 dblclick ${action.text ? `"${action.text}"` : action.selector}`;
       case 'hover':
-        return `👆 hover ${action.selector}`;
+        return `👆 hover ${action.text ? `"${action.text}"` : action.selector}`;
       case 'mouse-move':
         return `📍 mouse-move (${action.x}, ${action.y})`;
       case 'mouse-click':
@@ -250,7 +250,7 @@ export class SceneRunner {
 
       case 'type':
         if (action.selector) {
-          const typePos = await moveCursorToElement(this.page, action.selector);
+          const typePos = await moveCursorToElement(this.page, { selector: action.selector });
           if (typePos) {
             this.cursorX = typePos.x;
             this.cursorY = typePos.y;
@@ -273,7 +273,13 @@ export class SceneRunner {
       }
 
       case 'click': {
-        const clickPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        const clickSpec = {
+          selector: action.selector,
+          text: action.text,
+          scope: action.scope,
+          offset: action.offset,
+        };
+        const clickPos = await moveCursorToElement(this.page, clickSpec);
         if (clickPos) {
           this.cursorX = clickPos.x;
           this.cursorY = clickPos.y;
@@ -283,18 +289,28 @@ export class SceneRunner {
           await showClickHighlight(this.page, clickPos.x, clickPos.y, 'left');
           await this.page.waitForTimeout(200);
         }
-        await this.page
-          .locator(action.selector)
-          .first()
-          .click({
-            timeout: 5_000,
-            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-          });
+        if (action.text) {
+          if (clickPos) await this.page.mouse.click(clickPos.x, clickPos.y);
+        } else {
+          await this.page
+            .locator(action.selector!)
+            .first()
+            .click({
+              timeout: 5_000,
+              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+            });
+        }
         break;
       }
 
       case 'right-click': {
-        const rcPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        const rcSpec = {
+          selector: action.selector,
+          text: action.text,
+          scope: action.scope,
+          offset: action.offset,
+        };
+        const rcPos = await moveCursorToElement(this.page, rcSpec);
         if (rcPos) {
           this.cursorX = rcPos.x;
           this.cursorY = rcPos.y;
@@ -304,19 +320,29 @@ export class SceneRunner {
           await showClickHighlight(this.page, rcPos.x, rcPos.y, 'right');
           await this.page.waitForTimeout(200);
         }
-        await this.page
-          .locator(action.selector)
-          .first()
-          .click({
-            button: 'right',
-            timeout: 5_000,
-            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-          });
+        if (action.text) {
+          if (rcPos) await this.page.mouse.click(rcPos.x, rcPos.y, { button: 'right' });
+        } else {
+          await this.page
+            .locator(action.selector!)
+            .first()
+            .click({
+              button: 'right',
+              timeout: 5_000,
+              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+            });
+        }
         break;
       }
 
       case 'dblclick': {
-        const dblPos = await moveCursorToElement(this.page, action.selector, action.offset);
+        const dblSpec = {
+          selector: action.selector,
+          text: action.text,
+          scope: action.scope,
+          offset: action.offset,
+        };
+        const dblPos = await moveCursorToElement(this.page, dblSpec);
         if (dblPos) {
           this.cursorX = dblPos.x;
           this.cursorY = dblPos.y;
@@ -326,19 +352,24 @@ export class SceneRunner {
           await showClickHighlight(this.page, dblPos.x, dblPos.y, 'left');
           await this.page.waitForTimeout(200);
         }
-        await this.page
-          .locator(action.selector)
-          .first()
-          .click({
-            clickCount: 2,
-            timeout: 5_000,
-            position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-          });
+        if (action.text) {
+          if (dblPos) await this.page.mouse.click(dblPos.x, dblPos.y, { clickCount: 2 });
+        } else {
+          await this.page
+            .locator(action.selector!)
+            .first()
+            .click({
+              clickCount: 2,
+              timeout: 5_000,
+              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+            });
+        }
         break;
       }
 
       case 'hover': {
-        const hoverPos = await moveCursorToElement(this.page, action.selector);
+        const hoverSpec = { selector: action.selector, text: action.text, scope: action.scope };
+        const hoverPos = await moveCursorToElement(this.page, hoverSpec);
         if (hoverPos) {
           this.cursorX = hoverPos.x;
           this.cursorY = hoverPos.y;
@@ -350,8 +381,13 @@ export class SceneRunner {
       case 'mouse-move': {
         let targetX = action.x;
         let targetY = action.y;
-        if (action.selector) {
-          const resolved = await resolveCursorTarget(this.page, action.selector, action.offset);
+        if (action.selector || action.text) {
+          const resolved = await resolveCursorTarget(this.page, {
+            selector: action.selector,
+            text: action.text,
+            scope: action.scope,
+            offset: action.offset,
+          });
           if (resolved) {
             targetX = resolved.x;
             targetY = resolved.y;
@@ -544,9 +580,15 @@ export class SceneRunner {
 
       case 'move-cursor-to': {
         const mcMovement = this.resolveMovement(action.movement);
-        if (action.selector) {
+        if (action.selector || action.text) {
+          const mcSpec = {
+            selector: action.selector,
+            text: action.text,
+            scope: action.scope,
+            offset: action.offset,
+          };
           if (mcMovement === 'natural') {
-            const target = await resolveCursorTarget(this.page, action.selector, action.offset);
+            const target = await resolveCursorTarget(this.page, mcSpec);
             if (target) {
               await moveCursorNatural(this.page, target.x, target.y, action.duration);
               await this.moveMouseNatural(this.cursorX, this.cursorY, target.x, target.y, {
@@ -555,10 +597,10 @@ export class SceneRunner {
               this.cursorX = target.x;
               this.cursorY = target.y;
             } else {
-              await moveCursorToElement(this.page, action.selector);
+              await moveCursorToElement(this.page, mcSpec);
             }
           } else {
-            const pos = await moveCursorToElement(this.page, action.selector, action.offset);
+            const pos = await moveCursorToElement(this.page, mcSpec);
             if (pos) {
               this.cursorX = pos.x;
               this.cursorY = pos.y;

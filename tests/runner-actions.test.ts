@@ -157,6 +157,25 @@ describe('SceneRunner', () => {
     expect(page.evaluate).toHaveBeenCalled();
   });
 
+  it('click with text → mouse.click at resolved coords', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const p = mockPage();
+    p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+    const r = new SceneRunner(p, { showOverlays: false });
+    await r.runAction({
+      type: 'click',
+      text: 'Review pull request',
+      selector: '.task-list-item-checkbox',
+    });
+    expect(p.mouse.click).toHaveBeenCalledWith(42, 88);
+    expect(p.locator).not.toHaveBeenCalled();
+  });
+
+  it('click with selector only → locator.click (unchanged path)', async () => {
+    await runner.runAction({ type: 'click', selector: '.btn' });
+    expect(page.locator).toHaveBeenCalledWith('.btn');
+  });
+
   it('mouse-move (linear) → moveCursor + mouse.move', async () => {
     await runner.runAction({ type: 'mouse-move', x: 100, y: 200, movement: 'linear' });
     expect(page.mouse.move).toHaveBeenCalledWith(100, 200, { steps: 10 });

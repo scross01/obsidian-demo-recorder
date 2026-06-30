@@ -2,20 +2,38 @@ export type Action =
   | { type: 'wait'; ms: number }
   | { type: 'type'; text: string; selector?: string; delay?: number }
   | { type: 'press'; key: string; repeat?: number }
-  | { type: 'click'; selector: string; description?: string; offset?: { x: number; y: number } }
   | {
-      type: 'right-click';
-      selector: string;
+      type: 'click';
+      selector?: string;
+      text?: string;
+      scope?: string;
       description?: string;
       offset?: { x: number; y: number };
     }
-  | { type: 'dblclick'; selector: string; description?: string; offset?: { x: number; y: number } }
-  | { type: 'hover'; selector: string }
+  | {
+      type: 'right-click';
+      selector?: string;
+      text?: string;
+      scope?: string;
+      description?: string;
+      offset?: { x: number; y: number };
+    }
+  | {
+      type: 'dblclick';
+      selector?: string;
+      text?: string;
+      scope?: string;
+      description?: string;
+      offset?: { x: number; y: number };
+    }
+  | { type: 'hover'; selector?: string; text?: string; scope?: string }
   | {
       type: 'mouse-move';
       x?: number;
       y?: number;
       selector?: string;
+      text?: string;
+      scope?: string;
       offset?: { x: number; y: number };
       steps?: number;
       movement?: 'linear' | 'natural';
@@ -60,6 +78,8 @@ export type Action =
   | {
       type: 'move-cursor-to';
       selector?: string;
+      text?: string;
+      scope?: string;
       x?: number;
       y?: number;
       offset?: { x: number; y: number };
@@ -130,6 +150,17 @@ export interface VideoScript {
   setup?: ScriptSetup;
 }
 
+export interface BackgroundPadding {
+  /** Pixels of desktop visible above the recording. */
+  top: number;
+  /** Pixels of desktop visible below the recording. */
+  bottom: number;
+  /** Pixels of desktop visible to the left of the recording. */
+  left: number;
+  /** Pixels of desktop visible to the right of the recording. */
+  right: number;
+}
+
 export interface BackgroundConfig {
   /** Path to desktop wallpaper image. Omit to use color fallback. */
   imagePath?: string;
@@ -137,8 +168,9 @@ export interface BackgroundConfig {
   color?: string;
   /** Enable window drop shadow (default: true). */
   shadow?: boolean;
-  /** Pixels of desktop visible around the recording (default: 40). */
-  padding?: number;
+  /** Background padding around the recording. A single number applies uniformly.
+   *  Accepts a number (uniform) or an object with top/bottom/left/right (default: 40). */
+  padding?: number | BackgroundPadding;
   /** gblur sigma for shadow (default: 12). */
   shadowBlur?: number;
   /** Shadow opacity 0-1 (default: 0.45). */

@@ -28,7 +28,31 @@ describe('cursor', () => {
   it('moveCursorToElement returns center', async () => {
     page = { evaluate: vi.fn(async () => ({ x: 200, y: 150 })) };
     const { moveCursorToElement } = await import('../src/cursor.js');
-    expect(await moveCursorToElement(page, '.target')).toEqual({ x: 200, y: 150 });
+    expect(await moveCursorToElement(page, { selector: '.target' })).toEqual({ x: 200, y: 150 });
+  });
+
+  it('moveCursorToElement accepts text spec', async () => {
+    page = { evaluate: vi.fn(async () => ({ x: 50, y: 60 })) };
+    const { moveCursorToElement } = await import('../src/cursor.js');
+    expect(await moveCursorToElement(page, { text: 'Review pull request' })).toEqual({
+      x: 50,
+      y: 60,
+    });
+    const arg = page.evaluate.mock.calls[0][1];
+    expect(arg).toEqual({ selector: undefined, text: 'Review pull request', offset: undefined });
+  });
+
+  it('moveCursorToElement accepts text + descendant selector', async () => {
+    page = { evaluate: vi.fn(async () => ({ x: 10, y: 20 })) };
+    const { moveCursorToElement } = await import('../src/cursor.js');
+    expect(
+      await moveCursorToElement(page, {
+        text: 'Review pull request',
+        selector: '.task-list-item-checkbox',
+      }),
+    ).toEqual({ x: 10, y: 20 });
+    const arg = page.evaluate.mock.calls[0][1];
+    expect(arg.selector).toBe('.task-list-item-checkbox');
   });
 
   it('showClickHighlight uses odr-click prefix', async () => {

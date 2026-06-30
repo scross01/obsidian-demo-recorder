@@ -132,50 +132,126 @@ export async function moveCursorNatural(
 }
 
 /**
+ * Target specification shared by all targeting actions (click, hover,
+ * move-cursor-to, ...). Resolution precedence:
+ *   - `text` (+ optional `scope` ancestor + optional `selector` descendant):
+ *     find the smallest visible element whose text contains `text`, searching
+ *     only within the `scope` container (default: whole document); if `selector`
+ *     is given, target the first descendant of that element matching `selector`.
+ *   - `selector` only: standard CSS lookup via querySelector.
+ */
+export interface TargetSpec {
+  selector?: string;
+  text?: string;
+  scope?: string;
+  offset?: { x: number; y: number };
+}
+
+/**
+ * Resolve the target position of a targeting action without moving the cursor.
+ * Returns the final {x,y} the cursor will land on, or null if not found.
+ *
+ * The body is inlined as an anonymous function passed to page.evaluate and
+ * contains NO nested named functions: esbuild/tsx wraps any named helper in a
+ * `__name(...)` call, but `__name` is undefined in the browser context, so the
+ * evaluation would throw. Keep this function free of inner function/arrow
+ * declarations.
+ */
+export async function resolveTargetBounds(
+  page: Page,
+  spec: TargetSpec,
+): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    (s: TargetSpec) => {
+      const ox = s.offset ? s.offset.x : 0;
+      const oy = s.offset ? s.offset.y : 0;
+      const useOffset = !!s.offset;
+
+      if (s.text) {
+        const root: Element = (s.scope && document.querySelector(s.scope)) || document.body;
+        // Smallest visible element whose innerText contains `text` — most
+        // specific match wins (a task line beats the editor, a link beats its
+        // paragraph).
+        let best: HTMLElement | null = null;
+        let bestArea = Infinity;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+        let node: Node | null;
+        while ((node = walker.nextNode())) {
+          const el = node as HTMLElement;
+          const t = el.innerText ?? '';
+          if (t && t.indexOf(s.text) !== -1) {
+            const r = el.getBoundingClientRect();
+            const area = r.width * r.height;
+            if (area > 0 && area < bestArea) {
+              bestArea = area;
+              best = el;
+            }
+          }
+        }
+        if (best) {
+          let target: Element = best;
+          if (s.selector) {
+            const desc = best.querySelector(s.selector);
+            if (desc) target = desc;
+          }
+          const rect = target.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            return {
+              x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
+              y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
+            };
+          }
+        }
+        return null;
+      }
+      if (s.selector) {
+        const target = document.querySelector(s.selector);
+        if (target instanceof HTMLElement) {
+          const rect = target.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            return {
+              x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
+              y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
+            };
+          }
+        }
+      }
+      return null;
+    },
+    spec,
+  );
+}
+
+/**
  * Resolve the target position of a move-cursor-to action without moving.
  * Returns the final {x,y} the cursor will land on.
  */
 export async function resolveCursorTarget(
   page: Page,
-  selector: string,
-  offset?: { x: number; y: number },
+  spec: TargetSpec,
 ): Promise<{ x: number; y: number } | null> {
-  return page.evaluate(
-    ({ selector, offset }) => {
-      const target = document.querySelector(selector);
-      if (!target || !(target instanceof HTMLElement)) return null;
-      const rect = target.getBoundingClientRect();
-      const x = offset ? rect.left + offset.x : rect.left + rect.width / 2;
-      const y = offset ? rect.top + offset.y : rect.top + rect.height / 2;
-      return { x, y };
-    },
-    { selector, offset },
-  );
+  return resolveTargetBounds(page, spec);
 }
 
 export async function moveCursorToElement(
   page: Page,
-  selector: string,
-  offset?: { x: number; y: number },
+  spec: TargetSpec,
 ): Promise<{ x: number; y: number } | null> {
-  return page.evaluate(
-    ({ selector, offset }) => {
-      const target = document.querySelector(selector);
-      if (!target || !(target instanceof HTMLElement)) return null;
-      const rect = target.getBoundingClientRect();
-      const x = offset ? rect.left + offset.x : rect.left + rect.width / 2;
-      const y = offset ? rect.top + offset.y : rect.top + rect.height / 2;
-
-      const cursor = document.getElementById('odr-cursor');
-      if (cursor) {
-        cursor.style.opacity = '1';
-        cursor.style.left = `${x}px`;
-        cursor.style.top = `${y}px`;
-      }
-      return { x, y };
-    },
-    { selector, offset },
-  );
+  const pos = await resolveTargetBounds(page, spec);
+  if (pos) {
+    await page.evaluate(
+      ({ x, y }) => {
+        const cursor = document.getElementById('odr-cursor');
+        if (cursor) {
+          cursor.style.opacity = '1';
+          cursor.style.left = `${x}px`;
+          cursor.style.top = `${y}px`;
+        }
+      },
+      { x: pos.x, y: pos.y },
+    );
+  }
+  return pos;
 }
 
 export async function showClickHighlight(
