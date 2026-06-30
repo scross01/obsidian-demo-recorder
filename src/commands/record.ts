@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
-import { launchObsidian } from '../harness.js';
+import { launchObsidian, renderWithBackground } from '../harness.js';
 import { SceneRunner } from '../runner.js';
 import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
@@ -101,6 +102,54 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     process.exit(1);
   }
 
+  // Build background config from CLI flags
+  const background = opts.background || opts.backgroundColor
+    ? {
+        imagePath: opts.background || undefined,
+        color: opts.backgroundColor || undefined,
+        shadow: opts.shadow !== false,
+        padding: Number(opts.padding ?? 40),
+      }
+    : undefined;
+
+  // ── Two-tier cache ─────────────────────────────────────────────
+  // Recording hash — things that affect the Obsidian screencast.
+  // Render hash     — recording hash + FFmpeg-only settings (background, shadow).
+  const caching = opts.cache !== false;
+  const scriptContent = fs.readFileSync(resolvedPath, 'utf8');
+  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null };
+  const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
+  const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
+  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, background: opts.background || null, backgroundColor: opts.backgroundColor || null, shadow: opts.shadow !== false, padding: Number(opts.padding ?? 40) } }) : null;
+  const renderHash = renderPayload ? crypto.createHash('sha256').update(renderPayload).digest('hex') : null;
+
+  const recCachePath = path.join(outputDir, '.cache-recording-hash');
+  const renderCachePath = path.join(outputDir, '.cache-render-hash');
+
+  // Full cache hit: both recording AND render settings unchanged
+  if (renderHash && fs.existsSync(renderCachePath) && fs.readFileSync(renderCachePath, 'utf8') === renderHash && fs.existsSync(outputPath)) {
+    log('normal', `♻️ Using cached video — script and settings unchanged`);
+    log('normal', `📁 ${relPath(outputPath)}`);
+    return;
+  }
+
+  // Partial cache hit: recording unchanged, only render settings changed
+  // Re-render from the cached raw file instead of launching Obsidian again.
+  const rawPath = path.join(outputDir, `${scriptName}.raw.mp4`);
+  if (recordingHash && renderHash && fs.existsSync(recCachePath) && fs.readFileSync(recCachePath, 'utf8') === recordingHash && fs.existsSync(rawPath)) {
+    log('normal', `♻️ Recording cached, re-rendering with updated settings...`);
+    if (background) {
+      await renderWithBackground(rawPath, outputPath, Number(opts.fps), width, height, background);
+    } else {
+      fs.copyFileSync(rawPath, outputPath);
+    }
+    fs.mkdirSync(path.dirname(renderCachePath), { recursive: true });
+    fs.writeFileSync(renderCachePath, renderHash, 'utf8');
+    log('normal', `✅ Re-render complete: ${relPath(outputPath)}`);
+    return;
+  }
+  // ────────────────────────────────────────────────────────────────
+
   let vaultDir: string;
 
   let page: any;
@@ -158,7 +207,7 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       width,
       height,
       fps: Number(opts.fps),
-      outputPath,
+      outputPath: rawPath,
       pluginTimeout: Number(opts.pluginTimeout),
       frameDuplication: opts.frameDuplication !== false,
       logLevel,
@@ -268,7 +317,31 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     log('normal', `  • Actions:     ${stats.totalActions}`);
     log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
     log('normal', `  • Elapsed:     ${formatDuration(elapsed)}`);
-    log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
+
+    // Finalize the recording before render pass so raw.mp4's moov atom is written
+    await cleanup?.();
+    cleanup = undefined;
+
+    // Render pass: apply background/shadow from the raw capture, or copy as-is
+    if (background) {
+      log('normal', `\n🎨 Rendering with desktop background...`);
+      await renderWithBackground(rawPath, outputPath, Number(opts.fps), width, height, background);
+      log('normal', `✅ Render complete: ${relPath(outputPath)}`);
+    } else {
+      fs.copyFileSync(rawPath, outputPath);
+      log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
+    }
+
+    // Write cache hashes for future fast re-runs
+    const cacheDir = outputDir;
+    if (recordingHash) {
+      fs.mkdirSync(path.dirname(recCachePath), { recursive: true });
+      fs.writeFileSync(recCachePath, recordingHash, 'utf8');
+    }
+    if (renderHash) {
+      fs.mkdirSync(path.dirname(renderCachePath), { recursive: true });
+      fs.writeFileSync(renderCachePath, renderHash, 'utf8');
+    }
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
     if (opts.partial) {

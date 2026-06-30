@@ -3,7 +3,7 @@ import { spawn, ChildProcess, execSync } from 'child_process';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
-import { HarnessConfig } from './types.js';
+import { BackgroundConfig, HarnessConfig } from './types.js';
 import { createLogger } from './log.js';
 
 function sleep(ms: number): Promise<void> {
@@ -62,6 +62,7 @@ async function killObsidianOnCDP(port: number): Promise<void> {
   }
 }
 
+/** Capture CDP screencast frames to a raw MP4 (no background, just scale). */
 export function startFfmpeg(
   outputPath: string,
   fps: number,
@@ -74,25 +75,16 @@ export function startFfmpeg(
     'ffmpeg',
     [
       '-y',
-      '-f',
-      'image2pipe',
-      '-framerate',
-      String(fps),
-      '-i',
-      'pipe:0',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-pix_fmt',
-      'yuv420p',
-      '-vf',
-      `scale=${width}:${height}`,
+      '-f', 'image2pipe',
+      '-framerate', String(fps),
+      '-i', 'pipe:0',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-pix_fmt', 'yuv420p',
+      '-vf', `scale=${width}:${height}`,
       outputPath,
     ],
-    {
-      stdio: ['pipe', 'ignore', 'pipe'],
-    },
+    { stdio: ['pipe', 'ignore', 'pipe'] },
   );
 
   proc.stderr?.on('data', (data: Buffer) => {
@@ -103,6 +95,93 @@ export function startFfmpeg(
   });
 
   return proc;
+}
+
+/** Re-render a raw MP4 with desktop background + drop shadow. */
+export function renderWithBackground(
+  inputPath: string,
+  outputPath: string,
+  fps: number,
+  width: number,
+  height: number,
+  background: BackgroundConfig,
+): Promise<void> {
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+
+  const padding = background.padding ?? 40;
+  const outW = width + padding * 2;
+  const outH = height + padding * 2;
+  const hasShadow = background.shadow !== false;
+  const shadowBlur = background.shadowBlur ?? 12;
+  const shadowOpacity = background.shadowOpacity ?? 0.45;
+  const offsetX = background.shadowOffsetX ?? 6;
+  const offsetY = background.shadowOffsetY ?? 6;
+  const padX = (outW - width) / 2;
+  const padY = (outH - height) / 2;
+  const shade = `rr=0:rg=0:rb=0:ra=0:gr=0:gg=0:gb=0:ga=0:br=0:bg=0:bb=0:ba=0:ar=0:ag=0:ab=0:aa=${shadowOpacity}`;
+
+  const args: string[] = ['-y'];
+  const useImage = !!background.imagePath;
+  const bgColor = background.color!;
+
+  if (useImage) {
+    args.push('-i', inputPath, '-i', background.imagePath!);
+  } else {
+    args.push('-i', inputPath);
+  }
+  args.push('-c:v', 'libx264', '-preset', 'ultrafast');
+
+  let filterGraph: string;
+
+  if (hasShadow) {
+    const innerSigma = Math.max(2, shadowBlur / 2);
+    const outerSigma = shadowBlur * 2;
+    const outerAlpha = Math.min(1, shadowOpacity * 0.4);
+    const E = Math.ceil(outerSigma * 3);
+
+    // Recording is always [0:v], background image (if any) is [1:v]
+    filterGraph = `[0:v]scale=${width}:${height},split[rec][shadow_base]`;
+    filterGraph += `;[shadow_base]format=rgba,colorchannelmixer=${shade},pad=iw+${E*2}:ih+${E*2}:${E}:${E}:color=black@0[expanded]`;
+    filterGraph += `;[expanded]split[inner][outer]`;
+    filterGraph += `;[inner]gblur=sigma=${innerSigma}[shadow_inner]`;
+    filterGraph += `;[outer]colorchannelmixer=aa=${outerAlpha},gblur=sigma=${outerSigma}[shadow_outer]`;
+
+    if (useImage) {
+      filterGraph += `;[1:v]scale=${outW}:${outH}[bg]`;
+      filterGraph += `;[bg][shadow_outer]overlay=${padX + offsetX - E}:${padY + offsetY - E}[with_outer]`;
+    } else {
+      filterGraph = `color=c=${bgColor}:s=${outW}x${outH}:r=${fps}[bg];` + filterGraph;
+      filterGraph += `;[bg][shadow_outer]overlay=${padX + offsetX - E}:${padY + offsetY - E}:shortest=1[with_outer]`;
+    }
+    filterGraph += `;[with_outer][shadow_inner]overlay=${padX + offsetX - E}:${padY + offsetY - E}[with_inner]`;
+    filterGraph += `;[with_inner][rec]overlay=${padX}:${padY},format=yuv420p`;
+  } else if (useImage) {
+    filterGraph = `[0:v]scale=${width}:${height}[rec]`;
+    filterGraph += `;[1:v]scale=${outW}:${outH}[bg]`;
+    filterGraph += `;[bg][rec]overlay=${padX}:${padY},format=yuv420p`;
+  } else {
+    filterGraph = `color=c=${bgColor}:s=${outW}x${outH}:r=${fps}[bg]`;
+    filterGraph += `;[0:v]scale=${width}:${height}[rec]`;
+    filterGraph += `;[bg][rec]overlay=${padX}:${padY}:shortest=1,format=yuv420p`;
+  }
+
+  args.push('-filter_complex', filterGraph);
+  args.push(outputPath);
+
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let errBuf = '';
+    proc.stderr?.on('data', (d: Buffer) => { errBuf += d.toString(); });
+    proc.on('exit', (code) => {
+      if (code === 0) resolve();
+      else {
+        const cmd = `ffmpeg ${args.join(' ')}`;
+        const err = errBuf.trim().split('\n').slice(-5).join('\n');
+        reject(new Error(`ffmpeg render exited ${code}\n  Command: ${cmd.slice(0, 300)}...\n  Error: ${err}`));
+      }
+    });
+    proc.on('error', reject);
+  });
 }
 
 let frameCount = 0;

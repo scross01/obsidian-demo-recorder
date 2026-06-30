@@ -7,7 +7,7 @@ export default defineScript({
   width: 1024,
   height: 640,
   fps: 30,
-  titleCard: { text: 'obsidian-demo-recorder', subtitle: 'Script. Record. Share.', duration: 3 },
+  titleCard: { text: 'obsidian-demo-recorder', subtitle: 'Script. Record. Share.', duration: 2 },
   scenes: [
     {
       id: 'type-hello',
@@ -21,5 +21,5 @@ export default defineScript({
       ],
     },
   ],
-  endCard: { text: 'obsidian-demo-recorder', subtitle: 'github.com/scross01/obsidian-demo-recorder', duration: 3 },
+  endCard: { text: 'obsidian-demo-recorder', subtitle: 'github.com/scross01/obsidian-demo-recorder', duration: 2 },
 });

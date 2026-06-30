@@ -76,8 +76,13 @@ obsidian-demo-recorder reference
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
 | `--verbose` | boolean | `false` | Show detailed logging |
 | `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) |
+| `--background <path>` | string | — | Desktop wallpaper image behind the recording |
+| `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
+| `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
+| `--padding <px>` | number | `40` | Pixels of background visible around the recording |
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
+| `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
 
 ### gif options
 
@@ -110,6 +115,12 @@ obsidian-demo-recorder doctor
 
 # Verbose logging
 obsidian-demo-recorder record demos/demo.ts --verbose
+
+# Record with desktop wallpaper background and window shadow
+obsidian-demo-recorder record demos/demo.ts --background ~/wallpapers/desert.png --padding 60
+
+# Record on a solid color desktop background without shadow
+obsidian-demo-recorder record demos/demo.ts --background-color "#1e1e2e" --no-shadow
 ```
 
 ## Environment variables
@@ -122,13 +133,37 @@ obsidian-demo-recorder record demos/demo.ts --verbose
 | `NO_OVERLAY` | Set to `1` to disable overlays |
 | `NO_CURSOR` | Set to `1` to disable cursor |
 
+## Caching
+
+Recording uses a **two-tier cache** to avoid redundant work. A raw capture (`.raw.mp4`) is
+always saved alongside the final video, even when no background is active — so you can
+switch background modes without re-recording from Obsidian.
+
+- **Recording hash** — hashes the script content, fps, resolution, vault/plugin settings.
+  Stored in `.cache-recording-hash`.
+- **Render hash** — hashes the recording hash plus background/shadow/padding settings.
+  Stored in `.cache-render-hash`.
+
+Cache states:
+
+| Cache state | What it skips | What runs |
+|-------------|---------------|-----------|
+| Both match | Everything | Output returned immediately |
+| Only recording matches | Obsidian launch, script execution | Re-render (or copy) from `.raw.mp4` with updated render settings |
+| Neither matches | — | Full pipeline: Obsidian → raw capture → render pass |
+
+Use `--no-cache` to force a full re-record.
+
 ## Output structure
 
 ```
 output/
 └── my-demo/
-    ├── my-demo.mp4              # Main recording
+    ├── my-demo.mp4              # Final video (with background/shadow if configured)
+    ├── my-demo.raw.mp4          # Raw capture (always created, used for cache re-renders)
     ├── my-demo.gif              # If converted
+    ├── .cache-recording-hash    # Recording hash (script + settings)
+    ├── .cache-render-hash       # Render hash (recording hash + render settings)
     ├── 001-open-file.png        # Screenshots (if --screenshots)
     ├── 002-type-tasks.png
     └── 003-sidebar.png

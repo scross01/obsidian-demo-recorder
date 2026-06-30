@@ -34,6 +34,11 @@ program
   .option('--verbose', 'Verbose logging (per-action details)')
   .option('--quiet', 'Quiet mode (errors only)')
   .option('--plugin-timeout <ms>', 'Plugin load timeout', '30000')
+  .option('--background <path>', 'Desktop wallpaper image path')
+  .option('--background-color <hex>', 'Solid desktop background color (e.g. "#2d2d2d")')
+  .option('--no-shadow', 'Disable window drop shadow')
+  .option('--padding <px>', 'Desktop margin around the recording', '40')
+  .option('--no-cache', 'Force re-record (ignore cached video)')
   .option('--no-frame-duplication', 'Disable frame duplication')
   .option('--partial', 'Keep partial output on failure')
   .action(async (script, opts) => {

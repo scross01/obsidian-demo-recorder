@@ -130,6 +130,25 @@ export interface VideoScript {
   setup?: ScriptSetup;
 }
 
+export interface BackgroundConfig {
+  /** Path to desktop wallpaper image. Omit to use color fallback. */
+  imagePath?: string;
+  /** Solid color fallback when no imagePath is given (e.g. "#2e2e2e"). */
+  color?: string;
+  /** Enable window drop shadow (default: true). */
+  shadow?: boolean;
+  /** Pixels of desktop visible around the recording (default: 40). */
+  padding?: number;
+  /** gblur sigma for shadow (default: 12). */
+  shadowBlur?: number;
+  /** Shadow opacity 0-1 (default: 0.45). */
+  shadowOpacity?: number;
+  /** Shadow horizontal offset in px (default: 6). */
+  shadowOffsetX?: number;
+  /** Shadow vertical offset in px (default: 6). */
+  shadowOffsetY?: number;
+}
+
 export type LogLevel = 'quiet' | 'normal' | 'verbose';
 
 export interface RecorderConfig {
@@ -168,6 +187,8 @@ export interface HarnessConfig {
   logLevel?: LogLevel;
   /** If true, defer screencast start until startRecording() is called. */
   deferRecording?: boolean;
+  /** Desktop background image/color behind the recording. */
+  background?: BackgroundConfig;
 }
 
 export function macros<T extends (...args: any[]) => Action[]>(

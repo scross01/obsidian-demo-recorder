@@ -196,8 +196,13 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 | `--verbose` | boolean | `false` | Detailed logging (per-action) |
 | `--quiet` | boolean | `false` | Quiet mode (errors only) |
 | `--plugin-timeout` | number | `30000` | Max wait for plugin install (ms) |
+| `--background <path>` | string | — | Desktop wallpaper image behind the recording |
+| `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
+| `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
+| `--padding <px>` | number | `40` | Pixels of desktop visible around the recording |
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
+| `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
 | `--partial` | boolean | `false` | Keep partial output on failure |
 
 ### gif
