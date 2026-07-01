@@ -102,25 +102,38 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     process.exit(1);
   }
 
+  // Parse --padding into a number (uniform) or {top,bottom,left,right} object
+  function parsePadding(v: string | undefined): number | { top: number; bottom: number; left: number; right: number } {
+    if (!v) return 40;
+    const parts = v.split(',').map(s => Number(s.trim()));
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
+    if (parts.length === 4) return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
+    console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
+    process.exit(1);
+  }
+
+  const padding = parsePadding(opts.padding);
+
   // Build background config from CLI flags
   const background = opts.background || opts.backgroundColor
     ? {
         imagePath: opts.background || undefined,
         color: opts.backgroundColor || undefined,
         shadow: opts.shadow !== false,
-        padding: Number(opts.padding ?? 40),
+        padding,
       }
     : undefined;
 
   // ── Two-tier cache ─────────────────────────────────────────────
   // Recording hash — things that affect the Obsidian screencast.
-  // Render hash     — recording hash + FFmpeg-only settings (background, shadow).
+  // Render hash     — recording hash + FFmpeg-only settings (background, shadow, padding).
   const caching = opts.cache !== false;
   const scriptContent = fs.readFileSync(resolvedPath, 'utf8');
   const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null };
   const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
   const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
-  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, background: opts.background || null, backgroundColor: opts.backgroundColor || null, shadow: opts.shadow !== false, padding: Number(opts.padding ?? 40) } }) : null;
+  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, shadow: opts.shadow !== false, background: opts.background || null, backgroundColor: opts.backgroundColor || null, padding } }) : null;
   const renderHash = renderPayload ? crypto.createHash('sha256').update(renderPayload).digest('hex') : null;
 
   const recCachePath = path.join(outputDir, '.cache-recording-hash');
@@ -239,16 +252,18 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
           leaf.detach();
         }
 
-        // Hide left sidebar per ScriptSetup config
+        // Collapse sidebars via Obsidian's workspace API (not display:none) so
+        // they can be re-expanded later by `focus-sidebar` / palette toggles.
         if (s.hideLeftSidebar) {
-          const el = document.querySelector('.workspace-split.mod-left-split');
-          if (el) (el as HTMLElement).style.display = 'none';
+          try {
+            app.workspace.leftSplit.collapse();
+          } catch (e) {}
         }
 
-        // Hide right sidebar per ScriptSetup config
         if (s.hideRightSidebar) {
-          const el = document.querySelector('.workspace-split.mod-right-split');
-          if (el) (el as HTMLElement).style.display = 'none';
+          try {
+            app.workspace.rightSplit.collapse();
+          } catch (e) {}
         }
 
         // Hide ribbon and status bar per ScriptSetup config

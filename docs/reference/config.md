@@ -66,6 +66,39 @@ defineScript({
 }
 ```
 
+## BackgroundPadding
+
+```typescript
+{
+  top: number,                     // Pixels above the recording
+  bottom: number,                  // Pixels below the recording
+  left: number,                    // Pixels to the left of the recording
+  right: number,                   // Pixels to the right of the recording
+}
+```
+
+Used with `--padding "top,right,bottom,left"` or when constructing a `BackgroundConfig` programmatically.
+
+## BackgroundConfig
+
+```typescript
+{
+  imagePath?: string,              // Path to desktop wallpaper image
+  color?: string,                  // Solid background color (e.g. "#2d2d2d")
+  shadow?: boolean,                // Window drop shadow (default: true)
+  padding?: number | {             // Background padding (default: 40)
+    top: number,
+    bottom: number,
+    left: number,
+    right: number,
+  },
+  shadowBlur?: number,             // gblur sigma (default: 12)
+  shadowOpacity?: number,          // Shadow opacity 0-1 (default: 0.45)
+  shadowOffsetX?: number,          // Horizontal shadow offset px (default: 6)
+  shadowOffsetY?: number,          // Vertical shadow offset px (default: 6)
+}
+```
+
 ## VaultConfig
 
 ```typescript
@@ -199,7 +232,7 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 | `--background <path>` | string | — | Desktop wallpaper image behind the recording |
 | `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
 | `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
-| `--padding <px>` | number | `40` | Pixels of desktop visible around the recording |
+| `--padding <px>` | string | `40` | Background padding: one number, or comma-separated `top,right,bottom,left` or `vertical,horizontal` |
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
 | `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |

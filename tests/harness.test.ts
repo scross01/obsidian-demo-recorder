@@ -87,6 +87,27 @@ describe('harness', () => {
     await promise;
   });
 
+  it('renderWithBackground supports object-style padding', async () => {
+    const { spawn } = await import('child_process');
+    const promise = renderWithBackground('/tmp/raw.mp4', '/tmp/output/video.mp4', 30, 1024, 640, {
+      color: '#1e1e2e',
+      shadow: true,
+      padding: { top: 20, bottom: 30, left: 40, right: 50 },
+    });
+
+    const [, args] = (spawn as any).mock.calls[0];
+    const fcIdx = args.indexOf('-filter_complex');
+    const fc = args[fcIdx + 1];
+    // outW = 1024 + 40 + 50 = 1114, outH = 640 + 20 + 30 = 690
+    expect(fc).toMatch(/color=c=#1e1e2e:s=1114x690:r=30/);
+    // padX = 40, padY = 20 — recording placed at (40,20)
+    expect(fc).toContain('overlay=40:20,format=yuv420p');
+
+    const proc = (spawn as any).mock.results[0].value;
+    proc.listeners.exit(0);
+    await promise;
+  });
+
   it('renderWithBackground uses color source with background-color', async () => {
     const { spawn } = await import('child_process');
     const promise = renderWithBackground('/tmp/raw.mp4', '/tmp/output/video.mp4', 30, 1024, 640, {

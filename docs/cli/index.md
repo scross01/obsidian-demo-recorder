@@ -79,7 +79,7 @@ obsidian-demo-recorder reference
 | `--background <path>` | string | — | Desktop wallpaper image behind the recording |
 | `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
 | `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
-| `--padding <px>` | number | `40` | Pixels of background visible around the recording |
+| `--padding <px>` | string | `40` | Background padding: one number (uniform), or comma-separated `top,right,bottom,left` or `vertical,horizontal` |
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
 | `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
@@ -121,6 +121,9 @@ obsidian-demo-recorder record demos/demo.ts --background ~/wallpapers/desert.png
 
 # Record on a solid color desktop background without shadow
 obsidian-demo-recorder record demos/demo.ts --background-color "#1e1e2e" --no-shadow
+
+# Asymmetric padding: more space on bottom for captions
+obsidian-demo-recorder record demos/demo.ts --background-color "#1e1e2e" --padding "20,40,60,40"
 ```
 
 ## Environment variables

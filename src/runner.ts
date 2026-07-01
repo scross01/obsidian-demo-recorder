@@ -551,8 +551,14 @@ export class SceneRunner {
 
       case 'focus-sidebar':
         await this.page.evaluate((side: string) => {
-          const id = side === 'right' ? 'app:toggle-right-sidebar' : 'app:toggle-left-sidebar';
-          (window as any).app.commands.executeCommandById(id);
+          const app = (window as any).app;
+          const split = side === 'right' ? app.workspace.rightSplit : app.workspace.leftSplit;
+          if (!split) return;
+          // Use the split API directly (not the `app:toggle-*` command, which is
+          // unreliable after a programmatic collapse): expand if collapsed,
+          // collapse if expanded.
+          if (split.collapsed) split.expand();
+          else split.collapse();
         }, action.side ?? 'left');
         break;
 

@@ -108,16 +108,19 @@ export function renderWithBackground(
 ): Promise<void> {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
-  const padding = background.padding ?? 40;
-  const outW = width + padding * 2;
-  const outH = height + padding * 2;
+  const rawPadding = background.padding ?? 40;
+  const pad = typeof rawPadding === 'number'
+    ? { top: rawPadding, bottom: rawPadding, left: rawPadding, right: rawPadding }
+    : rawPadding;
+  const outW = width + pad.left + pad.right;
+  const outH = height + pad.top + pad.bottom;
   const hasShadow = background.shadow !== false;
   const shadowBlur = background.shadowBlur ?? 12;
   const shadowOpacity = background.shadowOpacity ?? 0.45;
   const offsetX = background.shadowOffsetX ?? 6;
   const offsetY = background.shadowOffsetY ?? 6;
-  const padX = (outW - width) / 2;
-  const padY = (outH - height) / 2;
+  const padX = pad.left;
+  const padY = pad.top;
   const shade = `rr=0:rg=0:rb=0:ra=0:gr=0:gg=0:gb=0:ga=0:br=0:bg=0:bb=0:ba=0:ar=0:ag=0:ab=0:aa=${shadowOpacity}`;
 
   const args: string[] = ['-y'];
