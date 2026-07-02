@@ -716,8 +716,10 @@ export class SceneRunner {
   private async openFile(filename: string): Promise<void> {
     await this.page.evaluate(async (name) => {
       const app = (window as any).app;
-      const file = app.vault.getFiles().find((f: any) => f.basename === name);
-      if (!file) throw new Error(`File not found: ${name}`);
+      let file = app.vault.getFiles().find((f: any) => f.basename === name);
+      if (!file) {
+        file = await app.vault.create(`${name}.md`, '');
+      }
       const leaf = app.workspace.getLeaf(false);
       await leaf.openFile(file);
     }, filename);

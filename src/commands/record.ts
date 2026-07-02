@@ -297,10 +297,11 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
 
-    // If the script has a title card, inject it into the DOM before starting
-    // the screencast so the first captured frame already shows the card.
+    // If the script has a title card, inject it into the DOM and wait for
+    // the browser to paint it before starting the screencast.
     if (script.titleCard) {
       await runner.displayTitleCard(script.titleCard);
+      await page.waitForTimeout(200);
     }
 
     // Start the screencast

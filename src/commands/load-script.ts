@@ -103,7 +103,7 @@ export function loadScript(scriptPath: string): VideoScript {
         '--import',
         path.join(tmpDir, 'register.mjs'),
         '-e',
-        `import(${JSON.stringify(pathToFileURL(resolvedPath).href)}).then(m => process.stdout.write(JSON.stringify(m.default)))`,
+        `import(${JSON.stringify(pathToFileURL(resolvedPath).href)}).then(m => { let v = m.default; if (v && typeof v === 'object' && 'default' in v && !('scenes' in v)) v = v.default; process.stdout.write(JSON.stringify(v)); })`,
       ],
       {
         encoding: 'utf8',
