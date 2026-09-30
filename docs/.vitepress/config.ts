@@ -6,6 +6,30 @@ export default defineConfig({
   base: '/obsidian-demo-recorder/',
   lastUpdated: true,
   cleanUrls: true,
+  // docs/DESIGN.md: dark is the canonical system; the appearance toggle
+  // opens in dark and lets readers flip to the light theme (docs/DESIGN.md
+  // → Colors → Light theme).
+  appearance: 'dark',
+  srcExclude: ['DESIGN.md'],
+
+  markdown: {
+    config(md) {
+      // Assistive tech: alert-style containers carry role="note" in the
+      // server-rendered HTML (no client JS needed). VitePress registers
+      // container rules before user config runs, so we wrap them here.
+      for (const name of ['tip', 'info', 'warning', 'danger', 'note', 'caution', 'important']) {
+        const key = `container_${name}_open`;
+        const orig = md.renderer.rules[key];
+        md.renderer.rules[key] = (tokens, idx, options, env, self) => {
+          const html = orig
+            ? orig(tokens, idx, options, env, self)
+            : self.renderToken(tokens, idx, options);
+          if (tokens[idx].nesting !== 1 || html.includes('role=')) return html;
+          return html.replace(/^<([a-zA-Z-]+)/, '<$1 role="note"');
+        };
+      }
+    },
+  },
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/obsidian-demo-recorder/logo.svg' }],
@@ -69,6 +93,7 @@ export default defineConfig({
           { text: 'Plugin Showcase', link: '/examples/plugin-showcase' },
           { text: 'Tutorial Video', link: '/examples/tutorial-video' },
           { text: 'Advanced Techniques', link: '/examples/advanced' },
+          { text: 'Plugin Demo Guide', link: '/guides/plugin-demo' },
         ],
       },
       {

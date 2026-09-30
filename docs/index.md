@@ -30,8 +30,8 @@ features:
     title: Keyboard overlays
     details: "Show key combinations on screen as they're pressed. Perfect for tutorials that teach shortcuts and commands."
   - icon: 🚀
-    title: npx ready
-    details: "One command to record — obsidian-demo-recorder record demo.ts. Clone from GitHub, npm link, and start recording. No permissions required."
+    title: One command to record
+    details: "Clone from GitHub, npm install, npm run build, npm link — then obsidian-demo-recorder record demo.ts. No permissions required."
   - icon: 🎯
     title: Obsidian-native actions
     details: "First-class actions for Obsidian: open command palette, toggle views, open sidebar panels, navigate files. No need to remember keyboard shortcuts."

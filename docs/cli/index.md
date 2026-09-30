@@ -64,7 +64,7 @@ obsidian-demo-recorder reference
 |--------|------|---------|-------------|
 | `--vault <path>` | string | — | Use an existing vault directory |
 | `--vault-config <path>` | string | — | Vault config file (YAML) |
-| `--plugin-path <path>` | string | — | Install plugin from local build directory |
+| `--plugin-path <path>` | string | — | Install plugin from local build directory — see [Plugin demo guide](/guides/plugin-demo) |
 | `--obsidian-path <path>` | string | auto-detect | Path to Obsidian binary |
 | `--obsidian-command <cmd>` | string | — | Custom launch command (e.g. `flatpak run md.obsidian.Obsidian`) |
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
@@ -75,7 +75,11 @@ obsidian-demo-recorder reference
 | `--no-overlay` | boolean | `false` | Hide keyboard annotation overlays |
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
 | `--verbose` | boolean | `false` | Show detailed logging |
-| `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) |
+| `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) — see [Plugin demo guide](/guides/plugin-demo) |
+| `--action-delay <ms>` | number | `300` | Delay after each action |
+| `--scene-delay <ms>` | number | `1000` | Delay after each scene |
+| `--crf <n>` | number | `23` | x264 CRF (lower = higher quality/larger file) |
+| `--preset <name>` | string | `ultrafast` | x264 preset (`ultrafast` … `medium`) |
 | `--background <path>` | string | — | Desktop wallpaper image behind the recording |
 | `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
 | `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
@@ -83,6 +87,8 @@ obsidian-demo-recorder reference
 | `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
 | `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
 | `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
+
+For smaller files prefer `--preset medium` (encode time up, size often 3–5× down); defaults preserve historical output.
 
 ### gif options
 

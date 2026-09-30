@@ -1,13 +1,41 @@
 /**
- * Custom VitePress theme — Obsidian-inspired dark, clean, minimal.
+ * Custom VitePress theme — tokens from docs/DESIGN.md (obsidian.md re-root).
+ * docs/DESIGN.md is the authority.
+ *
+ * Two themes: dark (canonical default, `appearance: 'dark'`) and light
+ * (toggle). Dark values live in `.dark`; light values in `:root`. Shared
+ * fonts at the top. Callout accents use the --odr-callout-* vars so every
+ * variant color is themed from one place.
  */
 
 :root {
-  /* Obsidian palette */
-  --vp-c-brand-1: #a855f7;
-  --vp-c-brand-2: #9333ea;
-  --vp-c-brand-3: #7e22ce;
-  --vp-c-brand-soft: rgba(168, 85, 247, 0.14);
+  /* ── Light theme (initial :root state; `.dark` overrides below) ── */
+  --vp-c-brand-1: #7c3aed;
+  --vp-c-brand-2: #6d28d9;
+  --vp-c-brand-3: #6d28d9;
+  --vp-c-brand-soft: rgba(124, 58, 237, 0.10);
+  --vp-c-text-3: #6b6e75; /* AA on white: 5.11:1 */
+
+  /* Callout accents — light (AA on #f4f4f6 ground, see docs/DESIGN.md) */
+  --odr-callout-tip: #6d28d9;
+  --odr-callout-warning: #7a5600;
+  --odr-callout-danger: #b42318;
+  --odr-callout-info: #0b57d0;
+  --odr-warning-tint: rgba(122, 86, 0, 0.10);
+  --odr-info-tint: rgba(11, 87, 208, 0.10);
+  --odr-card-glow: rgba(124, 58, 237, 0.10);
+  --odr-callout-ground: #f4f4f6;
+
+  /* Code chips inside callouts (bg-soft) — stock tip code-bg resolves to
+     the violet brand-soft, wrong family on a tinted light callout. */
+  --vp-custom-block-tip-code-bg: #ececef;
+  --vp-custom-block-warning-code-bg: #ececef;
+  --vp-custom-block-danger-code-bg: #ececef;
+  --vp-custom-block-info-code-bg: #ececef;
+  --vp-custom-block-note-code-bg: #ececef;
+  --vp-custom-block-important-code-bg: #ececef;
+  --vp-custom-block-caution-code-bg: #ececef;
+  --vp-custom-block-details-code-bg: #ececef;
 
   /* Typography */
   --vp-font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
@@ -17,20 +45,50 @@
 }
 
 .dark {
-  --vp-c-bg: #1e1e2e;
-  --vp-c-bg-alt: #181825;
-  --vp-c-bg-elv: #252536;
-  --vp-c-bg-soft: #313244;
-  --vp-sidebar-bg-color: #181825;
-  --vp-nav-bg-color: rgba(24, 24, 37, 0.85);
-  --vp-c-text-1: #cdd6f4;
-  --vp-c-text-2: #a6adc8;
-  --vp-c-text-3: #7f849c;
-  --vp-c-divider: #313244;
-  --vp-c-green: #a6e3a1;
-  --vp-c-yellow: #f9e2af;
-  --vp-c-red: #f38ba8;
-  --vp-c-blue: #89b4fa;
+  /* ── Brand — obsidian violet ramp (dark) ── */
+  --vp-c-brand-1: #a78bfa;
+  --vp-c-brand-2: #8b5cf6;
+  --vp-c-brand-3: #7c3aed;
+  --vp-c-brand-soft: rgba(167, 139, 250, 0.14);
+
+  --vp-c-bg: #0F0F0F;
+  --vp-c-bg-alt: #0A0A0A;
+  --vp-c-bg-elv: #1F1F1F;
+  --vp-c-bg-soft: #262626;
+  --vp-sidebar-bg-color: #0A0A0A;
+  --vp-nav-bg-color: rgba(10, 10, 10, 0.85);
+  --vp-c-text-1: #dadada;
+  --vp-c-text-2: #b3b3b3;
+  --vp-c-text-3: #7d7d7d; /* AA on #0F0F0F: 4.66:1 (docs/DESIGN.md text-faint) */
+  --vp-c-divider: #262626;
+  --vp-c-green: #44cf6e;
+  --vp-c-yellow: #e0de71;
+  --vp-c-red: #fb464c;
+  --vp-c-blue: #027aff;
+
+  /* Callout accents — dark (AA on #1F1F1F ground, see docs/DESIGN.md) */
+  --odr-callout-tip: #a78bfa;
+  --odr-callout-warning: #e0de71;
+  --odr-callout-danger: #ff7a7d; /* AA label on the red-tinted ground (5.88:1); #fb464c measured 4.29 */
+  --odr-callout-info: #2794ff;
+  --odr-warning-tint: rgba(224, 222, 113, 0.15);
+  --odr-info-tint: rgba(39, 148, 255, 0.15);
+  --odr-card-glow: rgba(167, 139, 250, 0.08);
+
+  --odr-card-glow: rgba(167, 139, 250, 0.08);
+  --odr-callout-ground: #1F1F1F;
+
+  /* Code chips inside callouts (bg-soft). Callout bodies are a 10% same-hue
+     tint of --odr-accent over --odr-callout-ground — Obsidian's default
+     callout model (--callout-border-width: 0px, no left bar). */
+  --vp-custom-block-tip-code-bg: #262626;
+  --vp-custom-block-warning-code-bg: #262626;
+  --vp-custom-block-danger-code-bg: #262626;
+  --vp-custom-block-info-code-bg: #262626;
+  --vp-custom-block-note-code-bg: #262626;
+  --vp-custom-block-important-code-bg: #262626;
+  --vp-custom-block-caution-code-bg: #262626;
+  --vp-custom-block-details-code-bg: #262626;
 }
 
 /* Hero section styling */
@@ -47,7 +105,7 @@
   color: var(--vp-c-brand-1);
 }
 
-/* Code blocks — Obsidian-like */
+/* Code blocks */
 .vp-doc div[class*='language-'] {
   border-radius: 8px;
   border: 1px solid var(--vp-c-divider);
@@ -70,7 +128,7 @@
 
 .VPFeature:hover {
   border-color: var(--vp-c-brand-1);
-  box-shadow: 0 0 20px rgba(168, 85, 247, 0.08);
+  box-shadow: 0 0 20px var(--odr-card-glow);
 }
 
 /* Sidebar — clean minimal */
@@ -89,7 +147,9 @@
   border-bottom: 1px solid var(--vp-c-divider);
 }
 
-/* Badges */
+/* Badges — 12px/600 per docs/DESIGN.md Components → Badges.
+   tip is brand violet (VitePress maps tip→brand; Obsidian's tip callout
+   is purple — green is success, and this docs set has no success badge). */
 .badge {
   border-radius: 6px;
   padding: 2px 8px;
@@ -98,46 +158,92 @@
 }
 
 .badge.tip {
-  background: rgba(166, 227, 161, 0.15);
-  color: #a6e3a1;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
 }
 
 .badge.warning {
-  background: rgba(249, 226, 175, 0.15);
-  color: #f9e2af;
+  background: var(--odr-warning-tint);
+  color: var(--odr-callout-warning);
 }
 
 .badge.info {
-  background: rgba(137, 180, 250, 0.15);
-  color: #89b4fa;
+  background: var(--odr-info-tint);
+  color: var(--odr-callout-info);
 }
 
-/* Custom container (Obsidian callout style) */
+/* Custom containers — Obsidian's DEFAULT callout model (verified against
+   the installed app's base styles): same-hue 10% tint over a neutral
+   ground + colored title; `--callout-border-width: 0px` means no left bar.
+   Each variant sets --odr-accent; the body mixes it 10% into the ground.
+   Stock 1px transparent borders keep content insets symmetric (17px both
+   sides — no compensation needed once the rail is gone). */
 .vp-doc .custom-block {
   border-radius: 8px;
-  border-left-width: 3px;
+  background-color: color-mix(in oklch, var(--odr-accent, transparent) 10%, var(--odr-callout-ground));
+}
+
+.vp-doc .custom-block-title {
+  color: var(--odr-accent, inherit);
 }
 
 .vp-doc .custom-block.tip {
-  border-color: #a6e3a1;
+  --odr-accent: var(--odr-callout-tip);
 }
 
 .vp-doc .custom-block.warning {
-  border-color: #f9e2af;
+  --odr-accent: var(--odr-callout-warning);
 }
 
 .vp-doc .custom-block.danger {
-  border-color: #f38ba8;
+  --odr-accent: var(--odr-callout-danger);
 }
 
-/* Tables */
+.vp-doc .custom-block.info,
+.vp-doc .custom-block.note {
+  --odr-accent: var(--odr-callout-info);
+}
+
+/* Tables: radius + border, but keep horizontal reflow (stock
+   `.vp-doc table { overflow-x: auto }` must survive — wide reference
+   tables must scroll on narrow viewports; the old `overflow: hidden`
+   shorthand cancelled it). */
 .vp-doc table {
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
   border: 1px solid var(--vp-c-divider);
 }
 
 .vp-doc th {
   background: var(--vp-c-bg-soft);
   font-weight: 600;
+}
+
+/* Reduced motion: the hover state (border + glow) still lands — instantly.
+   Only the tween is removed; feedback stays legible (docs/DESIGN.md motion). */
+@media (prefers-reduced-motion: reduce) {
+  .VPFeature {
+    transition: none;
+  }
+}
+
+/* Touch targets (adapt): stock copy button is 40×40; 44×44 on coarse
+   pointers. Mouse/trackpad keeps the compact 40px. */
+@media (pointer: coarse) {
+  .vp-doc [class*='language-'] > button.copy {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Browser surfaces from the palette (craft floor): selection and focus
+   rings belong to the design system, not the UA. Both vars are themed. */
+::selection {
+  background-color: var(--vp-c-brand-soft);
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
 }
