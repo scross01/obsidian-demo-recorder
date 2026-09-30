@@ -1,0 +1,63 @@
+# AGENTS.md — obsidian-demo-recorder
+
+## What this is
+
+CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is replayed against a real Obsidian instance (CDP screencast → ffmpeg), with a DOM cursor, keyboard overlays, and title cards. Installed **from GitHub only** (`npm install` → `npm run build` → `npm link`); the package is **not published to npm** — never document `npx obsidian-demo-recorder`.
+
+## Commands (run these, don't guess)
+
+| gate | command | baseline (current) |
+|---|---|---|
+| tests | `npm test` | 155 pass + 3 skipped, ~2 s |
+| types | `npm run typecheck` | clean |
+| lint | `npm run lint` | **0 errors** gate (61 warnings tolerated) |
+| build | `npm run build` | tsup → `dist/` |
+| dev CLI | `npm run dev -- <args>` | tsx `src/cli.ts` |
+| docs build | `npm run build:docs` | VitePress → `docs/.vitepress/dist/` |
+| e2e | `ODR_E2E=1 npm run test:e2e` | opt-in; needs Obsidian + ffmpeg + build; CDP port 9344 |
+| validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver |
+
+CI (`.github/workflows/ci.yml`) and the optional pre-commit hook (`.githooks/`) are **planned, not yet present** — see `plans/008-ci-baseline.md` (TODO). Don't claim them until that plan lands.
+
+## Architecture map
+
+```
+cli.ts → commands/{record, gif, validate, doctor, install-plugin, load-script}
+  record.ts      orchestration + module helpers (cache, vault, layout, render)
+    → harness.ts   spawn Obsidian, CDP wait, screencast→ffmpeg, ScreencastHandle,
+                   signal-handler cleanup, launch is deferred until startRecording()
+    → runner.ts    action execution, performClick, title/end cards, delays
+    → cursor barrel: cursor.ts re-exports cursor-dom / click-highlight / targeting
+    → overlay.ts   keyboard annotation overlay
+    → movement.ts  the ONLY home of natural-path math (shared PathPoint[])
+    → vault.ts     temp vault fixtures
+  load-script.ts  tsx subprocess; findToolRoot walks up to package.json;
+                  bare `obsidian-demo-recorder` → dist/index.js (src/index.ts fallback)
+```
+
+## Invariants (violating these is a bug)
+
+1. **Recording order:** themes/plugins install → layout reset → inject chrome → paint title card → 200 ms paint wait → `startRecording()` → `waitForTitleCard` (holds *and removes* the card). Setup must never appear in the video; never reorder this sequence (guarded by `tests/record.test.ts`).
+2. **`page.evaluate` bodies:** no nested named function declarations in code derived from module scope — esbuild/tsx wraps them in `__name(...)`, undefined in the browser (see the comment in `src/targeting.ts`).
+3. **Chrome obeys `DESIGN.md`:** Obsidian CSS vars first, obsidian.md literals only as fallbacks; blue = left click, green = right click; no second palette. Docs site has its own `docs/DESIGN.md`.
+4. **Natural movement math lives only in `src/movement.ts`** — the DOM cursor and the Playwright mouse consume the same `PathPoint[]`.
+5. **Scripts are deterministic:** delay defaults (action 300 ms / scene 1000 ms) are part of a demo's look — change them via `--action-delay` / `--scene-delay`, never by editing defaults.
+6. **Fail fast with plain errors** — no silent `catch {}` (PRODUCT principle 3): unknown action types, unresolvable mouse targets, and invalid script exports all throw with actionable messages.
+
+## Testing conventions
+
+- Default suite: `tests/*.test.ts`, vitest, node environment, mocked Playwright pages.
+- Browser-code tests: `// @vitest-environment jsdom` and **execute** the captured `page.evaluate` callback against a DOM stub (see `tests/chrome-security.test.ts`, upgraded assertions in `tests/runner-actions.test.ts`).
+- Orchestration: `tests/record.test.ts` mocks five modules and uses **real fs** for the two-tier cache; `tests/launch.test.ts` mocks spawn/http/playwright for the launch path.
+- Characterization first: refactors must not require editing existing assertions — a needed edit means behavior changed.
+
+## Repo hygiene
+
+- Never commit `dist/` or `docs/.vitepress/dist/` (gitignored since plan 001).
+- Advisor plans live in `plans/` — check `plans/README.md` for status before starting related work.
+- New CLI flags get: a row in `docs/cli/index.md`, `--help` text, and a command-table entry here if gate-relevant.
+
+## Docs
+
+- Product intent: `PRODUCT.md` · In-video design: `DESIGN.md` · Docs-site design: `docs/DESIGN.md` · Roadmap: `PRD.md`
+- Author walkthroughs: `docs/examples/` and the plugin guide at `docs/guides/plugin-demo.md`
