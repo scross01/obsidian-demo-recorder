@@ -242,6 +242,9 @@ export class SceneRunner {
       scope: action.scope,
       offset: action.offset,
     });
+    if (action.text && !pos) {
+      throw new Error(`click target not found or not visible (text: "${action.text}")`);
+    }
     if (pos) {
       this.cursorX = pos.x;
       this.cursorY = pos.y;
@@ -328,10 +331,13 @@ export class SceneRunner {
       case 'hover': {
         const hoverSpec = { selector: action.selector, text: action.text, scope: action.scope };
         const hoverPos = await moveCursorToElement(this.page, hoverSpec);
-        if (hoverPos) {
-          this.cursorX = hoverPos.x;
-          this.cursorY = hoverPos.y;
+        if (!hoverPos) {
+          throw new Error(
+            `hover target not found or not visible (${hoverSpec.text ? `text: "${hoverSpec.text}"` : `selector: ${hoverSpec.selector}`})`,
+          );
         }
+        this.cursorX = hoverPos.x;
+        this.cursorY = hoverPos.y;
         await this.page.waitForTimeout(150);
         break;
       }
@@ -413,12 +419,15 @@ export class SceneRunner {
         } else {
           const from = await this.resolveDragEndpoint(action.from);
           const to = await this.resolveDragEndpoint(action.to);
-          if (from && to) {
-            await this.page.mouse.move(from.x, from.y, { steps: 1 });
-            await this.page.mouse.down();
-            await this.page.mouse.move(to.x, to.y, { steps });
-            await this.page.mouse.up();
+          if (!from || !to) {
+            throw new Error(
+              `drag endpoint not resolved (from: ${from ? 'ok' : 'MISSING'}, to: ${to ? 'ok' : 'MISSING'})`,
+            );
           }
+          await this.page.mouse.move(from.x, from.y, { steps: 1 });
+          await this.page.mouse.down();
+          await this.page.mouse.move(to.x, to.y, { steps });
+          await this.page.mouse.up();
         }
         break;
       }
@@ -432,6 +441,8 @@ export class SceneRunner {
           });
         } else if (action.fn) {
           await this.page.waitForFunction(action.fn, { timeout: action.timeout ?? 10_000 });
+        } else {
+          throw new Error('wait-for requires selector, text, or fn');
         }
         break;
 
@@ -456,8 +467,9 @@ export class SceneRunner {
           .locator(action.selector)
           .first()
           .evaluate(
-            (el: any, dir: string) => el.scrollBy(0, dir === 'down' ? 200 : -200),
-            action.direction,
+            (el: any, opts: { dir: string; amount: number }) =>
+              el.scrollBy(0, opts.dir === 'down' ? 200 * opts.amount : -200 * opts.amount),
+            { dir: action.direction, amount: action.amount ?? 1 },
           );
         break;
 
@@ -563,23 +575,26 @@ export class SceneRunner {
             scope: action.scope,
             offset: action.offset,
           };
+          const mcDetail = mcSpec.text
+            ? `text: "${mcSpec.text}"`
+            : `selector: ${mcSpec.selector}`;
           if (mcMovement === 'natural') {
             const target = await resolveCursorTarget(this.page, mcSpec);
-            if (target) {
-              const points = naturalPath(this.cursorX, this.cursorY, target.x, target.y);
-              await moveCursorNatural(this.page, points, action.duration);
-              await this.moveMouseAlongPath(points, action.duration ?? 300);
-              this.cursorX = target.x;
-              this.cursorY = target.y;
-            } else {
-              await moveCursorToElement(this.page, mcSpec);
+            if (!target) {
+              throw new Error(`move-cursor-to target not found or not visible (${mcDetail})`);
             }
+            const points = naturalPath(this.cursorX, this.cursorY, target.x, target.y);
+            await moveCursorNatural(this.page, points, action.duration);
+            await this.moveMouseAlongPath(points, action.duration ?? 300);
+            this.cursorX = target.x;
+            this.cursorY = target.y;
           } else {
             const pos = await moveCursorToElement(this.page, mcSpec);
-            if (pos) {
-              this.cursorX = pos.x;
-              this.cursorY = pos.y;
+            if (!pos) {
+              throw new Error(`move-cursor-to target not found or not visible (${mcDetail})`);
             }
+            this.cursorX = pos.x;
+            this.cursorY = pos.y;
           }
         } else if (action.x !== undefined && action.y !== undefined) {
           if (mcMovement === 'natural') {
@@ -591,6 +606,8 @@ export class SceneRunner {
           }
           this.cursorX = action.x;
           this.cursorY = action.y;
+        } else {
+          throw new Error('move-cursor-to requires selector, text, or x/y');
         }
         break;
       }

@@ -18,6 +18,7 @@ function mockPage() {
         selectOption: vi.fn().mockResolvedValue(undefined),
         dragTo: vi.fn().mockResolvedValue(undefined),
         isVisible: vi.fn().mockResolvedValue(true),
+        boundingBox: vi.fn().mockResolvedValue(null),
       }),
       evaluate: vi.fn().mockResolvedValue(null),
       dragTo: vi.fn().mockResolvedValue(undefined),
@@ -221,6 +222,9 @@ describe('SceneRunner', () => {
   // --- Additional action tests ---
 
   it('hover → moveCursorToElement', async () => {
+    // Fixture resolves a position so the happy path runs (plan 014 throws on
+    // unresolvable targets; this test asserts resolution, not the skip).
+    page.evaluate = vi.fn(async () => ({ x: 10, y: 20 }));
     await runner.runAction({ type: 'hover', selector: '.btn' });
     expect(page.evaluate).toHaveBeenCalled();
   });
@@ -372,6 +376,46 @@ describe('SceneRunner', () => {
     expect(p.evaluate).toHaveBeenCalled(); // default → cursor injected
     const args = JSON.stringify(p.evaluate.mock.calls[0]);
     expect(args).toContain('odr-cursor');
+  });
+
+  // --- CORR-03: fail fast on unresolvable targets (plan 014) ---
+  // (default mock page returns null from evaluate → resolution fails)
+
+  it('click with text target not found throws', async () => {
+    await expect(runner.runAction({ type: 'click', text: 'Ghost' } as unknown as Action)).rejects.toThrow(
+      /click target not found or not visible/,
+    );
+  });
+
+  it('hover target not found throws', async () => {
+    await expect(runner.runAction({ type: 'hover', text: 'Ghost' } as unknown as Action)).rejects.toThrow(
+      /hover target not found or not visible/,
+    );
+  });
+
+  it('drag with unresolvable endpoint throws', async () => {
+    await expect(
+      runner.runAction({ type: 'drag', from: 'Gone', to: { x: 10, y: 10 } } as unknown as Action),
+    ).rejects.toThrow(/drag endpoint not resolved \(from: MISSING/);
+  });
+
+  it('move-cursor-to target not found throws', async () => {
+    await expect(
+      runner.runAction({ type: 'move-cursor-to', text: 'Ghost' } as unknown as Action),
+    ).rejects.toThrow(/move-cursor-to target not found or not visible/);
+  });
+
+  it('wait-for without any condition throws', async () => {
+    await expect(runner.runAction({ type: 'wait-for' } as unknown as Action)).rejects.toThrow(
+      /wait-for requires selector, text, or fn/,
+    );
+  });
+
+  // CORR-07: scroll honors amount (200px × amount) — scrolls via locator.evaluate
+  it('scroll passes amount into the evaluate', async () => {
+    await runner.runAction({ type: 'scroll', selector: '.el', direction: 'down', amount: 3 } as unknown as Action);
+    const firstEl = page.locator.mock.results.at(-1).value.first.mock.results.at(-1).value;
+    expect(firstEl.evaluate.mock.calls.at(-1)[1]).toEqual({ dir: 'down', amount: 3 });
   });
 
   // PERF-02: delay knobs are tunable; zero config removes padding entirely
