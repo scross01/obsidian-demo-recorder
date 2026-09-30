@@ -126,9 +126,9 @@ async function installOnePlugin(page: Page, pluginId: string, timeout: number): 
   await page.waitForTimeout(200);
   const closeBtn = page.locator('.modal-close-button').first();
   if (await closeBtn.isVisible().catch(() => false)) {
-    await closeBtn.click({ force: true }).catch(() => {
-      // Fallback: close via keyboard
-      page.keyboard.press('Escape');
+    await closeBtn.click({ force: true }).catch(async () => {
+      // Fallback: close via keyboard. Best-effort — the modal may already be gone.
+      await page.keyboard.press('Escape').catch(() => {});
     });
   }
   await page.waitForTimeout(300);
@@ -269,8 +269,9 @@ async function installOneTheme(page: Page, themeId: string, timeout: number): Pr
   await page.waitForTimeout(200);
   const closeBtn = page.locator('.modal-close-button').first();
   if (await closeBtn.isVisible().catch(() => false)) {
-    await closeBtn.click({ force: true }).catch(() => {
-      page.keyboard.press('Escape');
+    await closeBtn.click({ force: true }).catch(async () => {
+      // Fallback: close via keyboard. Best-effort — the modal may already be gone.
+      await page.keyboard.press('Escape').catch(() => {});
     });
   }
   await page.waitForTimeout(300);

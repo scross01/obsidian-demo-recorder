@@ -14,7 +14,7 @@ function hasFlatpakObsidian(): boolean {
 
 function getObsidianVersion(binPath: string): string {
   try {
-    const out = execSync(`${binPath} --version`, { encoding: 'utf8', timeout: 5000 }).trim();
+    const out = execFileSync(binPath, ['--version'], { encoding: 'utf8', timeout: 5000 }).trim();
     return out.split('\n').pop()?.trim() ?? '';
   } catch {
     return '';

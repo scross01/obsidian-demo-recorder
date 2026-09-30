@@ -1,4 +1,4 @@
-import { defineScript, macros } from '../src/index.js';
+import { defineScript, macros } from 'obsidian-demo-recorder';
 
 const typeTask = (text: string) => [
   { type: 'type' as const, text: `TODO ${text}`, delay: 30 },

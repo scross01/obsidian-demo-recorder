@@ -8,10 +8,12 @@ import { SceneRunner } from '../runner.js';
 import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
 import { installPlugins, installThemes } from './install-plugin.js';
+import type { Page } from 'playwright';
+import type { ScriptSetup, VideoScript } from '../types.js';
 
-function loadVaultConfig(configPath: string): any {
+async function loadVaultConfig(configPath: string): Promise<any> {
   const ext = path.extname(configPath).toLowerCase();
-  const raw = fs.readFileSync(path.resolve(configPath), 'utf8');
+  const raw = await fs.promises.readFile(path.resolve(configPath), 'utf8');
   if (ext === '.yaml' || ext === '.yml') {
     return yamlLoad(raw);
   }
@@ -21,6 +23,32 @@ function loadVaultConfig(configPath: string): any {
 function relPath(p: string): string {
   const r = path.relative(process.cwd(), p);
   return path.isAbsolute(r) ? r : `./${r}`;
+}
+
+/**
+ * Fingerprint a plugin build directory for the recording cache (OBS-1):
+ * relative path + size + mtime per file. Rebuilding in place changes the
+ * fingerprint → recording hash changes → no stale cache hit. Missing paths
+ * fingerprint as "<path>:missing" so deletion also invalidates.
+ */
+async function fingerprintPath(p: string): Promise<string> {
+  if (!fs.existsSync(p)) return `${p}:missing`;
+  const h = crypto.createHash('sha256');
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        h.update(`d:${path.relative(p, full)}\n`);
+        await walk(full);
+      } else {
+        const st = await fs.promises.stat(full);
+        h.update(`f:${path.relative(p, full)}:${st.size}:${st.mtimeMs}\n`);
+      }
+    }
+  };
+  await walk(p);
+  return h.digest('hex');
 }
 
 function formatDuration(ms: number): string {
@@ -51,7 +79,358 @@ function computeStats(script: any) {
   return { sceneCount, totalActions, totalDurationMs };
 }
 
-export async function run(scriptPath: string, opts: Record<string, any>): Promise<void> {
+// ── ARCH-03: decomposed blocks formerly inlined in run() ─────────────────
+// Pure moves — no logic edits, no reordering of side effects.
+
+type Padding = number | { top: number; bottom: number; left: number; right: number };
+type CliOpts = Record<string, any>; // the CLI's loose options bag (pre-existing shape)
+type Log = (level: 'normal' | 'verbose', ...args: unknown[]) => void;
+type Encode = { crf: number; preset: string };
+
+/** --width/--height override script setup, which overrides --resolution. */
+function parseResolution(
+  opts: CliOpts,
+  setup?: ScriptSetup,
+): { width: number; height: number } {
+  const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
+  const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
+  const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
+  if (opts.width && isNaN(width)) {
+    console.error('❌ --width must be a number');
+    process.exit(1);
+  }
+  if (opts.height && isNaN(height)) {
+    console.error('❌ --height must be a number');
+    process.exit(1);
+  }
+  return { width, height };
+}
+
+/** Parse --padding into a number (uniform) or {top,bottom,left,right} object. */
+function parsePadding(v: string | undefined): Padding {
+  if (!v) return 40;
+  const parts = v.split(',').map((s) => Number(s.trim()));
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
+  if (parts.length === 4) return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
+  console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
+  process.exit(1);
+}
+
+/** Build background config from CLI flags. */
+function buildBackground(opts: CliOpts, padding: Padding) {
+  return opts.background || opts.backgroundColor
+    ? {
+        imagePath: opts.background || undefined,
+        color: opts.backgroundColor || undefined,
+        shadow: opts.shadow !== false,
+        padding,
+      }
+    : undefined;
+}
+
+interface CacheState {
+  recordingHash: string | null;
+  renderHash: string | null;
+  recCachePath: string;
+  renderCachePath: string;
+  rawPath: string;
+}
+
+/**
+ * Two-tier cache: recording hash — things that affect the Obsidian screencast;
+ * render hash — recording hash + FFmpeg-only settings (background, shadow,
+ * padding). cache semantics covered by plan 007.
+ */
+async function computeCache(
+  resolvedPath: string,
+  scriptName: string,
+  outputDir: string,
+  opts: CliOpts,
+  dims: { width: number; height: number; padding: Padding; encode: Encode },
+): Promise<CacheState> {
+  const { width, height, padding, encode } = dims;
+  const caching = opts.cache !== false;
+  const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
+  const pluginFingerprint = opts.pluginPath ? await fingerprintPath(opts.pluginPath) : null;
+  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null, pluginFingerprint, crf: encode.crf, preset: encode.preset };
+  const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
+  const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
+  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, shadow: opts.shadow !== false, background: opts.background || null, backgroundColor: opts.backgroundColor || null, padding } }) : null;
+  const renderHash = renderPayload ? crypto.createHash('sha256').update(renderPayload).digest('hex') : null;
+
+  return {
+    recordingHash,
+    renderHash,
+    recCachePath: path.join(outputDir, '.cache-recording-hash'),
+    renderCachePath: path.join(outputDir, '.cache-render-hash'),
+    rawPath: path.join(outputDir, `${scriptName}.raw.mp4`),
+  };
+}
+
+/** Full cache hit: both recording AND render settings unchanged. */
+async function checkFullCacheHit(
+  state: CacheState,
+  outputPath: string,
+  log: Log,
+): Promise<boolean> {
+  if (!state.renderHash || !fs.existsSync(state.renderCachePath)) return false;
+  const cachedRender = await fs.promises.readFile(state.renderCachePath, 'utf8').catch(() => null);
+  if (cachedRender === state.renderHash && fs.existsSync(outputPath)) {
+    log('normal', `♻️ Using cached video — script and settings unchanged`);
+    log('normal', `📁 ${relPath(outputPath)}`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Partial cache hit: recording unchanged, only render settings changed.
+ * Re-render from the cached raw file instead of launching Obsidian again.
+ */
+async function checkPartialCacheHit(
+  state: CacheState,
+  fps: number,
+  width: number,
+  height: number,
+  background: ReturnType<typeof buildBackground>,
+  encode: Encode,
+  outputPath: string,
+  log: Log,
+): Promise<boolean> {
+  if (!state.recordingHash || !state.renderHash || !fs.existsSync(state.recCachePath)) {
+    return false;
+  }
+  const cachedRec = await fs.promises.readFile(state.recCachePath, 'utf8').catch(() => null);
+  if (cachedRec !== state.recordingHash || !fs.existsSync(state.rawPath)) return false;
+
+  log('normal', `♻️ Recording cached, re-rendering with updated settings...`);
+  if (background) {
+    await renderWithBackground(state.rawPath, outputPath, fps, width, height, background, encode);
+  } else {
+    await fs.promises.copyFile(state.rawPath, outputPath);
+  }
+  await fs.promises.mkdir(path.dirname(state.renderCachePath), { recursive: true });
+  await fs.promises.writeFile(state.renderCachePath, state.renderHash, 'utf8');
+  log('normal', `✅ Re-render complete: ${relPath(outputPath)}`);
+  return true;
+}
+
+/** Create the vault (copy / config / default) and return its directory. */
+async function prepareVault(
+  opts: CliOpts,
+  ctx: { setup?: ScriptSetup; scriptSettings: Record<string, unknown>; scriptCorePlugins: Record<string, boolean> },
+  tmpVault: string,
+): Promise<string> {
+  const { setup, scriptSettings, scriptCorePlugins } = ctx;
+  if (opts.vault) {
+    await fs.promises.cp(opts.vault, tmpVault, { recursive: true });
+
+    // Handle --plugin-path when using --vault
+    if (opts.pluginPath) {
+      const pluginId = path.basename(opts.pluginPath);
+      installPlugin(tmpVault, pluginId, opts.pluginPath);
+      registerPlugin(tmpVault, pluginId);
+    }
+    return tmpVault;
+  }
+  if (opts.vaultConfig) {
+    const config = await loadVaultConfig(opts.vaultConfig);
+    setupVault(tmpVault, {
+      files: [...(config.files || []), ...(setup?.vault?.files || [])],
+      plugin: opts.pluginPath
+        ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
+        : undefined,
+      settings: { ...scriptSettings, ...config.settings },
+      corePlugins: { ...scriptCorePlugins, ...config.corePlugins },
+    });
+    return tmpVault;
+  }
+  setupVault(tmpVault, {
+    files: [{ path: 'Untitled.md', content: '' }, ...(setup?.vault?.files || [])],
+    plugin: opts.pluginPath
+      ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
+      : undefined,
+    settings: scriptSettings,
+    corePlugins: scriptCorePlugins,
+  });
+  return tmpVault;
+}
+
+/**
+ * Reset layout: close all open pages, configure sidebars per ScriptSetup.
+ * Collapse failures are reported, not swallowed (CORR-04).
+ */
+async function resetLayout(page: Page, setup: ScriptSetup | undefined, log: Log): Promise<void> {
+  const layoutIssues: string[] = await page.evaluate((s: any) => {
+    const app = (window as any).app;
+    if (!app?.workspace) return [];
+    const issues: string[] = [];
+
+    // Close all open leaves (tabs)
+    const leaves = app.workspace.getLeavesOfType('markdown');
+    for (const leaf of leaves) {
+      leaf.detach();
+    }
+
+    // Collapse sidebars via Obsidian's workspace API (not display:none) so
+    // they can be re-expanded later by `focus-sidebar` / palette toggles.
+    // Collapse may legitimately fail when the split is absent — report, don't swallow.
+    if (s.hideLeftSidebar) {
+      try {
+        app.workspace.leftSplit.collapse();
+      } catch (e) {
+        issues.push(`left sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+
+    if (s.hideRightSidebar) {
+      try {
+        app.workspace.rightSplit.collapse();
+      } catch (e) {
+        issues.push(`right sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+      }
+    }
+
+    // Hide ribbon and status bar per ScriptSetup config
+    if (s.hideRibbon) {
+      const el = document.querySelector('.workspace-ribbon');
+      if (el) (el as HTMLElement).style.display = 'none';
+    }
+    if (s.hideStatusBar) {
+      const el = document.querySelector('.status-bar');
+      if (el) (el as HTMLElement).style.display = 'none';
+    }
+    return issues;
+  }, {
+    hideLeftSidebar: setup?.hideLeftSidebar ?? true,
+    hideRightSidebar: setup?.hideRightSidebar ?? true,
+    hideRibbon: setup?.hideRibbon ?? true,
+    hideStatusBar: setup?.hideStatusBar ?? true,
+  });
+  for (const issue of layoutIssues) {
+    log('normal', `⚠ Layout: ${issue}`);
+  }
+  await page.waitForTimeout(300);
+}
+
+/** Render pass: apply background/shadow from the raw capture, or copy as-is. */
+async function renderOutput(
+  state: CacheState,
+  background: ReturnType<typeof buildBackground>,
+  encode: Encode,
+  fps: number,
+  width: number,
+  height: number,
+  outputPath: string,
+  log: Log,
+): Promise<void> {
+  if (background) {
+    log('normal', `\n🎨 Rendering with desktop background...`);
+    await renderWithBackground(state.rawPath, outputPath, fps, width, height, background, encode);
+    log('normal', `✅ Render complete: ${relPath(outputPath)}`);
+  } else {
+    await fs.promises.copyFile(state.rawPath, outputPath);
+    log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
+  }
+}
+
+/** Write cache hashes for future fast re-runs. */
+async function writeCache(state: CacheState): Promise<void> {
+  if (state.recordingHash) {
+    await fs.promises.mkdir(path.dirname(state.recCachePath), { recursive: true });
+    await fs.promises.writeFile(state.recCachePath, state.recordingHash, 'utf8');
+  }
+  if (state.renderHash) {
+    await fs.promises.mkdir(path.dirname(state.renderCachePath), { recursive: true });
+    await fs.promises.writeFile(state.renderCachePath, state.renderHash, 'utf8');
+  }
+}
+
+/** Merge setup block with top-level settings (setup takes precedence). */
+function mergeScriptContext(script: VideoScript) {
+  const setup = script.setup;
+  return {
+    setup,
+    scriptSettings: {
+      ...(script.settings as Record<string, unknown> | undefined),
+      ...(setup?.settings as Record<string, unknown> | undefined),
+    },
+    scriptCorePlugins: {
+      ...script.corePlugins,
+      ...setup?.corePlugins,
+    },
+    scriptPlugins: (setup?.plugins ?? []) as string[],
+    scriptPluginSettings: setup?.pluginSettings as Record<string, unknown> | undefined,
+    scriptThemes: (setup?.themes ?? []) as string[],
+  };
+}
+
+/** Assemble HarnessConfig from CLI opts + resolved run context. */
+function buildLaunchConfig(
+  opts: CliOpts,
+  ctx: {
+    vaultDir: string;
+    tmpUserData: string;
+    width: number;
+    height: number;
+    rawPath: string;
+    outputDir: string;
+    logLevel: 'quiet' | 'normal' | 'verbose';
+    encode: Encode;
+  },
+) {
+  return {
+    vaultDir: ctx.vaultDir,
+    userDataDir: opts.vault ? path.join(ctx.outputDir, '.obsidian-user-data') : ctx.tmpUserData,
+    cdpPort: Number(opts.cdpPort),
+    obsidianPath: opts.obsidianPath,
+    obsidianCommand: opts.obsidianCommand,
+    width: ctx.width,
+    height: ctx.height,
+    fps: Number(opts.fps),
+    outputPath: ctx.rawPath,
+    pluginTimeout: Number(opts.pluginTimeout),
+    frameDuplication: opts.frameDuplication !== false,
+    logLevel: ctx.logLevel,
+    crf: ctx.encode.crf,
+    preset: ctx.encode.preset,
+  };
+}
+
+/** Install community themes + plugins via Obsidian's UI (no-op when empty). */
+async function installExtras(
+  page: Page,
+  ctx: {
+    scriptThemes: string[];
+    scriptPlugins: string[];
+    scriptPluginSettings?: Record<string, unknown>;
+  },
+  opts: CliOpts,
+  log: Log,
+): Promise<void> {
+  if (ctx.scriptThemes.length > 0) {
+    log('normal', `🎨 Installing ${ctx.scriptThemes.length} theme(s)...`);
+    await installThemes(page, ctx.scriptThemes, Number(opts.pluginTimeout));
+  }
+  if (ctx.scriptPlugins.length > 0) {
+    log('normal', `📦 Installing ${ctx.scriptPlugins.length} plugin(s)...`);
+    await installPlugins(page, ctx.scriptPlugins, ctx.scriptPluginSettings, Number(opts.pluginTimeout));
+  }
+}
+
+/** Print the post-recording summary block. */
+function logSummary(script: VideoScript, elapsed: number, log: Log): void {
+  const stats = computeStats(script);
+  log('normal', '');
+  log('normal', '📊 Summary');
+  log('normal', `  • Scenes:      ${stats.sceneCount}`);
+  log('normal', `  • Actions:     ${stats.totalActions}`);
+  log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
+  log('normal', `  • Elapsed:     ${formatDuration(elapsed)}`);
+}
+
+export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   const logLevel: 'quiet' | 'normal' | 'verbose' = opts.logLevel ?? 'normal';
   const log = createLogger(logLevel);
 
@@ -76,92 +455,40 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
     process.exit(1);
   }
 
-  // Merge setup block with top-level settings (setup takes precedence)
-  const setup = script.setup;
-  const scriptSettings = {
-    ...(script.settings as Record<string, unknown> | undefined),
-    ...(setup?.settings as Record<string, unknown> | undefined),
-  };
-  const scriptCorePlugins = {
-    ...script.corePlugins,
-    ...setup?.corePlugins,
-  };
-  const scriptPlugins = setup?.plugins ?? [];
-  const scriptPluginSettings = setup?.pluginSettings as Record<string, unknown> | undefined;
-  const scriptThemes = setup?.themes ?? [];
-  // Parse resolution: --width/--height override script setup, which overrides --resolution
-  const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
-  const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
-  const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
-  if (opts.width && isNaN(width)) {
-    console.error('❌ --width must be a number');
-    process.exit(1);
-  }
-  if (opts.height && isNaN(height)) {
-    console.error('❌ --height must be a number');
-    process.exit(1);
-  }
+  const { setup, scriptSettings, scriptCorePlugins, scriptPlugins, scriptPluginSettings, scriptThemes } =
+    mergeScriptContext(script);
 
-  // Parse --padding into a number (uniform) or {top,bottom,left,right} object
-  function parsePadding(v: string | undefined): number | { top: number; bottom: number; left: number; right: number } {
-    if (!v) return 40;
-    const parts = v.split(',').map(s => Number(s.trim()));
-    if (parts.length === 1) return parts[0];
-    if (parts.length === 2) return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
-    if (parts.length === 4) return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
-    console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
-    process.exit(1);
-  }
-
+  const { width, height } = parseResolution(opts, setup);
   const padding = parsePadding(opts.padding);
+  // PERF-04 encode settings (defaults preserve historical output)
+  const encode: Encode = {
+    crf: opts.crf !== undefined ? Number(opts.crf) : 23,
+    preset: opts.preset ?? 'ultrafast',
+  };
+  const background = buildBackground(opts, padding);
 
-  // Build background config from CLI flags
-  const background = opts.background || opts.backgroundColor
-    ? {
-        imagePath: opts.background || undefined,
-        color: opts.backgroundColor || undefined,
-        shadow: opts.shadow !== false,
-        padding,
-      }
-    : undefined;
+  const state = await computeCache(resolvedPath, scriptName, outputDir, opts, {
+    width,
+    height,
+    padding,
+    encode,
+  });
 
-  // ── Two-tier cache ─────────────────────────────────────────────
-  // Recording hash — things that affect the Obsidian screencast.
-  // Render hash     — recording hash + FFmpeg-only settings (background, shadow, padding).
-  const caching = opts.cache !== false;
-  const scriptContent = fs.readFileSync(resolvedPath, 'utf8');
-  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null };
-  const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
-  const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
-  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, shadow: opts.shadow !== false, background: opts.background || null, backgroundColor: opts.backgroundColor || null, padding } }) : null;
-  const renderHash = renderPayload ? crypto.createHash('sha256').update(renderPayload).digest('hex') : null;
-
-  const recCachePath = path.join(outputDir, '.cache-recording-hash');
-  const renderCachePath = path.join(outputDir, '.cache-render-hash');
-
-  // Full cache hit: both recording AND render settings unchanged
-  if (renderHash && fs.existsSync(renderCachePath) && fs.readFileSync(renderCachePath, 'utf8') === renderHash && fs.existsSync(outputPath)) {
-    log('normal', `♻️ Using cached video — script and settings unchanged`);
-    log('normal', `📁 ${relPath(outputPath)}`);
+  if (await checkFullCacheHit(state, outputPath, log)) return;
+  if (
+    await checkPartialCacheHit(
+      state,
+      Number(opts.fps),
+      width,
+      height,
+      background,
+      encode,
+      outputPath,
+      log,
+    )
+  ) {
     return;
   }
-
-  // Partial cache hit: recording unchanged, only render settings changed
-  // Re-render from the cached raw file instead of launching Obsidian again.
-  const rawPath = path.join(outputDir, `${scriptName}.raw.mp4`);
-  if (recordingHash && renderHash && fs.existsSync(recCachePath) && fs.readFileSync(recCachePath, 'utf8') === recordingHash && fs.existsSync(rawPath)) {
-    log('normal', `♻️ Recording cached, re-rendering with updated settings...`);
-    if (background) {
-      await renderWithBackground(rawPath, outputPath, Number(opts.fps), width, height, background);
-    } else {
-      fs.copyFileSync(rawPath, outputPath);
-    }
-    fs.mkdirSync(path.dirname(renderCachePath), { recursive: true });
-    fs.writeFileSync(renderCachePath, renderHash, 'utf8');
-    log('normal', `✅ Re-render complete: ${relPath(outputPath)}`);
-    return;
-  }
-  // ────────────────────────────────────────────────────────────────
 
   let vaultDir: string;
 
@@ -172,127 +499,40 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       log('normal', `🔌 Loading plugin: ${path.basename(opts.pluginPath)}`);
     }
 
-    if (opts.vault) {
-      vaultDir = tmpVault;
-      fs.cpSync(opts.vault, tmpVault, { recursive: true });
-
-      // Handle --plugin-path when using --vault
-      if (opts.pluginPath) {
-        const pluginId = path.basename(opts.pluginPath);
-        installPlugin(tmpVault, pluginId, opts.pluginPath);
-        registerPlugin(tmpVault, pluginId);
-      }
-    } else if (opts.vaultConfig) {
-      const config = loadVaultConfig(opts.vaultConfig);
-      vaultDir = tmpVault;
-      setupVault(vaultDir, {
-        files: [...(config.files || []), ...(setup?.vault?.files || [])],
-        plugin: opts.pluginPath
-          ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
-          : undefined,
-        settings: { ...scriptSettings, ...config.settings },
-        corePlugins: { ...scriptCorePlugins, ...config.corePlugins },
-      });
-    } else {
-      vaultDir = tmpVault;
-      setupVault(vaultDir, {
-        files: [{ path: 'Untitled.md', content: '' }, ...(setup?.vault?.files || [])],
-        plugin: opts.pluginPath
-          ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
-          : undefined,
-        settings: scriptSettings,
-        corePlugins: scriptCorePlugins,
-      });
-    }
+    vaultDir = await prepareVault(opts, { setup, scriptSettings, scriptCorePlugins }, tmpVault);
 
     if (opts.pluginPath) {
       log('normal', `✅ Plugin loaded: ${path.basename(opts.pluginPath)}`);
     }
 
-    // Defer screencast start when there are plugins to install, so the
-    // recording only captures the actual demo — not the setup phase.
-    const launchResult = await launchObsidian({
-      vaultDir,
-      userDataDir: opts.vault ? path.join(outputDir, '.obsidian-user-data') : tmpUserData,
-      cdpPort: Number(opts.cdpPort),
-      obsidianPath: opts.obsidianPath,
-      obsidianCommand: opts.obsidianCommand,
-      width,
-      height,
-      fps: Number(opts.fps),
-      outputPath: rawPath,
-      pluginTimeout: Number(opts.pluginTimeout),
-      frameDuplication: opts.frameDuplication !== false,
-      logLevel,
-      deferRecording: true,
-    });
+    // Screencast starts only via startRecording() below, after setup and the
+    // title card — the recording captures the demo, not the setup phase.
+    const launchResult = await launchObsidian(
+      buildLaunchConfig(opts, {
+        vaultDir,
+        outputDir,
+        tmpUserData,
+        width,
+        height,
+        rawPath: state.rawPath,
+        logLevel,
+        encode,
+      }),
+    );
     ({ page, cleanup } = launchResult);
 
-    // Install community themes via Obsidian's Appearance settings
-    if (scriptThemes.length > 0) {
-      log('normal', `🎨 Installing ${scriptThemes.length} theme(s)...`);
-      await installThemes(page, scriptThemes, Number(opts.pluginTimeout));
-    }
+    await installExtras(page, { scriptThemes, scriptPlugins, scriptPluginSettings }, opts, log);
 
-    // Install community plugins via Obsidian's UI
-    if (scriptPlugins.length > 0) {
-      log('normal', `📦 Installing ${scriptPlugins.length} plugin(s)...`);
-      await installPlugins(page, scriptPlugins, scriptPluginSettings, Number(opts.pluginTimeout));
-    }
-
-    // Reset layout: close all open pages, configure sidebars per ScriptSetup
-    await page.evaluate(
-      (s: any) => {
-        const app = (window as any).app;
-        if (!app?.workspace) return;
-
-        // Close all open leaves (tabs)
-        const leaves = app.workspace.getLeavesOfType('markdown');
-        for (const leaf of leaves) {
-          leaf.detach();
-        }
-
-        // Collapse sidebars via Obsidian's workspace API (not display:none) so
-        // they can be re-expanded later by `focus-sidebar` / palette toggles.
-        if (s.hideLeftSidebar) {
-          try {
-            app.workspace.leftSplit.collapse();
-          } catch (e) {}
-        }
-
-        if (s.hideRightSidebar) {
-          try {
-            app.workspace.rightSplit.collapse();
-          } catch (e) {}
-        }
-
-        // Hide ribbon and status bar per ScriptSetup config
-        if (s.hideRibbon) {
-          const el = document.querySelector('.workspace-ribbon');
-          if (el) (el as HTMLElement).style.display = 'none';
-        }
-        if (s.hideStatusBar) {
-          const el = document.querySelector('.status-bar');
-          if (el) (el as HTMLElement).style.display = 'none';
-        }
-      },
-      {
-        hideLeftSidebar: setup?.hideLeftSidebar ?? true,
-        hideRightSidebar: setup?.hideRightSidebar ?? true,
-        hideRibbon: setup?.hideRibbon ?? true,
-        hideStatusBar: setup?.hideStatusBar ?? true,
-      },
-    );
-    await page.waitForTimeout(300);
+    await resetLayout(page, setup, log);
 
     const runner = new SceneRunner(page, {
       outputDir,
       showOverlays: opts.overlay !== false,
       screenshots: opts.screenshots || false,
       logLevel,
+      actionDelay: Number(opts.actionDelay ?? 300),
+      sceneDelay: Number(opts.sceneDelay ?? 1000),
     });
-
-    // Apply script-level theme mode for card styling
 
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
@@ -309,7 +549,8 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
 
     const startTime = Date.now();
 
-    // Wait for the title card duration (the element is already in the DOM)
+    // Hold the title card for its configured duration (removal happens here —
+    // the element was painted before the screencast started).
     if (script.titleCard) {
       await runner.waitForTitleCard(script.titleCard);
     }
@@ -324,40 +565,14 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
       await runner.showEndCard(script.endCard);
     }
 
-    const elapsed = Date.now() - startTime;
-    const stats = computeStats(script);
-
-    log('normal', '');
-    log('normal', '📊 Summary');
-    log('normal', `  • Scenes:      ${stats.sceneCount}`);
-    log('normal', `  • Actions:     ${stats.totalActions}`);
-    log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
-    log('normal', `  • Elapsed:     ${formatDuration(elapsed)}`);
+    logSummary(script, Date.now() - startTime, log);
 
     // Finalize the recording before render pass so raw.mp4's moov atom is written
     await cleanup?.();
     cleanup = undefined;
 
-    // Render pass: apply background/shadow from the raw capture, or copy as-is
-    if (background) {
-      log('normal', `\n🎨 Rendering with desktop background...`);
-      await renderWithBackground(rawPath, outputPath, Number(opts.fps), width, height, background);
-      log('normal', `✅ Render complete: ${relPath(outputPath)}`);
-    } else {
-      fs.copyFileSync(rawPath, outputPath);
-      log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
-    }
-
-    // Write cache hashes for future fast re-runs
-    const cacheDir = outputDir;
-    if (recordingHash) {
-      fs.mkdirSync(path.dirname(recCachePath), { recursive: true });
-      fs.writeFileSync(recCachePath, recordingHash, 'utf8');
-    }
-    if (renderHash) {
-      fs.mkdirSync(path.dirname(renderCachePath), { recursive: true });
-      fs.writeFileSync(renderCachePath, renderHash, 'utf8');
-    }
+    await renderOutput(state, background, encode, Number(opts.fps), width, height, outputPath, log);
+    await writeCache(state);
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
     if (opts.partial) {
@@ -367,8 +582,8 @@ export async function run(scriptPath: string, opts: Record<string, any>): Promis
   } finally {
     await cleanup?.();
     if (!opts.vault) {
-      fs.rmSync(tmpVault, { recursive: true, force: true });
-      fs.rmSync(tmpUserData, { recursive: true, force: true });
+      await fs.promises.rm(tmpVault, { recursive: true, force: true });
+      await fs.promises.rm(tmpUserData, { recursive: true, force: true });
     }
   }
 }

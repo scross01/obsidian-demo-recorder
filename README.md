@@ -55,6 +55,12 @@ Record it:
 obsidian-demo-recorder record demo.ts
 ```
 
+Runnable examples live in `examples/` and import the package by name (like your own scripts would) — build and link first (see [Installation](#install)), then:
+
+```bash
+obsidian-demo-recorder record examples/hello-world.ts
+```
+
 ## CLI commands
 
 | Command | Description |
@@ -63,6 +69,15 @@ obsidian-demo-recorder record demo.ts
 | `gif <input>` | Convert MP4 to GIF |
 | `validate <script>` | Validate a demo script schema |
 | `doctor` | Check prerequisites (Node, Obsidian, ffmpeg, Playwright) |
+
+## Testing
+
+```bash
+npm test                 # unit suite — no Obsidian or display required
+ODR_E2E=1 npm run test:e2e   # real recording E2E: needs Obsidian + ffmpeg + `npm run build`; ~1 min; not part of npm test
+```
+
+`npm run test:e2e` without `ODR_E2E=1` runs zero tests and exits 0 (safe to invoke anywhere).
 
 ## Documentation
 

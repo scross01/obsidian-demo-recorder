@@ -4,6 +4,7 @@ import { mkdir } from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { VideoScript, Scene, Action, RecorderConfig, CardConfig } from './types.js';
 import { createLogger } from './log.js';
+import { naturalPath, PathPoint } from './movement.js';
 import { injectOverlay, showOverlay, hideOverlay } from './overlay.js';
 import {
   injectCursor,
@@ -54,40 +55,24 @@ export class SceneRunner {
   }
 
   /**
-   * Move the actual Playwright mouse along a quadratic bezier curve
-   * with ease-in-out timing for natural-looking movement.
+   * Move the actual Playwright mouse along a precomputed natural path.
+   * The path itself comes from `movement.ts` (single source of truth) so the
+   * real mouse and the DOM cursor visit identical points by construction.
    */
-  private async moveMouseNatural(
-    fromX: number,
-    fromY: number,
-    toX: number,
-    toY: number,
-    options?: { steps?: number; duration?: number },
-  ): Promise<void> {
-    const numSteps = options?.steps ?? 25;
-    const durationMs = options?.duration ?? 300;
-    const dx = toX - fromX;
-    const dy = toY - fromY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    const arc = Math.min(dist * 0.15, 40);
-    const midX = (fromX + toX) / 2 + (-dy / (dist || 1)) * arc;
-    const midY = (fromY + toY) / 2 + (dx / (dist || 1)) * arc;
-
-    // Ease-in-out cubic timing function
-    const easeInOutCubic = (t: number): number =>
-      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-
+  private async moveMouseAlongPath(points: PathPoint[], durationMs: number): Promise<void> {
+    const numSteps = points.length - 1;
+    if (numSteps <= 0) {
+      if (points.length === 1) {
+        await this.page.mouse.move(points[0].x, points[0].y, { steps: 1 });
+      }
+      return;
+    }
     const stepDuration = durationMs / numSteps;
     let lastTime = Date.now();
 
-    for (let i = 0; i <= numSteps; i++) {
-      const rawT = i / numSteps;
-      const t = easeInOutCubic(rawT);
-      const u = 1 - t;
-      const px = Math.round(u * u * fromX + 2 * u * t * midX + t * t * toX);
-      const py = Math.round(u * u * fromY + 2 * u * t * midY + t * t * toY);
-      await this.page.mouse.move(px, py, { steps: 1 });
-      if (i < numSteps) {
+    for (let i = 0; i < points.length; i++) {
+      await this.page.mouse.move(points[i].x, points[i].y, { steps: 1 });
+      if (i < points.length - 1) {
         const elapsed = Date.now() - lastTime;
         const delay = Math.max(0, stepDuration - elapsed);
         if (delay > 0) await this.page.waitForTimeout(delay);
@@ -240,6 +225,60 @@ export class SceneRunner {
     }
   }
 
+  /**
+   * Shared click pipeline for click / right-click / dblclick (ARCH-01):
+   * resolve target → glide cursor → highlight → click via text-coords or
+   * locator. Differences are only `button` / `clickCount` / highlight side.
+   */
+  private async performClick(
+    action: { selector?: string; text?: string; scope?: string; offset?: { x: number; y: number } },
+    opts: { button?: 'left' | 'right'; clickCount?: number },
+  ): Promise<void> {
+    const pos = await moveCursorToElement(this.page, {
+      selector: action.selector,
+      text: action.text,
+      scope: action.scope,
+      offset: action.offset,
+    });
+    if (pos) {
+      this.cursorX = pos.x;
+      this.cursorY = pos.y;
+    }
+    await this.page.waitForTimeout(200);
+    if (pos) {
+      await showClickHighlight(this.page, pos.x, pos.y, opts.button === 'right' ? 'right' : 'left');
+      await this.page.waitForTimeout(200);
+    }
+    if (action.text) {
+      // Match the original three cases exactly: plain click passes NO options
+      // object (tests lock `mouse.click(x, y)` arity); right/dbl pass only
+      // their one defined key.
+      const mouseOpts: { button?: 'left' | 'right'; clickCount?: number } = {};
+      if (opts.button !== undefined) mouseOpts.button = opts.button;
+      if (opts.clickCount !== undefined) mouseOpts.clickCount = opts.clickCount;
+      if (pos) {
+        if (Object.keys(mouseOpts).length > 0) {
+          await this.page.mouse.click(pos.x, pos.y, mouseOpts);
+        } else {
+          await this.page.mouse.click(pos.x, pos.y);
+        }
+      }
+    } else {
+      const locOpts: {
+        button?: 'left' | 'right';
+        clickCount?: number;
+        timeout: number;
+        position?: { x: number; y: number };
+      } = {
+        timeout: 5_000,
+        position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
+      };
+      if (opts.button !== undefined) locOpts.button = opts.button;
+      if (opts.clickCount !== undefined) locOpts.clickCount = opts.clickCount;
+      await this.page.locator(action.selector!).first().click(locOpts);
+    }
+  }
+
   /** Execute a single action. */
   async runAction(action: Action): Promise<void> {
     this.log('verbose', `    ${this.formatActionSummary(action)}`);
@@ -272,100 +311,17 @@ export class SceneRunner {
         break;
       }
 
-      case 'click': {
-        const clickSpec = {
-          selector: action.selector,
-          text: action.text,
-          scope: action.scope,
-          offset: action.offset,
-        };
-        const clickPos = await moveCursorToElement(this.page, clickSpec);
-        if (clickPos) {
-          this.cursorX = clickPos.x;
-          this.cursorY = clickPos.y;
-        }
-        await this.page.waitForTimeout(200);
-        if (clickPos) {
-          await showClickHighlight(this.page, clickPos.x, clickPos.y, 'left');
-          await this.page.waitForTimeout(200);
-        }
-        if (action.text) {
-          if (clickPos) await this.page.mouse.click(clickPos.x, clickPos.y);
-        } else {
-          await this.page
-            .locator(action.selector!)
-            .first()
-            .click({
-              timeout: 5_000,
-              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-            });
-        }
+      case 'click':
+        await this.performClick(action, {});
         break;
-      }
 
-      case 'right-click': {
-        const rcSpec = {
-          selector: action.selector,
-          text: action.text,
-          scope: action.scope,
-          offset: action.offset,
-        };
-        const rcPos = await moveCursorToElement(this.page, rcSpec);
-        if (rcPos) {
-          this.cursorX = rcPos.x;
-          this.cursorY = rcPos.y;
-        }
-        await this.page.waitForTimeout(200);
-        if (rcPos) {
-          await showClickHighlight(this.page, rcPos.x, rcPos.y, 'right');
-          await this.page.waitForTimeout(200);
-        }
-        if (action.text) {
-          if (rcPos) await this.page.mouse.click(rcPos.x, rcPos.y, { button: 'right' });
-        } else {
-          await this.page
-            .locator(action.selector!)
-            .first()
-            .click({
-              button: 'right',
-              timeout: 5_000,
-              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-            });
-        }
+      case 'right-click':
+        await this.performClick(action, { button: 'right' });
         break;
-      }
 
-      case 'dblclick': {
-        const dblSpec = {
-          selector: action.selector,
-          text: action.text,
-          scope: action.scope,
-          offset: action.offset,
-        };
-        const dblPos = await moveCursorToElement(this.page, dblSpec);
-        if (dblPos) {
-          this.cursorX = dblPos.x;
-          this.cursorY = dblPos.y;
-        }
-        await this.page.waitForTimeout(200);
-        if (dblPos) {
-          await showClickHighlight(this.page, dblPos.x, dblPos.y, 'left');
-          await this.page.waitForTimeout(200);
-        }
-        if (action.text) {
-          if (dblPos) await this.page.mouse.click(dblPos.x, dblPos.y, { clickCount: 2 });
-        } else {
-          await this.page
-            .locator(action.selector!)
-            .first()
-            .click({
-              clickCount: 2,
-              timeout: 5_000,
-              position: action.offset ? { x: action.offset.x, y: action.offset.y } : undefined,
-            });
-        }
+      case 'dblclick':
+        await this.performClick(action, { clickCount: 2 });
         break;
-      }
 
       case 'hover': {
         const hoverSpec = { selector: action.selector, text: action.text, scope: action.scope };
@@ -393,31 +349,39 @@ export class SceneRunner {
             targetY = resolved.y;
           }
         }
-        if (targetX !== undefined && targetY !== undefined) {
-          const movement = this.resolveMovement(action.movement);
-          if (movement === 'natural') {
-            await moveCursorNatural(this.page, targetX, targetY, action.duration);
-            await this.moveMouseNatural(this.cursorX, this.cursorY, targetX, targetY, {
-              steps: action.steps,
-              duration: action.duration,
-            });
-          } else {
-            await moveCursor(this.page, targetX, targetY);
-            await this.page.mouse.move(targetX, targetY, { steps: action.steps ?? 10 });
-          }
-          this.cursorX = targetX;
-          this.cursorY = targetY;
+        if (targetX === undefined || targetY === undefined) {
+          const hasTargetInput = action.selector !== undefined || action.text !== undefined;
+          throw new Error(
+            hasTargetInput
+              ? `mouse-move target not found or not visible (selector: ${action.selector ?? '—'}${action.text ? `, text: ${action.text}` : ''})`
+              : 'mouse-move requires x/y, selector, or text',
+          );
         }
+        const movement = this.resolveMovement(action.movement);
+        if (movement === 'natural') {
+          const points = naturalPath(this.cursorX, this.cursorY, targetX, targetY, {
+            steps: action.steps,
+          });
+          await moveCursorNatural(this.page, points, action.duration);
+          await this.moveMouseAlongPath(points, action.duration ?? 300);
+        } else {
+          await moveCursor(this.page, targetX, targetY);
+          await this.page.mouse.move(targetX, targetY, { steps: action.steps ?? 10 });
+        }
+        this.cursorX = targetX;
+        this.cursorY = targetY;
         break;
       }
 
       case 'mouse-click': {
+        if (action.x === undefined || action.y === undefined) {
+          throw new Error('mouse-click requires x and y');
+        }
         const clickMovement = this.resolveMovement(action.movement);
         if (clickMovement === 'natural') {
-          await moveCursorNatural(this.page, action.x, action.y, action.duration);
-          await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, {
-            duration: action.duration,
-          });
+          const points = naturalPath(this.cursorX, this.cursorY, action.x, action.y);
+          await moveCursorNatural(this.page, points, action.duration);
+          await this.moveMouseAlongPath(points, action.duration ?? 300);
         } else {
           await moveCursor(this.page, action.x, action.y);
         }
@@ -566,7 +530,11 @@ export class SceneRunner {
         await this.page.evaluate(async (panel: string) => {
           const app = (window as any).app;
           const leaf = app.workspace.getRightLeaf(false);
+          if (!leaf) throw new Error(`Could not open panel "${panel}": no right leaf`);
           await leaf.setViewState({ type: panel, active: true });
+          // reveal: setViewState alone leaves a collapsed right split hidden,
+          // so the panel (and any cursor targeting it) never appears.
+          app.workspace.revealLeaf(leaf);
         }, action.panel);
         break;
 
@@ -596,10 +564,9 @@ export class SceneRunner {
           if (mcMovement === 'natural') {
             const target = await resolveCursorTarget(this.page, mcSpec);
             if (target) {
-              await moveCursorNatural(this.page, target.x, target.y, action.duration);
-              await this.moveMouseNatural(this.cursorX, this.cursorY, target.x, target.y, {
-                duration: action.duration,
-              });
+              const points = naturalPath(this.cursorX, this.cursorY, target.x, target.y);
+              await moveCursorNatural(this.page, points, action.duration);
+              await this.moveMouseAlongPath(points, action.duration ?? 300);
               this.cursorX = target.x;
               this.cursorY = target.y;
             } else {
@@ -614,10 +581,9 @@ export class SceneRunner {
           }
         } else if (action.x !== undefined && action.y !== undefined) {
           if (mcMovement === 'natural') {
-            await moveCursorNatural(this.page, action.x, action.y, action.duration);
-            await this.moveMouseNatural(this.cursorX, this.cursorY, action.x, action.y, {
-              duration: action.duration,
-            });
+            const points = naturalPath(this.cursorX, this.cursorY, action.x, action.y);
+            await moveCursorNatural(this.page, points, action.duration);
+            await this.moveMouseAlongPath(points, action.duration ?? 300);
           } else {
             await moveCursor(this.page, action.x, action.y);
           }
@@ -625,6 +591,13 @@ export class SceneRunner {
           this.cursorY = action.y;
         }
         break;
+      }
+
+      default: {
+        const unknown = (action as { type: string }).type;
+        throw new Error(
+          `Unknown action type "${unknown}" — check the script for typos (see docs/scripting/actions.md)`,
+        );
       }
     }
   }
@@ -644,10 +617,39 @@ export class SceneRunner {
         const accent = c.accent || 'var(--text-accent)';
         const fontFamily = c.fontFamily || 'var(--font-interface)';
 
-        el.style.cssText = `position:fixed;top:0;left:0;right:0;bottom:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:${bg};color:${color};font-family:${fontFamily};`;
-        el.innerHTML = `<h1 style="font-size:${c.fontSize}px;font-weight:700;margin:0 0 16px 0;color:${accent}">${c.text}</h1>${c.subtitle ? `<p style="font-size:${Math.round(c.fontSize / 2)}px;margin:0;opacity:0.7">${c.subtitle}</p>` : ''}`;
+        el.style.cssText =
+          'position:fixed;top:0;left:0;right:0;bottom:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;';
+        // Dynamic values via CSSOM: invalid values are rejected per-property,
+        // never breaking out of their slot the way cssText interpolation could.
+        el.style.setProperty('background', bg);
+        el.style.setProperty('color', color);
+        el.style.setProperty('font-family', fontFamily);
+        if (!el.style.background) el.style.setProperty('background', 'var(--background-primary)');
+        if (!el.style.color) el.style.setProperty('color', 'var(--text-normal)');
+
+        const fontSize = Number.isFinite(c.fontSize) ? c.fontSize : 48;
+        const h1 = document.createElement('h1');
+        h1.style.fontSize = `${fontSize}px`;
+        h1.style.fontWeight = '700';
+        h1.style.margin = '0 0 16px 0';
+        h1.style.setProperty('color', accent);
+        if (!h1.style.color) h1.style.setProperty('color', 'var(--text-accent)');
+        h1.textContent = c.text;
+        el.appendChild(h1);
+
+        if (c.subtitle) {
+          const p = document.createElement('p');
+          p.style.fontSize = `${Math.round(fontSize / 2)}px`;
+          p.style.margin = '0';
+          p.style.opacity = '0.7';
+          p.textContent = c.subtitle;
+          el.appendChild(p);
+        }
+
         document.body.appendChild(el);
-        setTimeout(() => el.remove(), c.duration);
+        // OBS-5: no creation-time removal. The element lives until
+        // waitForTitleCard removes it — that wait runs after the screencast
+        // starts, so on-screen time equals the configured duration exactly.
       },
       {
         text: card.text,
@@ -669,10 +671,15 @@ export class SceneRunner {
     await this.createCardElement(card);
   }
 
-  /** Wait for the title card duration to elapse. */
+  /** Wait for the title card duration, then remove it (clock starts here —
+   *  callers invoke this after the screencast is live, so the card is on
+   *  screen for exactly the configured duration in the output). */
   async waitForTitleCard(card: CardConfig): Promise<void> {
     const duration = (card.duration ?? 3) * 1000;
     await this.page.waitForTimeout(duration);
+    await this.page.evaluate(() => {
+      document.getElementById('odr-title-card')?.remove();
+    });
   }
 
   /** Show an end card. */

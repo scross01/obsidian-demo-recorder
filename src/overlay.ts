@@ -13,11 +13,11 @@ export async function injectOverlay(page: Page): Promise<void> {
         transform: translateX(-50%);
         z-index: 2147483647;
         pointer-events: none;
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro', 'Segoe UI', sans-serif;
+        font-family: var(--font-interface, -apple-system, BlinkMacSystemFont, 'SF Pro', 'Segoe UI', sans-serif);
         font-size: 18px;
         font-weight: 600;
         color: #fff;
-        background: rgba(0, 0, 0, 0.85);
+        background: rgba(15, 15, 15, 0.85);
         border-radius: 12px;
         padding: 12px 24px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
@@ -38,14 +38,32 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
       const overlay = document.getElementById(overlayId);
       if (!overlay) return;
 
-      const formatted = text
-        .replace(
-          /\b(Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b/g,
-          '<span style="display:inline-block;background:rgba(255,255,255,0.2);border-radius:4px;padding:2px 8px;margin:0 2px;font-size:16px">$1</span>',
-        )
-        .replace(/\+/g, '<span style="color:rgba(255,255,255,0.5);margin:0 1px">+</span>');
-
-      overlay.innerHTML = formatted;
+      const KEYS = new Set([
+        'Ctrl', 'Alt', 'Shift', 'Cmd', 'Meta', 'Enter', 'Tab',
+        'Escape', 'Backspace', 'Delete', 'Space', '↑', '↓', '←', '→',
+      ]);
+      const KEY_OR_PLUS = /(\b(?:Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b|\+)/;
+      const parts = text.split(new RegExp(KEY_OR_PLUS.source, 'g'));
+      const frag = document.createDocumentFragment();
+      for (const part of parts) {
+        if (!part) continue;
+        if (part === '+') {
+          const s = document.createElement('span');
+          s.style.cssText = 'color:rgba(255,255,255,0.5);margin:0 1px';
+          s.textContent = '+';
+          frag.appendChild(s);
+        } else if (KEYS.has(part)) {
+          // key chip — same styles as the legacy regex-rendered chips
+          const s = document.createElement('span');
+          s.style.cssText =
+            'display:inline-block;background:rgba(255,255,255,0.2);border-radius:4px;padding:2px 8px;margin:0 2px;font-size:16px';
+          s.textContent = part;
+          frag.appendChild(s);
+        } else {
+          frag.appendChild(document.createTextNode(part));
+        }
+      }
+      overlay.replaceChildren(frag);
       overlay.style.opacity = '1';
 
       setTimeout(() => {

@@ -1,7 +1,15 @@
+import path from 'path';
 import { execFileSync } from 'child_process';
 
 export async function run(input: string, opts: Record<string, any>): Promise<void> {
-  const output = input.replace(/\.mp4$/, '.gif');
+  const resolvedInput = path.resolve(input);
+  const parsed = path.parse(resolvedInput);
+  const output = path.join(parsed.dir, `${parsed.name}.gif`);
+  if (path.resolve(output) === resolvedInput) {
+    console.error(`❌ Refusing to overwrite input file: ${input}`);
+    process.exitCode = 1;
+    return;
+  }
   const fps = opts.fps || 12;
   const width = opts.width || 800;
 

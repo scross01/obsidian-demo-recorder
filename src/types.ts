@@ -217,8 +217,12 @@ export interface HarnessConfig {
   pluginTimeout?: number;
   frameDuplication?: boolean;
   logLevel?: LogLevel;
-  /** If true, defer screencast start until startRecording() is called. */
-  deferRecording?: boolean;
+  /** libx264 CRF (lower = higher quality / larger file). Default 23. */
+  crf?: number;
+  /** libx264 preset (ultrafast…medium). Default 'ultrafast'. */
+  preset?: string;
+  /** CDP readiness deadline in ms. Default 60_000; tests use a short value. */
+  cdpTimeoutMs?: number;
   /** Desktop background image/color behind the recording. */
   background?: BackgroundConfig;
 }

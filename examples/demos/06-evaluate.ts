@@ -1,4 +1,4 @@
-import { defineScript } from '../../src/index.js';
+import { defineScript } from 'obsidian-demo-recorder';
 
 /**
  * Demo 6: JavaScript Evaluate

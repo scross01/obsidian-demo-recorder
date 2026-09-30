@@ -1,0 +1,254 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+vi.mock('../src/harness.js', () => ({
+  launchObsidian: vi.fn(),
+  renderWithBackground: vi.fn(),
+}));
+vi.mock('../src/commands/load-script.js', () => ({
+  loadScript: vi.fn(),
+}));
+vi.mock('../src/vault.js', () => ({
+  setupVault: vi.fn(),
+  installPlugin: vi.fn(),
+  registerPlugin: vi.fn(),
+}));
+vi.mock('../src/commands/install-plugin.js', () => ({
+  installPlugins: vi.fn(),
+  installThemes: vi.fn(),
+}));
+
+const runnerInstance = {
+  init: vi.fn(),
+  displayTitleCard: vi.fn(),
+  waitForTitleCard: vi.fn(),
+  runScene: vi.fn(),
+  showEndCard: vi.fn(),
+};
+vi.mock('../src/runner.js', () => ({
+  SceneRunner: vi.fn(() => runnerInstance),
+}));
+
+type OptOverrides = Record<string, unknown>;
+
+describe('record.run orchestration (TEST-02)', () => {
+  let tmpDir: string;
+  let scriptPath: string;
+  let outputDir: string;
+  let page: {
+    evaluate: ReturnType<typeof vi.fn>;
+    waitForTimeout: ReturnType<typeof vi.fn>;
+    waitForSelector: ReturnType<typeof vi.fn>;
+  };
+  let launchResult: {
+    browser: unknown;
+    page: typeof page;
+    cleanup: ReturnType<typeof vi.fn>;
+    startRecording: ReturnType<typeof vi.fn>;
+  };
+  let runRecord: (opts?: OptOverrides) => Promise<void>;
+
+  const scriptObj = () => ({
+    id: 'rec-test',
+    title: 'Record Test',
+    format: 'mp4',
+    width: 1024,
+    height: 640,
+    fps: 30,
+    scenes: [{ id: 's1', name: 'scene one', actions: [] }],
+  });
+
+  const baseOpts = (): OptOverrides => ({
+    fps: '30',
+    resolution: '1024x640',
+    outputDir,
+    logLevel: 'normal',
+  });
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-record-'));
+    scriptPath = path.join(tmpDir, 'demo.ts');
+    fs.writeFileSync(scriptPath, '// v1 content that the real fs will hash\n');
+    outputDir = path.join(tmpDir, 'out');
+    fs.mkdirSync(outputDir, { recursive: true });
+
+    page = {
+      evaluate: vi.fn().mockResolvedValue([]),
+      waitForTimeout: vi.fn().mockResolvedValue(undefined),
+      waitForSelector: vi.fn().mockResolvedValue(null),
+    };
+    launchResult = {
+      browser: { close: vi.fn() },
+      page,
+      cleanup: vi.fn().mockResolvedValue(undefined),
+      startRecording: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const { launchObsidian } = await import('../src/harness.js');
+    vi.mocked(launchObsidian).mockResolvedValue(launchResult as never);
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(scriptObj() as never);
+
+    const record = await import('../src/commands/record.js');
+    runRecord = (opts = {}) => record.run(scriptPath, { ...baseOpts(), ...opts });
+  });
+
+  afterEach(() => {
+    process.exitCode = undefined;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  const rawPath = () => path.join(outputDir, 'demo.raw.mp4');
+  const outPath = () => path.join(outputDir, 'demo.mp4');
+  const recCache = () => path.join(outputDir, '.cache-recording-hash');
+  const renderCache = () => path.join(outputDir, '.cache-render-hash');
+
+  it('cache miss → full run writes caches and output; second run is a full hit (launch once total)', async () => {
+    const { launchObsidian, renderWithBackground } = await import('../src/harness.js');
+
+    // Pre-create the raw file the miss path copies from (harness is mocked).
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    // Run 1: cache miss → launch, scene, copy, cache writes
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(runnerInstance.runScene).toHaveBeenCalledTimes(1);
+    expect(fs.readFileSync(outPath(), 'utf8')).toBe('raw-bytes');
+    expect(fs.existsSync(recCache())).toBe(true);
+    expect(fs.existsSync(renderCache())).toBe(true);
+    expect(renderWithBackground).not.toHaveBeenCalled();
+
+    // Run 2: identical script + settings → full hit, no second launch
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(runnerInstance.runScene).toHaveBeenCalledTimes(1); // unchanged from run 1
+  });
+
+  it('partial hit: render settings change → re-render from cached raw, still one launch', async () => {
+    const { launchObsidian, renderWithBackground } = await import('../src/harness.js');
+    vi.mocked(renderWithBackground).mockResolvedValue(undefined);
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord(); // miss → establishes both hashes
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    await runRecord({ backgroundColor: '111111' }); // render hash changes, recording hash doesn't
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(renderWithBackground).toHaveBeenCalledTimes(1);
+    const [raw, out] = vi.mocked(renderWithBackground).mock.calls[0];
+    expect(raw).toBe(rawPath());
+    expect(out).toBe(outPath());
+    expect(runnerInstance.runScene).toHaveBeenCalledTimes(1); // no re-record
+  });
+
+  it('cache miss: script content change → second full launch', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    fs.writeFileSync(scriptPath, '// v2 content — different recording hash\n');
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(2);
+  });
+
+  it('--vault: copies the vault for real, skips setupVault, keeps temp vault in finally', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const { setupVault } = await import('../src/vault.js');
+    const vaultSrc = path.join(tmpDir, 'my-vault');
+    fs.mkdirSync(vaultSrc, { recursive: true });
+    fs.writeFileSync(path.join(vaultSrc, 'sentinel.md'), 'keep me');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord({ vault: vaultSrc });
+
+    expect(setupVault).not.toHaveBeenCalled();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    const copied = fs
+      .readdirSync(outputDir)
+      .filter((n) => n.startsWith('.tmp-vault-'));
+    expect(copied).toHaveLength(1);
+    const sentinel = path.join(outputDir, copied[0], 'sentinel.md');
+    expect(fs.existsSync(sentinel)).toBe(true); // finally did NOT rm it (opts.vault set)
+  });
+
+  it('default vault: setupVault called with Untitled.md fixture', async () => {
+    const { setupVault } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    expect(setupVault).toHaveBeenCalledTimes(1);
+    const [, config] = vi.mocked(setupVault).mock.calls[0];
+    const files = (config as { files: Array<{ path: string }> }).files;
+    expect(files[0].path).toBe('Untitled.md');
+  });
+
+  it('order invariant: title card painted → 200ms wait → startRecording (DESIGN.md)', async () => {
+    const sequence: string[] = [];
+    runnerInstance.displayTitleCard.mockImplementation(async () => {
+      sequence.push('displayTitleCard');
+    });
+    page.waitForTimeout.mockImplementation(async (ms: number) => {
+      if (ms === 200) sequence.push('paint-wait-200');
+    });
+    launchResult.startRecording.mockImplementation(async () => {
+      sequence.push('startRecording');
+    });
+
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      titleCard: { text: 'T', duration: 1 },
+    } as never);
+
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+
+    const cardIdx = sequence.indexOf('displayTitleCard');
+    const waitIdx = sequence.indexOf('paint-wait-200');
+    const recIdx = sequence.indexOf('startRecording');
+    expect(cardIdx).toBeGreaterThanOrEqual(0);
+    expect(waitIdx).toBeGreaterThan(cardIdx);
+    expect(recIdx).toBeGreaterThan(waitIdx);
+    expect(runnerInstance.waitForTitleCard).toHaveBeenCalled(); // held for the card duration after recording started
+  });
+
+  it('layout issues from page.evaluate are logged with ⚠ Layout:', async () => {
+    const logSpy = vi.spyOn(console, 'log');
+    page.evaluate.mockResolvedValue(['right sidebar collapse failed: boom']);
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('⚠ Layout:');
+    expect(logged).toContain('right sidebar collapse failed: boom');
+    logSpy.mockRestore();
+  });
+
+  it('plugin rebuild invalidates the recording cache (OBS-1 fingerprint)', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const pluginDir = path.join(tmpDir, 'my-plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), 'console.log(1)');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord({ pluginPath: pluginDir });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    // Same build → full cache hit, no second launch
+    await runRecord({ pluginPath: pluginDir });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    // Rebuild in place (different size + mtime) → recording hash changes → miss
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), 'console.log(2); // v2 rebuild output');
+    await runRecord({ pluginPath: pluginDir });
+    expect(launchObsidian).toHaveBeenCalledTimes(2);
+  });
+});

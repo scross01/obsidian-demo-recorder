@@ -1,4 +1,4 @@
-import { defineScript, macros } from '../../src/index.js';
+import { defineScript, macros } from 'obsidian-demo-recorder';
 
 /**
  * Demo 8: Navigation & Panels

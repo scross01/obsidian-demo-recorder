@@ -12,10 +12,27 @@ const require = createRequire(import.meta.url);
 // regardless of the caller's working directory.
 const tsxPath = require.resolve('tsx');
 
-// The tool's own root directory (where its package.json lives).
-// From dist/commands/load-script.js go up two levels.
-const toolRoot = path.resolve(fileURLToPath(import.meta.url), '..', '..');
-const toolDistIndex = pathToFileURL(path.join(toolRoot, 'dist', 'index.js')).href;
+// The tool's package root (where its package.json lives). Walk up from this
+// file so both layouts work: bundled (`dist/cli.js` → root) and source
+// (vitest / `npm run dev` → `src/commands/` → root). A fixed ".." count only
+// matched the bundled layout and broke bare-specifier scripts when running
+// from source (OBS-6).
+function findToolRoot(startDir: string): string {
+  let dir = startDir;
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return startDir;
+}
+const toolRoot = findToolRoot(path.dirname(fileURLToPath(import.meta.url)));
+// Prefer the built entry; fall back to source (the subprocess always runs
+// under tsx, so .ts loads fine — this is what makes `npm run dev` work).
+const toolEntry = fs.existsSync(path.join(toolRoot, 'dist', 'index.js'))
+  ? pathToFileURL(path.join(toolRoot, 'dist', 'index.js')).href
+  : pathToFileURL(path.join(toolRoot, 'src', 'index.ts')).href;
 
 /**
  * Ensure the tool is importable as `obsidian-demo-recorder` from any cwd.
@@ -38,7 +55,7 @@ function setupModuleResolution(): { tmpDir: string; cleanup: () => void } {
   const resolverCode = [
     'export function resolve(specifier, context, nextResolve) {',
     `  if (specifier === 'obsidian-demo-recorder') {`,
-    `    return { url: ${JSON.stringify(toolDistIndex)}, shortCircuit: true };`,
+    `    return { url: ${JSON.stringify(toolEntry)}, shortCircuit: true };`,
     '  }',
     '  return nextResolve(specifier, context);',
     '}',
@@ -51,7 +68,7 @@ function setupModuleResolution(): { tmpDir: string; cleanup: () => void } {
     '  registerHooks({',
     '    resolve(specifier, context, nextResolve) {',
     `      if (specifier === 'obsidian-demo-recorder') {`,
-    `        return { url: ${JSON.stringify(toolDistIndex)}, shortCircuit: true };`,
+    `        return { url: ${JSON.stringify(toolEntry)}, shortCircuit: true };`,
     '      }',
     '      return nextResolve(specifier, context);',
     '    }',
@@ -108,6 +125,7 @@ export function loadScript(scriptPath: string): VideoScript {
       {
         encoding: 'utf8',
         timeout: 30_000,
+        maxBuffer: 10 * 1024 * 1024,
         cwd: process.cwd(),
         env: {
           ...process.env,
@@ -116,8 +134,49 @@ export function loadScript(scriptPath: string): VideoScript {
       },
     );
 
-    return JSON.parse(json);
+    // load-script coverage: plan 007
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch (e) {
+      throw new Error(
+        `Script did not produce valid JSON: ${(e as Error).message}\n` +
+          `  Script: ${resolvedPath}\n` +
+          `  Hint: console.log() in a script pollutes the output channel — use the logger or remove debug prints.`,
+      );
+    }
+
+    const candidate = parsed as { title?: unknown; scenes?: unknown } | null;
+    const validShape =
+      !!candidate &&
+      typeof candidate === 'object' &&
+      typeof candidate.title === 'string' &&
+      Array.isArray(candidate.scenes) &&
+      candidate.scenes.every(
+        (sc: unknown) =>
+          !!sc &&
+          typeof sc === 'object' &&
+          Array.isArray((sc as { actions?: unknown }).actions),
+      );
+    if (!validShape) {
+      throw new Error(
+        `Script did not evaluate to a VideoScript (got ${describeValue(parsed)}): ${resolvedPath}\n` +
+          `  Expected: export default defineScript({ title, scenes: [{ id, name, actions }] })`,
+      );
+    }
+
+    return parsed as VideoScript;
   } finally {
     cleanup();
   }
+}
+
+/** Tiny value describer for validation errors — no deps. */
+function describeValue(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  const t = typeof v;
+  if (t !== 'object') return `${t} (${String(v)})`;
+  const ctor = (v as object).constructor?.name;
+  return ctor && ctor !== 'Object' ? `object (${ctor})` : 'object';
 }

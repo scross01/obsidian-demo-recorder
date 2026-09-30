@@ -63,11 +63,18 @@ async function killObsidianOnCDP(port: number): Promise<void> {
 }
 
 /** Capture CDP screencast frames to a raw MP4 (no background, just scale). */
+/** Optional libx264 encode settings (PERF-04). Defaults preserve historical output. */
+export interface EncodeOptions {
+  crf?: number;
+  preset?: string;
+}
+
 export function startFfmpeg(
   outputPath: string,
   fps: number,
   width: number,
   height: number,
+  encode?: EncodeOptions,
 ): ChildProcess {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
@@ -79,7 +86,8 @@ export function startFfmpeg(
       '-framerate', String(fps),
       '-i', 'pipe:0',
       '-c:v', 'libx264',
-      '-preset', 'ultrafast',
+      '-preset', encode?.preset ?? 'ultrafast',
+      '-crf', String(encode?.crf ?? 23),
       '-pix_fmt', 'yuv420p',
       '-vf', `scale=${width}:${height}`,
       outputPath,
@@ -105,6 +113,7 @@ export function renderWithBackground(
   width: number,
   height: number,
   background: BackgroundConfig,
+  encode?: EncodeOptions,
 ): Promise<void> {
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
@@ -132,7 +141,7 @@ export function renderWithBackground(
   } else {
     args.push('-i', inputPath);
   }
-  args.push('-c:v', 'libx264', '-preset', 'ultrafast');
+  args.push('-c:v', 'libx264', '-preset', encode?.preset ?? 'ultrafast', '-crf', String(encode?.crf ?? 23));
 
   let filterGraph: string;
 
@@ -187,41 +196,68 @@ export function renderWithBackground(
   });
 }
 
-let frameCount = 0;
+export interface ScreencastHandle {
+  getFrameCount(): number;
+  detach(): void;
+}
 
 export async function startScreencast(
   session: CDPSession,
   ffmpeg: ChildProcess,
   fps: number,
   frameDuplication = true,
-): Promise<void> {
-  frameCount = 0;
+): Promise<ScreencastHandle> {
+  let frameCount = 0;
   let lastFrameTime: number | null = null;
   let lastFrameBuffer: Buffer | null = null;
   const frameIntervalMs = 1000 / fps;
+  // Backpressure: when ffmpeg's stdin buffers up (write returns false), stop
+  // duplicating until 'drain'. The NEW frame is still written — dropping it
+  // would be worse — but catch-up duplicates wait.
+  let stdinReady = true;
+  if (ffmpeg.stdin) {
+    ffmpeg.stdin.on('drain', () => {
+      stdinReady = true;
+    });
+  }
 
-  session.on('Page.screencastFrame', async (params: any) => {
+  const onFrame = async (params: any) => {
     const { data, sessionId } = params;
     const pngBuffer = Buffer.from(data, 'base64');
     const now = Date.now();
 
     if (ffmpeg.stdin && !ffmpeg.stdin.destroyed) {
-      if (frameDuplication && lastFrameTime !== null && lastFrameBuffer !== null) {
+      if (frameDuplication && lastFrameTime !== null && lastFrameBuffer !== null && stdinReady) {
         const elapsedMs = now - lastFrameTime;
-        const expectedFrames = Math.floor(elapsedMs / frameIntervalMs);
+        // PERF-05: clamp catch-up duplicates to 2 s of frames (fps * 2).
+        // After a stall, an unbounded synchronous write burst delays the
+        // screencast ack; Chromium then throttles the screencast and frames
+        // stutter or drop entirely. Losing far-past duplicates is the lesser
+        // cost — recording quality is the product. Do NOT remove the clamp.
+        const expectedFrames = Math.min(
+          Math.floor(elapsedMs / frameIntervalMs),
+          fps * 2,
+        );
         for (let i = 1; i < expectedFrames; i++) {
-          ffmpeg.stdin.write(lastFrameBuffer);
+          if (!ffmpeg.stdin.write(lastFrameBuffer)) stdinReady = false;
           frameCount++;
         }
       }
-      ffmpeg.stdin.write(pngBuffer);
+      // Always write the new frame, even when backpressured.
+      if (!ffmpeg.stdin.write(pngBuffer)) stdinReady = false;
       frameCount++;
       lastFrameTime = now;
       lastFrameBuffer = pngBuffer;
     }
 
+    // Ack stays AFTER synchronous processing (current position): acking first
+    // would let the next frame event interleave at the await boundary and
+    // write frames out of order. The clamp keeps post-processing O(fps), so
+    // ack latency stays bounded.
     await session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-  });
+  };
+
+  session.on('Page.screencastFrame', onFrame);
 
   await session.send('Page.startScreencast', {
     format: 'png',
@@ -230,6 +266,11 @@ export async function startScreencast(
     maxHeight: 0,
     everyNthFrame: 1,
   });
+
+  return {
+    getFrameCount: () => frameCount,
+    detach: () => session.off('Page.screencastFrame', onFrame),
+  };
 }
 
 export async function stopScreencast(session: CDPSession, ffmpeg: ChildProcess): Promise<void> {
@@ -305,10 +346,18 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
   let cdpSession: CDPSession | null = null;
   let ffmpegProcess: ChildProcess | null = null;
   let browser: Browser | null = null;
+  let screencast: ScreencastHandle | null = null;
+
+  // Closure helper: TypeScript cannot narrow captured `let` bindings inside
+  // nested functions, so the catch path can safely detach from any state.
+  const detachScreencast = () => {
+    screencast?.detach();
+    screencast = null;
+  };
 
   try {
     log('normal', '🚀 Launching Obsidian...');
-    await waitForCDP(config.cdpPort);
+    await waitForCDP(config.cdpPort, config.cdpTimeoutMs ?? 60_000);
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${config.cdpPort}`);
     const contexts = browser.contexts();
@@ -375,21 +424,22 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     });
     await sleep(300);
 
-    await page.evaluate(() => {
-      const leftSplit = document.querySelector('.workspace-split.mod-left-split');
-      if (leftSplit) (leftSplit as HTMLElement).style.display = 'none';
-      const ribbon = document.querySelector('.workspace-ribbon');
-      if (ribbon) (ribbon as HTMLElement).style.display = 'none';
-    });
-    await sleep(300);
+    // NOTE: layout (left/right split, ribbon, status bar) is owned by
+    // record.ts's setup-driven reset — do NOT hide the left split here;
+    // an unconditional display:none silently overrode `hideLeftSidebar: false`
+    // and made sidebar-targeted mouse moves unresolvable (surfaced by the
+    // CORR-05 fail-fast during plan 006's real-world verification).
 
     cdpSession = await page.context().newCDPSession(page);
 
     /** Start the screencast + ffmpeg pipeline. */
     const doStartRecording = async () => {
       if (!cdpSession || ffmpegProcess) return; // already started or no session
-      ffmpegProcess = startFfmpeg(config.outputPath, config.fps, config.width, config.height);
-      await startScreencast(cdpSession, ffmpegProcess, config.fps, config.frameDuplication);
+      ffmpegProcess = startFfmpeg(config.outputPath, config.fps, config.width, config.height, {
+        crf: config.crf,
+        preset: config.preset,
+      });
+      screencast = await startScreencast(cdpSession, ffmpegProcess, config.fps, config.frameDuplication);
       log(
         'normal',
         `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`,
@@ -398,19 +448,19 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       log('normal', `📁 Output → ${path.isAbsolute(rel) ? rel : `./${rel}`}`);
     };
 
-    if (!config.deferRecording) {
-      await doStartRecording();
-    }
-
     log('normal', '✅ Obsidian ready for recording');
 
     const cleanup = async () => {
       if (cdpSession && ffmpegProcess) {
         log('normal', '⏹  Stopping recording...');
         await stopScreencast(cdpSession, ffmpegProcess);
+        if (screencast) {
+          log('verbose', `📊 Captured ${screencast.getFrameCount()} frames`);
+          screencast.detach();
+          screencast = null;
+        }
         cdpSession = null;
         ffmpegProcess = null;
-        log('verbose', `📊 Captured ${frameCount} frames`);
       }
       if (browser) {
         await browser.close().catch(() => {});
@@ -428,6 +478,8 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
         });
       }
       await killObsidianOnCDP(config.cdpPort);
+      process.off('SIGTERM', handleSignal);
+      process.off('SIGINT', handleSignal);
     };
 
     const handleSignal = async () => {
@@ -442,6 +494,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     if (cdpSession && ffmpegProcess) {
       await stopScreencast(cdpSession, ffmpegProcess).catch(() => {});
     }
+    detachScreencast();
     if (browser) {
       await browser.close().catch(() => {});
     }

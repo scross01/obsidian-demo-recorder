@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Action } from '../src/types.js';
 
 const IS_MAC = process.platform === 'darwin';
 
@@ -59,9 +60,24 @@ describe('SceneRunner', () => {
     expect(page.keyboard.press).toHaveBeenCalledTimes(3);
   });
 
-  it('command → evaluate (app.commands)', async () => {
+  // TEST-04: execute the captured browser callback against a window stub —
+  // these fail if the callback stops doing the work, not just if it was called.
+  async function lastEvaluate() {
+    const call = page.evaluate.mock.calls.at(-1) as [(arg: unknown) => unknown, unknown];
+    return { fn: call[0], arg: call[1] };
+  }
+
+  it('command → calls executeCommandById with the id', async () => {
     await runner.runAction({ type: 'command', id: 'app:reload' });
-    expect(page.evaluate).toHaveBeenCalled();
+    const { fn, arg } = await lastEvaluate();
+    const executeCommandById = vi.fn();
+    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    try {
+      await fn(arg);
+      expect(executeCommandById).toHaveBeenCalledWith('app:reload');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('open-command-palette → Meta+p / Control+p', async () => {
@@ -74,19 +90,71 @@ describe('SceneRunner', () => {
     expect(page.keyboard.press).toHaveBeenCalledWith(IS_MAC ? 'Meta+o' : 'Control+o');
   });
 
-  it('toggle-view → evaluate', async () => {
+  it('toggle-view (default) → editor:toggle-source', async () => {
     await runner.runAction({ type: 'toggle-view' });
-    expect(page.evaluate).toHaveBeenCalled();
+    const { fn, arg } = await lastEvaluate();
+    const executeCommandById = vi.fn();
+    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    try {
+      await fn(arg);
+      expect(executeCommandById).toHaveBeenCalledWith('editor:toggle-source');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it('focus-sidebar right → evaluate (toggle-right-sidebar)', async () => {
+  it('toggle-view mode=preview → app:toggle-preview', async () => {
+    await runner.runAction({ type: 'toggle-view', mode: 'preview' });
+    const { fn, arg } = await lastEvaluate();
+    const executeCommandById = vi.fn();
+    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    try {
+      await fn(arg);
+      expect(executeCommandById).toHaveBeenCalledWith('app:toggle-preview');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('focus-sidebar right → expands when collapsed, collapses when expanded', async () => {
     await runner.runAction({ type: 'focus-sidebar', side: 'right' });
-    expect(page.evaluate).toHaveBeenCalled();
+    const { fn, arg } = await lastEvaluate();
+
+    const expand = vi.fn();
+    const collapse = vi.fn();
+    vi.stubGlobal('window', {
+      app: { workspace: { leftSplit: { collapsed: true, expand, collapse }, rightSplit: { collapsed: true, expand, collapse } } },
+    });
+    try {
+      await fn(arg);
+      expect(expand).toHaveBeenCalled(); // collapsed → expand
+      expand.mockClear();
+
+      // Second run against an expanded split: collapse instead
+      (window as unknown as { app: { workspace: { rightSplit: { collapsed: boolean } } } }).app.workspace.rightSplit.collapsed = false;
+      await fn(arg);
+      expect(collapse).toHaveBeenCalled();
+      expect(expand).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it('open-panel → evaluate (setViewState on right leaf)', async () => {
+  it('open-panel → setViewState + revealLeaf on right leaf', async () => {
     await runner.runAction({ type: 'open-panel', panel: 'backlink' });
-    expect(page.evaluate).toHaveBeenCalled();
+    const { fn, arg } = await lastEvaluate();
+    const setViewState = vi.fn().mockResolvedValue(undefined);
+    const revealLeaf = vi.fn();
+    vi.stubGlobal('window', {
+      app: { workspace: { getRightLeaf: vi.fn(() => ({ setViewState })), revealLeaf } },
+    });
+    try {
+      await fn(arg);
+      expect(setViewState).toHaveBeenCalledWith({ type: 'backlink', active: true });
+      expect(revealLeaf).toHaveBeenCalled(); // collapsed-split reveal (real-world fix)
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('focus-editor → click .cm-editor', async () => {
@@ -181,10 +249,14 @@ describe('SceneRunner', () => {
     expect(page.mouse.move).toHaveBeenCalledWith(100, 200, { steps: 10 });
   });
 
-  it('mouse-move (natural default) → moveCursorNatural + moveMouseNatural', async () => {
+  it('mouse-move (natural default) → shared path consumed by cursor and mouse', async () => {
     await runner.runAction({ type: 'mouse-move', x: 100, y: 200 });
-    // Natural path uses mouse.move with steps: 1 for each bezier point
+    // Natural path: mouse.move with steps: 1 for each point of the shared path;
+    // the LAST point must be the target coordinates (ARCH-02 shared PathPoint[]).
     expect(page.mouse.move).toHaveBeenCalled();
+    const lastMove = page.mouse.move.mock.calls[page.mouse.move.mock.calls.length - 1];
+    expect(lastMove[0]).toBe(100);
+    expect(lastMove[1]).toBe(200);
   });
 
   it('dblclick → click with clickCount 2', async () => {
@@ -252,9 +324,51 @@ describe('SceneRunner', () => {
     expect(page.waitForTimeout).toHaveBeenCalledWith(1000);
   });
 
-  it('displayTitleCard removes overlay after duration', async () => {
+  it('displayTitleCard does not self-remove; waitForTitleCard owns removal (OBS-5)', async () => {
     await runner.displayTitleCard({ text: 'X', duration: 1 });
-    const fn = page.evaluate.mock.calls[0][0];
-    expect(fn.toString()).toContain('remove()');
+    const createFn = page.evaluate.mock.calls.at(-1)![0];
+    // creation must NOT schedule its own removal (that clock started too early)
+    expect(String(createFn)).not.toContain('remove()');
+
+    await runner.waitForTitleCard({ text: 'X', duration: 1 });
+    expect(page.waitForTimeout).toHaveBeenCalledWith(1000);
+    const waitFn = String(page.evaluate.mock.calls.at(-1)![0]);
+    expect(waitFn).toMatch(/getElementById\(["']odr-title-card["']\)/);
+    expect(waitFn).toContain('remove()');
+  });
+
+  // CORR-05: fail fast on typos and incomplete mouse actions
+  it('unknown action type throws', async () => {
+    await expect(runner.runAction({ type: 'clik' } as unknown as Action)).rejects.toThrow(
+      /Unknown action type "clik"/,
+    );
+  });
+
+  it('mouse-move without target throws', async () => {
+    await expect(runner.runAction({ type: 'mouse-move' } as unknown as Action)).rejects.toThrow(
+      /mouse-move requires/,
+    );
+  });
+
+  it('mouse-click without coordinates throws', async () => {
+    await expect(
+      runner.runAction({ type: 'mouse-click' } as unknown as Action),
+    ).rejects.toThrow(/mouse-click requires x and y/);
+  });
+
+  // PERF-02: delay knobs are tunable; zero config removes padding entirely
+  it('actionDelay/sceneDelay: zero config → waitForTimeout(0), no default padding', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, {
+      showOverlays: false,
+      actionDelay: 0,
+      sceneDelay: 0,
+    });
+    await r.runScene({ id: 's1', name: 'S', actions: [{ type: 'wait', ms: 1 }] });
+    const timeouts = page.waitForTimeout.mock.calls.map((c: unknown[]) => c[0]);
+    expect(timeouts).toContain(1); // the wait action itself
+    expect(timeouts).toContain(0); // action + scene delays are 0
+    expect(timeouts).not.toContain(300);
+    expect(timeouts).not.toContain(1000);
   });
 });

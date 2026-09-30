@@ -1,4 +1,4 @@
-import { defineScript, macros, SELECTORS } from '../../src/index.js';
+import { defineScript, macros, SELECTORS } from 'obsidian-demo-recorder';
 
 /**
  * Demo 9: Full Showcase
@@ -77,6 +77,7 @@ export default defineScript({
     },
     hideRibbon: true,
     hideStatusBar: true,
+    hideLeftSidebar: false, // Part 5 moves the cursor across the left sidebar
     hideRightSidebar: false,
   },
 

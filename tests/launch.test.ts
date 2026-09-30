@@ -1,0 +1,245 @@
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// ── shared mock controls (hoisted above imports) ─────────────────────────
+const h = vi.hoisted(() => ({
+  httpMode: 'ok' as 'ok' | 'fail',
+  browser: { contexts: vi.fn(), close: vi.fn() } as Record<string, unknown>,
+}));
+
+vi.mock('http', () => ({
+  default: {
+    get: vi.fn((url: string, cb?: (res: { statusCode: number; resume: () => void }) => void) => {
+      if (h.httpMode === 'ok') {
+        cb?.({ statusCode: 200, resume: () => {} });
+        return { on: vi.fn(), end: vi.fn() };
+      }
+      return {
+        on: vi.fn((ev: string, handler: (e: Error) => void) => {
+          if (ev === 'error') queueMicrotask(() => handler(new Error('ECONNREFUSED')));
+        }),
+        end: vi.fn(),
+      };
+    }),
+  },
+}));
+
+vi.mock('child_process', () => ({
+  spawn: vi.fn(),
+  execSync: vi.fn(() => ''), // lsof: no listener → skip port-kill (keeps tests fast)
+}));
+
+vi.mock('playwright', () => ({
+  chromium: { connectOverCDP: vi.fn(async () => h.browser) },
+  Browser: class {},
+  Page: class {},
+  CDPSession: class {},
+}));
+
+type SpawnedProc = {
+  program: string;
+  args: string[];
+  opts: unknown;
+  pid: number;
+  exitCode: number | null;
+  kill: ReturnType<typeof vi.fn>;
+  once: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  stderr: { on: ReturnType<typeof vi.fn> };
+  stdin: {
+    write: ReturnType<typeof vi.fn>;
+    end: ReturnType<typeof vi.fn>;
+    destroyed: boolean;
+    on: ReturnType<typeof vi.fn>;
+  };
+};
+
+function makeProc(program: string, args: string[], opts: unknown): SpawnedProc {
+  return {
+    program,
+    args,
+    opts,
+    pid: 4242,
+    exitCode: null,
+    kill: vi.fn(),
+    // 'exit' fires on registration so cleanup promises resolve without the
+    // 5s SIGKILL fallback ever arming a real wait.
+    once: vi.fn((ev: string, cb: (...a: unknown[]) => void) => {
+      if (ev === 'exit') cb();
+    }),
+    on: vi.fn(),
+    stderr: { on: vi.fn() },
+    stdin: { write: vi.fn(() => true), end: vi.fn(), destroyed: false, on: vi.fn() },
+  };
+}
+
+function makeConfig(tmp: string, tag: string, extra: Record<string, unknown> = {}) {
+  return {
+    vaultDir: path.join(tmp, 'vault'),
+    userDataDir: path.join(tmp, `userdata-${tag}`),
+    cdpPort: 9344,
+    obsidianPath: '/Applications/FakeObsidian.app/Contents/MacOS/Obsidian',
+    width: 640,
+    height: 400,
+    fps: 15,
+    outputPath: path.join(tmp, `out-${tag}.raw.mp4`),
+    ...extra,
+  };
+}
+
+describe('launchObsidian (TEST-03)', () => {
+  let tmp: string;
+  const spawned: SpawnedProc[] = [];
+  let killSpy: ReturnType<typeof vi.spyOn>;
+  let launchA: {
+    cleanup: () => Promise<void>;
+    startRecording: () => Promise<void>;
+  };
+  let countsBefore: { sigterm: number; sigint: number };
+  let countsAfter: { sigterm: number; sigint: number };
+  let page: {
+    setViewportSize: ReturnType<typeof vi.fn>;
+    evaluate: ReturnType<typeof vi.fn>;
+    waitForSelector: ReturnType<typeof vi.fn>;
+    locator: ReturnType<typeof vi.fn>;
+    context: ReturnType<typeof vi.fn>;
+  };
+  let session: {
+    on: ReturnType<typeof vi.fn>;
+    off: ReturnType<typeof vi.fn>;
+    send: ReturnType<typeof vi.fn>;
+  };
+
+  beforeAll(async () => {
+    killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-launch-'));
+    fs.mkdirSync(path.join(tmp, 'vault'), { recursive: true });
+
+    const cp = await import('child_process');
+    vi.mocked(cp.spawn).mockImplementation(((program: string, args: string[], opts: unknown) => {
+      const proc = makeProc(program, args, opts);
+      spawned.push(proc);
+      return proc as never;
+    }) as never);
+
+    session = { on: vi.fn(), off: vi.fn(), send: vi.fn(async () => ({})) };
+    page = {
+      setViewportSize: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => []),
+      waitForSelector: vi.fn(async () => null),
+      locator: vi.fn(() => ({
+        first: () => ({
+          // no startup modals in the mock world → modal loop exits immediately
+          waitFor: vi.fn().mockRejectedValue(new Error('hidden')),
+          click: vi.fn(),
+        }),
+      })),
+      context: vi.fn(() => ({ newCDPSession: vi.fn(async () => session) })),
+    };
+    h.browser.contexts = () => [{ pages: () => [page] }];
+    h.browser.close = vi.fn(async () => {});
+
+    const { launchObsidian } = await import('../src/harness.js');
+    countsBefore = {
+      sigterm: process.listenerCount('SIGTERM'),
+      sigint: process.listenerCount('SIGINT'),
+    };
+    launchA = (await launchObsidian(makeConfig(tmp, 'a'))) as never;
+    countsAfter = {
+      sigterm: process.listenerCount('SIGTERM'),
+      sigint: process.listenerCount('SIGINT'),
+    };
+  });
+
+  afterAll(async () => {
+    await launchA?.cleanup?.();
+    killSpy?.mockRestore();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('spawn args: program, user-data-dir, cdp port, vault last', () => {
+    const obsidian = spawned.find((p) => p.args.some((a) => a.startsWith('--user-data-dir=')));
+    expect(obsidian).toBeDefined();
+    expect(obsidian!.program).toBe('/Applications/FakeObsidian.app/Contents/MacOS/Obsidian');
+    expect(obsidian!.args).toContain(`--user-data-dir=${path.join(tmp, 'userdata-a')}`);
+    expect(obsidian!.args).toContain('--remote-debugging-port=9344');
+    expect(obsidian!.args[obsidian!.args.length - 1]).toBe(path.join(tmp, 'vault'));
+    expect(obsidian!.opts).toEqual({ detached: false, stdio: 'ignore' });
+  });
+
+  it('registry written to userDataDir', () => {
+    const raw = fs.readFileSync(path.join(tmp, 'userdata-a', 'obsidian.json'), 'utf8');
+    const reg = JSON.parse(raw);
+    expect(reg.vaults['odr-vault']).toMatchObject({
+      path: path.join(tmp, 'vault'),
+      open: true,
+    });
+    expect(reg.vaultTrust['odr-vault']).toBe(true);
+    expect(reg.cli).toBe(true);
+    expect(reg.frame).toBe('hidden');
+  });
+
+  it('connects over CDP, sizes the window, waits for workspace, evaluates chrome hooks', async () => {
+    const { chromium } = await import('playwright');
+    expect(chromium.connectOverCDP).toHaveBeenCalledWith('http://127.0.0.1:9344');
+    expect(page.setViewportSize).toHaveBeenCalledWith({ width: 640, height: 400 });
+    expect(page.waitForSelector).toHaveBeenCalledWith('.workspace-leaf', { timeout: 30_000 });
+    // resize evaluate + modal-close evaluate (plan: chrome evaluates are observable)
+    const evalCalls = page.evaluate.mock.calls;
+    expect(evalCalls.length).toBeGreaterThanOrEqual(2);
+    expect(typeof evalCalls[0][0]).toBe('function');
+  });
+
+  it('registers exactly one SIGTERM/SIGINT handler (plan 003-B wiring)', () => {
+    expect(countsAfter.sigterm).toBe(countsBefore.sigterm + 1);
+    expect(countsAfter.sigint).toBe(countsBefore.sigint + 1);
+  });
+
+  it('startRecording + cleanup: screencast detach, SIGTERM kill, signal handlers restored', async () => {
+    const before = {
+      sigterm: process.listenerCount('SIGTERM'),
+      sigint: process.listenerCount('SIGINT'),
+    };
+    session.on.mockClear();
+    session.off.mockClear();
+
+    const { launchObsidian } = await import('../src/harness.js');
+    const idx = spawned.length;
+    const b = await launchObsidian(makeConfig(tmp, 'b'));
+    expect(process.listenerCount('SIGTERM')).toBe(before.sigterm + 1);
+
+    await b.startRecording();
+    // screencast listener attached on the CDP session (plan 003-A)
+    expect(session.on).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
+
+    await b.cleanup();
+    expect(session.off).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
+    const obsidian = spawned[idx]; // first spawn of this launch
+    expect(obsidian.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(process.listenerCount('SIGTERM')).toBe(before.sigterm);
+    expect(process.listenerCount('SIGINT')).toBe(before.sigint);
+
+    // idempotent second cleanup must not throw or re-register
+    await b.cleanup();
+    expect(process.listenerCount('SIGTERM')).toBe(before.sigterm);
+  });
+
+  it('CDP timeout rejects fast and SIGKILLs the spawn (cdpTimeoutMs seam)', async () => {
+    h.httpMode = 'fail';
+    const { launchObsidian } = await import('../src/harness.js');
+    const idx = spawned.length;
+    try {
+      await expect(
+        launchObsidian(makeConfig(tmp, 'timeout', { cdpTimeoutMs: 50 })),
+      ).rejects.toThrow(/CDP not available/);
+      const obsidian = spawned[idx];
+      expect(obsidian.kill).toHaveBeenCalledWith('SIGKILL');
+      // catch path must not leak signal handlers
+      expect(process.listenerCount('SIGTERM')).toBe(countsAfter.sigterm);
+    } finally {
+      h.httpMode = 'ok';
+    }
+  });
+});

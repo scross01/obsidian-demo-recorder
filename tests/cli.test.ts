@@ -29,6 +29,20 @@ describe('CLI', () => {
     expect(opts).toContain('--partial');
     expect(opts).toContain('--width');
     expect(opts).toContain('--height');
+    expect(opts).toContain('--action-delay');
+    expect(opts).toContain('--scene-delay');
+    expect(opts).toContain('--crf');
+    expect(opts).toContain('--preset');
+    // PERF-02: defaults preserve historical pacing
+    const actionDelay = cmd!.options.find((o: { long?: string }) => o.long === '--action-delay');
+    const sceneDelay = cmd!.options.find((o: { long?: string }) => o.long === '--scene-delay');
+    expect(actionDelay!.defaultValue).toBe('300');
+    expect(sceneDelay!.defaultValue).toBe('1000');
+    // PERF-04: defaults preserve historical encode output
+    const crf = cmd!.options.find((o: { long?: string }) => o.long === '--crf');
+    const preset = cmd!.options.find((o: { long?: string }) => o.long === '--preset');
+    expect(crf!.defaultValue).toBe('23');
+    expect(preset!.defaultValue).toBe('ultrafast');
   });
 
   it('gif has fps/width/loop', async () => {

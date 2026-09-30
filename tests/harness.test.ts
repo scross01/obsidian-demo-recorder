@@ -1,5 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
+import type { CDPSession } from 'playwright';
+import type { ChildProcess } from 'child_process';
+
+type SpawnLike = {
+  mock: {
+    calls: Array<[string, string[], unknown]>;
+    results: Array<{ value: { listeners: Record<string, (...a: unknown[]) => void> } }>;
+  };
+};
+function lastSpawnArgs(spawn: unknown): string[] {
+  const calls = (spawn as SpawnLike).mock.calls;
+  return calls[calls.length - 1][1];
+}
+function lastSpawnResult(spawn: unknown) {
+  const results = (spawn as SpawnLike).mock.results;
+  return results[results.length - 1].value;
+}
 
 function makeMockProc(events: Record<string, (cb: any) => void> = {}) {
   const listeners: Record<string, (...args: any[]) => void> = {};
@@ -134,5 +151,219 @@ describe('harness', () => {
     const proc = (spawn as any).mock.results[0].value;
     proc.listeners.exit(0);
     await promise;
+  });
+
+  // CORR-03: per-invocation frame counter + listener detach.
+  // signal-handler removal asserted in plan 009.
+  it('startScreencast returns an independent handle per invocation and detaches', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+
+    type FrameHandler = (params: { data: string; sessionId: number }) => unknown;
+    const listeners: Record<string, FrameHandler[]> = {};
+    const session = {
+      on: vi.fn((ev: string, cb: FrameHandler) => {
+        (listeners[ev] ??= []).push(cb);
+      }),
+      off: vi.fn((ev: string, cb: FrameHandler) => {
+        const arr = listeners[ev] ?? [];
+        const i = arr.indexOf(cb);
+        if (i >= 0) arr.splice(i, 1);
+      }),
+      send: vi.fn().mockResolvedValue(undefined),
+    };
+    const writes: Buffer[] = [];
+    const ffmpeg = {
+      stdin: {
+        write: (b: Buffer) => {
+          writes.push(b);
+          return true;
+        },
+        destroyed: false,
+        end: vi.fn(),
+        on: vi.fn(),
+      },
+      exitCode: 0,
+      once: vi.fn(),
+    } as unknown as ChildProcess;
+
+    const emitFrame = async (handler: FrameHandler) =>
+      handler({ data: Buffer.from('png').toString('base64'), sessionId: 1 });
+
+    const h1 = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, false);
+    expect(h1.getFrameCount()).toBe(0);
+    const h1cb = listeners['Page.screencastFrame'][0];
+    await emitFrame(h1cb);
+    await emitFrame(h1cb);
+    expect(h1.getFrameCount()).toBe(2);
+    expect(writes.length).toBe(2);
+
+    h1.detach();
+    expect(session.off).toHaveBeenCalledWith('Page.screencastFrame', h1cb);
+    expect(listeners['Page.screencastFrame'] ?? []).toHaveLength(0);
+
+    // A second recording starts from zero — no shared module-level counter.
+    const h2 = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, false);
+    const h2cb = listeners['Page.screencastFrame'][0];
+    expect(h2.getFrameCount()).toBe(0);
+    await emitFrame(h2cb);
+    expect(h2.getFrameCount()).toBe(1);
+    expect(h1.getFrameCount()).toBe(2);
+
+    h2.detach();
+    expect(session.off).toHaveBeenCalledWith('Page.screencastFrame', h2cb);
+    expect(session.off).toHaveBeenCalledTimes(2);
+  });
+
+  // PERF-05: bounded frame duplication + backpressure + ack-per-frame
+  function makeFrameSession() {
+    const listeners: Record<string, Array<(p: { data: string; sessionId: number }) => unknown>> = {};
+    const session = {
+      on: vi.fn((ev: string, cb: (p: { data: string; sessionId: number }) => unknown) => {
+        (listeners[ev] ??= []).push(cb);
+      }),
+      off: vi.fn(),
+      send: vi.fn().mockResolvedValue(undefined),
+    };
+    return { listeners, session };
+  }
+
+  function makeFfmpeg(writeImpl: () => boolean) {
+    const stdinListeners: Record<string, Array<() => void>> = {};
+    const write = vi.fn(writeImpl);
+    const ffmpeg = {
+      stdin: {
+        write,
+        destroyed: false,
+        end: vi.fn(),
+        on: vi.fn((ev: string, cb: () => void) => {
+          (stdinListeners[ev] ??= []).push(cb);
+        }),
+      },
+      exitCode: 0,
+      once: vi.fn(),
+    } as unknown as ChildProcess;
+    return { write, stdinListeners, ffmpeg };
+  }
+
+  const framePayload = { data: Buffer.from('png').toString('base64'), sessionId: 1 };
+
+  it('frame duplication clamped to fps*2 after a 5s stall; ack per frame (PERF-05)', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+
+    await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    // 5 s gap at 30 fps → floor(150) unclamped; clamp fps*2=60 → ≤ 60 writes here
+    nowSpy.mockReturnValue(1_000_000 + 5_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(write.mock.calls.length).toBeLessThanOrEqual(1 + 60);
+    expect(write.mock.calls.length).toBeGreaterThan(1); // dups still happen, just bounded
+
+    const acks = session.send.mock.calls.filter((c) => c[0] === 'Page.screencastFrameAck');
+    expect(acks.length).toBe(2);
+    expect(acks[0][1]).toEqual({ sessionId: 1 });
+    expect(acks[1][1]).toEqual({ sessionId: 2 });
+
+    nowSpy.mockRestore();
+  });
+
+  it('backpressure: write false → next frame skips duplication until drain (PERF-05)', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    let writeResult = true;
+    const { write, stdinListeners, ffmpeg } = makeFfmpeg(() => writeResult);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(2_000_000);
+
+    await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload); // first frame: 1 write
+    expect(write).toHaveBeenCalledTimes(1);
+
+    // Buffer fills during catch-up: writes start returning false
+    writeResult = false;
+    nowSpy.mockReturnValue(2_000_000 + 2_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    const afterBackpressure = write.mock.calls.length;
+    expect(afterBackpressure).toBeGreaterThan(1); // new frame + some dups in this burst
+
+    // Next frame while backpressured: ONLY the new frame, no duplication
+    nowSpy.mockReturnValue(2_000_000 + 4_000);
+    await cb({ ...framePayload, sessionId: 3 });
+    expect(write.mock.calls.length).toBe(afterBackpressure + 1);
+
+    // Drain → duplication resumes
+    writeResult = true;
+    stdinListeners['drain'].forEach((fn) => fn());
+    nowSpy.mockReturnValue(2_000_000 + 6_000);
+    await cb({ ...framePayload, sessionId: 4 });
+    expect(write.mock.calls.length).toBeGreaterThan(afterBackpressure + 1);
+
+    const acks = session.send.mock.calls.filter((c) => c[0] === 'Page.screencastFrameAck');
+    expect(acks.length).toBe(4);
+
+    nowSpy.mockRestore();
+  });
+
+  it('no duplication when frameDuplication=false (control for clamp test)', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(3_000_000);
+
+    await startScreencast(session as unknown as CDPSession, ffmpeg, 30, false);
+    const cb = listeners['Page.screencastFrame'][0];
+    await cb(framePayload);
+    nowSpy.mockReturnValue(3_000_000 + 5_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(write).toHaveBeenCalledTimes(2); // one per real frame, zero dups
+
+    nowSpy.mockRestore();
+  });
+
+  // PERF-04: CRF/preset knobs
+  it('startFfmpeg: default encode args are -crf 23 -preset ultrafast', async () => {
+    const { spawn } = await import('child_process');
+    startFfmpeg('/tmp/output/video.mp4', 30, 1024, 640);
+    const args = lastSpawnArgs(spawn);
+    expect(args[args.indexOf('-crf') + 1]).toBe('23');
+    expect(args[args.indexOf('-preset') + 1]).toBe('ultrafast');
+  });
+
+  it('startFfmpeg: custom crf/preset are reflected', async () => {
+    const { spawn } = await import('child_process');
+    startFfmpeg('/tmp/output/video.mp4', 30, 1024, 640, { crf: 18, preset: 'medium' });
+    const args = lastSpawnArgs(spawn);
+    expect(args[args.indexOf('-crf') + 1]).toBe('18');
+    expect(args[args.indexOf('-preset') + 1]).toBe('medium');
+  });
+
+  it('renderWithBackground: default and custom encode args', async () => {
+    const { spawn } = await import('child_process');
+    const bg = { color: '#2d2d2d', shadow: false, padding: 0 };
+    const p1 = renderWithBackground('/tmp/raw.mp4', '/tmp/out1.mp4', 30, 100, 100, bg as never);
+    const args1 = lastSpawnArgs(spawn);
+    expect(args1[args1.indexOf('-crf') + 1]).toBe('23');
+    expect(args1[args1.indexOf('-preset') + 1]).toBe('ultrafast');
+    const proc1 = lastSpawnResult(spawn);
+    proc1.listeners.exit(0);
+    await p1;
+
+    const p2 = renderWithBackground('/tmp/raw.mp4', '/tmp/out2.mp4', 30, 100, 100, bg as never, {
+      crf: 18,
+      preset: 'medium',
+    });
+    const args2 = lastSpawnArgs(spawn);
+    expect(args2[args2.indexOf('-crf') + 1]).toBe('18');
+    expect(args2[args2.indexOf('-preset') + 1]).toBe('medium');
+    const proc2 = lastSpawnResult(spawn);
+    proc2.listeners.exit(0);
+    await p2;
   });
 });
