@@ -1,8 +1,8 @@
 node_modules/
 dist/
 *.tsbuildinfo
-.vitepress/dist/
-.vitepress/cache/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
 tests/output/
 tests/**/fixtures/obsidian-user-data/
 output/

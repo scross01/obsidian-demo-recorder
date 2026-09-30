@@ -19,6 +19,7 @@ Clone, install, and link globally:
 git clone https://github.com/scross01/obsidian-demo-recorder.git
 cd obsidian-demo-recorder
 npm install
+npm run build
 npm link
 ```
 

@@ -481,7 +481,6 @@ Animate the cursor from its current position to a target element or coordinates.
 ::: tip Movement styles
 - **`natural`** (default): Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
 - **`linear`**: Direct point-to-point movement at constant speed with even stepping.
-- **`natural`**: Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
 
 Natural movement is the default. To force linear movement globally:
 
