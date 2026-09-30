@@ -187,6 +187,8 @@ export interface RecorderConfig {
   outputDir: string;
   ffmpegPath?: string;
   showOverlays: boolean;
+  /** Show the DOM cursor overlay (default: true; `--no-cursor` sets false). */
+  showCursor?: boolean;
   actionDelay: number;
   sceneDelay: number;
   screenshots: boolean;

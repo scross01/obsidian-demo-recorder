@@ -251,4 +251,41 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord({ pluginPath: pluginDir });
     expect(launchObsidian).toHaveBeenCalledTimes(2);
   });
+
+  it('changing actionDelay invalidates the recording cache (OBS capture inputs)', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    await runRecord({ actionDelay: '0' });
+    expect(launchObsidian).toHaveBeenCalledTimes(2);
+  });
+
+  it('changing --overlay invalidates the recording cache', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    await runRecord({ overlay: false });
+    expect(launchObsidian).toHaveBeenCalledTimes(2);
+  });
+
+  it('changing vault-config content invalidates the recording cache', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const cfg = path.join(tmpDir, 'vault.json');
+    fs.writeFileSync(cfg, JSON.stringify({ settings: { spellcheck: false } }));
+
+    await runRecord({ vaultConfig: cfg });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    await runRecord({ vaultConfig: cfg });
+    expect(launchObsidian).toHaveBeenCalledTimes(1); // unchanged → hit
+
+    fs.writeFileSync(cfg, JSON.stringify({ settings: { spellcheck: true } }));
+    await runRecord({ vaultConfig: cfg });
+    expect(launchObsidian).toHaveBeenCalledTimes(2); // fingerprint changed → miss
+  });
 });

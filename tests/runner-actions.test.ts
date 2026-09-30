@@ -356,6 +356,24 @@ describe('SceneRunner', () => {
     ).rejects.toThrow(/mouse-click requires x and y/);
   });
 
+  // CORR-01: --no-cursor gates cursor injection in init()
+  it('init skips cursor injection when showCursor is false', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const p = {
+      evaluate: vi.fn().mockResolvedValue(null),
+      waitForTimeout: vi.fn().mockResolvedValue(undefined),
+    };
+    const r = new SceneRunner(p as never, { showOverlays: false, showCursor: false });
+    await r.init();
+    expect(p.evaluate).not.toHaveBeenCalled(); // no overlay, no cursor inject
+
+    const r2 = new SceneRunner(p as never, { showOverlays: false });
+    await r2.init();
+    expect(p.evaluate).toHaveBeenCalled(); // default → cursor injected
+    const args = JSON.stringify(p.evaluate.mock.calls[0]);
+    expect(args).toContain('odr-cursor');
+  });
+
   // PERF-02: delay knobs are tunable; zero config removes padding entirely
   it('actionDelay/sceneDelay: zero config → waitForTimeout(0), no default padding', async () => {
     const { SceneRunner } = await import('../src/runner.js');

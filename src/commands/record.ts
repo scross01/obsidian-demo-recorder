@@ -33,6 +33,11 @@ function relPath(p: string): string {
  */
 async function fingerprintPath(p: string): Promise<string> {
   if (!fs.existsSync(p)) return `${p}:missing`;
+  const st = await fs.promises.stat(p);
+  if (st.isFile()) {
+    // vault-config is a single file; same size+mtime recipe as walk entries
+    return `${p}:file:${st.size}:${st.mtimeMs}`;
+  }
   const h = crypto.createHash('sha256');
   const walk = async (dir: string): Promise<void> => {
     const entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -42,8 +47,8 @@ async function fingerprintPath(p: string): Promise<string> {
         h.update(`d:${path.relative(p, full)}\n`);
         await walk(full);
       } else {
-        const st = await fs.promises.stat(full);
-        h.update(`f:${path.relative(p, full)}:${st.size}:${st.mtimeMs}\n`);
+        const s = await fs.promises.stat(full);
+        h.update(`f:${path.relative(p, full)}:${s.size}:${s.mtimeMs}\n`);
       }
     }
   };
@@ -153,7 +158,12 @@ async function computeCache(
   const caching = opts.cache !== false;
   const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
   const pluginFingerprint = opts.pluginPath ? await fingerprintPath(opts.pluginPath) : null;
-  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null, pluginFingerprint, crf: encode.crf, preset: encode.preset };
+  const vaultFingerprint = opts.vaultConfig
+    ? await fingerprintPath(path.resolve(opts.vaultConfig))
+    : opts.vault
+      ? await fingerprintPath(opts.vault)
+      : null;
+  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null, pluginFingerprint, vaultFingerprint, actionDelay: Number(opts.actionDelay ?? 300), sceneDelay: Number(opts.sceneDelay ?? 1000), overlay: opts.overlay !== false, showCursor: opts.cursor !== false, obsidianPath: opts.obsidianPath || null, obsidianCommand: opts.obsidianCommand || null, crf: encode.crf, preset: encode.preset };
   const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
   const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
   const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, shadow: opts.shadow !== false, background: opts.background || null, backgroundColor: opts.backgroundColor || null, padding } }) : null;
@@ -528,6 +538,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     const runner = new SceneRunner(page, {
       outputDir,
       showOverlays: opts.overlay !== false,
+      showCursor: opts.cursor !== false,
       screenshots: opts.screenshots || false,
       logLevel,
       actionDelay: Number(opts.actionDelay ?? 300),

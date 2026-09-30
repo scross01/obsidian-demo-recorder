@@ -86,7 +86,9 @@ export class SceneRunner {
     if (this.config.showOverlays) {
       await injectOverlay(this.page);
     }
-    await injectCursor(this.page);
+    if (this.config.showCursor !== false) {
+      await injectCursor(this.page);
+    }
   }
 
   /** Run an entire video script. */
