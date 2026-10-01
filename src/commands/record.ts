@@ -270,8 +270,10 @@ async function prepareVault(
       plugin: opts.pluginPath
         ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
         : undefined,
-      settings: { ...scriptSettings, ...config.settings },
-      corePlugins: { ...scriptCorePlugins, ...config.corePlugins },
+      // Script `setup` wins over the vault config (docs/vault/index.md): the
+      // script is the recorded artifact, the config file is environment.
+      settings: { ...config.settings, ...scriptSettings },
+      corePlugins: { ...config.corePlugins, ...scriptCorePlugins },
     });
     return tmpVault;
   }
@@ -479,11 +481,20 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   // an interrupted run must not leak temp dirs, and `--vault` runs must not
   // delete the user's persistent `.obsidian-user-data`.
   const removeTempDirs = async (): Promise<void> => {
+    // tmpVault is always a disposable copy (either a fresh fixture vault or a
+    // temp copy of the user's `--vault`), so remove it on every run. tmpUserData
+    // is only disposable for non-`--vault` runs — `--vault` runs use the
+    // persistent `.obsidian-user-data` dir under output/, which must survive.
+    await fs.promises.rm(tmpVault, { recursive: true, force: true });
     if (!opts.vault) {
-      await fs.promises.rm(tmpVault, { recursive: true, force: true });
       await fs.promises.rm(tmpUserData, { recursive: true, force: true });
     }
   };
+
+  if (opts.vault && opts.vaultConfig) {
+    console.error('❌ --vault and --vault-config cannot be combined (pick one)');
+    process.exit(1);
+  }
 
   let script;
   try {

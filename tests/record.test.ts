@@ -157,7 +157,7 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(launchObsidian).toHaveBeenCalledTimes(2);
   });
 
-  it('--vault: copies the vault for real, skips setupVault, keeps temp vault in finally', async () => {
+  it('--vault: copies the vault for real, skips setupVault, removes temp vault in finally', async () => {
     const { launchObsidian } = await import('../src/harness.js');
     const { setupVault } = await import('../src/vault.js');
     const vaultSrc = path.join(tmpDir, 'my-vault');
@@ -169,12 +169,53 @@ describe('record.run orchestration (TEST-02)', () => {
 
     expect(setupVault).not.toHaveBeenCalled();
     expect(launchObsidian).toHaveBeenCalledTimes(1);
+    const launchConfig = vi.mocked(launchObsidian).mock.calls[0][0] as { vaultDir: string };
+    expect(path.basename(launchConfig.vaultDir)).toMatch(/^\.tmp-vault-/); // ran against a temp copy
     const copied = fs
       .readdirSync(outputDir)
       .filter((n) => n.startsWith('.tmp-vault-'));
-    expect(copied).toHaveLength(1);
-    const sentinel = path.join(outputDir, copied[0], 'sentinel.md');
-    expect(fs.existsSync(sentinel)).toBe(true); // finally did NOT rm it (opts.vault set)
+    expect(copied).toHaveLength(0); // finally DID rm it — the temp copy never outlives the run
+  });
+
+  it('--vault-config: script setup overrides config settings (docs precedence)', async () => {
+    const { setupVault } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const cfg = path.join(tmpDir, 'vault.json');
+    fs.writeFileSync(cfg, JSON.stringify({ settings: { spellcheck: true } }));
+
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { settings: { spellcheck: false } },
+    } as never);
+
+    await runRecord({ vaultConfig: cfg });
+
+    expect(setupVault).toHaveBeenCalledTimes(1);
+    const [, config] = vi.mocked(setupVault).mock.calls[0];
+    expect((config as { settings: Record<string, unknown> }).settings).toEqual({
+      spellcheck: false,
+    });
+  });
+
+  it('--vault + --vault-config together fails fast with ❌ and exit 1', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(
+      runRecord({ vault: '/unused/vault', vaultConfig: '/unused/cfg.json' }),
+    ).rejects.toThrow('process.exit:1');
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('--vault-config'));
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled();
+    const { setupVault } = await import('../src/vault.js');
+    expect(setupVault).not.toHaveBeenCalled();
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
   });
 
   it('default vault: setupVault called with Untitled.md fixture', async () => {
