@@ -22,7 +22,7 @@ CI (`.github/workflows/ci.yml`) and the optional pre-commit hook (`.githooks/`) 
 ## Architecture map
 
 ```
-cli.ts → commands/{record, gif, validate, doctor, install-plugin, load-script}
+cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load-script}
   record.ts      orchestration + module helpers (cache, vault, layout, render)
     → harness.ts   spawn Obsidian, CDP wait, screencast→ffmpeg, ScreencastHandle,
                    signal-handler cleanup, launch is deferred until startRecording()
@@ -31,6 +31,8 @@ cli.ts → commands/{record, gif, validate, doctor, install-plugin, load-script}
     → overlay.ts   keyboard annotation overlay
     → movement.ts  the ONLY home of natural-path math (shared PathPoint[])
     → vault.ts     temp vault fixtures
+  editor.ts → localhost server + SSE → dist/editor SPA (editor/);
+              record-CLI spawning + read-only stills/manifest review (127.0.0.1 only)
   load-script.ts  tsx subprocess; findToolRoot walks up to package.json;
                   bare `obsidian-demo-recorder` → dist/index.js (src/index.ts fallback)
 ```

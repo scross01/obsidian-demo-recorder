@@ -60,6 +60,16 @@ Check prerequisites and environment.
 obsidian-demo-recorder doctor
 ```
 
+### editor
+
+Open the [visual script editor](/editor) — a localhost web app with the cutting-room timeline, stills review, and run control.
+
+```bash
+obsidian-demo-recorder editor <script>
+```
+
+Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. See [Visual editor](/editor).
+
 Full action list: [Actions reference](/reference/actions).
 
 ## Options
@@ -115,6 +125,12 @@ For smaller files prefer `--preset medium` (encode time up, size often 3–5× d
 |--------|------|---------|-------------|
 | `--output-dir <path>` | string | `./output/<script-name>/` | Directory containing `manifest.json` |
 
+### editor options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `--port <n>` | number | `9345` | HTTP port; if busy, a free port is chosen and the actual URL is printed |
+
 ## Examples
 
 ```bash
@@ -135,6 +151,9 @@ obsidian-demo-recorder validate examples/demos/01-text-input.ts
 
 # Check stills manifest freshness (exit 1 if anything is stale or missing)
 obsidian-demo-recorder verify examples/stills-showcase.ts --output-dir output/stills
+
+# Preview and record from the visual editor (localhost web app)
+obsidian-demo-recorder editor examples/hello-world.ts
 
 # Check environment
 obsidian-demo-recorder doctor

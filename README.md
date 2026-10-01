@@ -63,6 +63,8 @@ Runnable examples live in `examples/` and import the package by name (like your 
 obsidian-demo-recorder record examples/hello-world.ts
 ```
 
+Prefer to see what you scripted? `obsidian-demo-recorder editor examples/hello-world.ts` opens a visual editor at `http://127.0.0.1:9345` — a cutting-room timeline of your scenes and actions, a stills gallery with FRESH/STALE badges, and a RECORD button that runs the same pipeline — see [docs/editor.md](docs/editor.md).
+
 ## CLI commands
 
 | Command | Description |

@@ -95,6 +95,16 @@ program
     await run();
   });
 
+program
+  .command('editor')
+  .description('Open the visual script editor (timeline, run, review)')
+  .argument('[script]', 'Path to the demo script')
+  .option('--port <n>', 'HTTP port (default 9345; busy ports fall back to a free one)', '9345')
+  .action(async (script, opts) => {
+    const { run } = await import('./commands/editor.js');
+    await run(script, opts);
+  });
+
 const __filename = fileURLToPath(import.meta.url);
 const arg = process.argv[1] || '';
 const isDirectRun =

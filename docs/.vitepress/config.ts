@@ -44,6 +44,7 @@ export default defineConfig({
       { text: 'Scripting', link: '/scripting/' },
       { text: 'Vault Config', link: '/vault/' },
       { text: 'Examples', link: '/examples/getting-started' },
+      { text: 'Editor', link: '/editor' },
       { text: 'Reference', link: '/reference/actions' },
     ],
 
@@ -83,6 +84,13 @@ export default defineConfig({
         text: 'CLI',
         items: [
           { text: 'Reference', link: '/cli/' },
+        ],
+      },
+      {
+        text: 'Editor',
+        collapsed: false,
+        items: [
+          { text: 'Visual editor', link: '/editor' },
         ],
       },
       {
