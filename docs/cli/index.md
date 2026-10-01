@@ -68,7 +68,7 @@ Open the [visual script editor](/editor) — a localhost web app with the cuttin
 obsidian-demo-recorder editor <script>
 ```
 
-Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. See [Visual editor](/editor).
+Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
 
 Full action list: [Actions reference](/reference/actions).
 

@@ -1,6 +1,6 @@
 # Visual editor
 
-Preview, rehearse, and record a demo script from a **cutting-room timeline** — scenes are tracks, actions are duration-proportional clips, and the whole runtime is laid out in time.
+Preview, **author**, rehearse, and record a demo script from a **cutting-room timeline** — scenes are tracks, actions are duration-proportional clips, and the whole runtime is laid out in time.
 
 ```bash
 obsidian-demo-recorder editor examples/hello-world.ts
@@ -16,11 +16,11 @@ The default view. A track per scene (plus a **Titles** track when the script has
 
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
 - Waits and dead time (scene holds + inter-scene gaps) render hatched.
-- Click a clip to inspect its action in the right-hand inspector (read-only in this release).
+- Click a clip to edit its action in the right-hand inspector (see [Authoring](#authoring)).
 - The amber playhead scrubs with the pointer; the bottom-center transport jumps to the start/end and shows the timecode.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
 
-Scripts that aren't pure data — macros, helper functions, template literals, spreads, any identifier reference in the `defineScript({...})` literal — load as a **read-only preview** with a banner naming the first offending line. Recording still works.
+Scripts that aren't pure data — macros, helper functions, template literals, spreads, any identifier reference in the `defineScript({...})` literal — load as a **read-only preview** with a banner naming the first offending line. Recording still works, and the save path refuses them server-side too: the editor never writes a script it could not load back identically.
 
 ### Stills
 
@@ -29,6 +29,33 @@ Per-run gallery of everything the script captured, read from the [stills manifes
 ### Runs
 
 Run history for the script's output directory, plus the live view while a recording is in progress: the pipeline's log streams into the page as it happens, and **Stop** terminates the run.
+
+## Authoring
+
+Pure-data scripts are editable end to end. Every change goes through a model store; **SAVE** regenerates the whole TypeScript file.
+
+### Forms
+
+The 320px inspector shows a schema-driven form for whatever is selected — a clip's action fields, a scene's fields when a track header is clicked, or the script meta (title card, end card, stills, dimensions) when nothing is selected. Select-style fields offer exactly the TS union's members; nested objects (`offset`, `drag.from/to`, `padding`, `settings`) are JSON textareas with inline parse errors. Required fields left empty show an inline error, and the server refuses the save until they are filled.
+
+### Drag to arrange
+
+- **Clips** drag horizontally to reorder within a scene track, and across scene tracks to move between scenes.
+- **Scenes** reorder by dragging their track headers vertically (grip handle).
+- **Clip edges retime**: drag a clip's right edge to change its time-bearing field (`wait.ms`, `delay`, `timeout`, `duration`) with a live mono readout; drags snap to the toggleable **1 s grid**. Card edges retime the card duration.
+- The inspector's ↑/↓ and ⇧↑/⇧↓ buttons move a clip within and across tracks (keyboard-accessible equivalents).
+- **+ act** appends an action to a scene; **+ add scene** appends a scene; duplicate/delete live in the inspector. Duplicated screenshots get a unique kebab-case `-copy` id — the same stable-id rules `record` enforces.
+
+### Saving
+
+**SAVE** posts the full model to the server, which regenerates the TypeScript file:
+
+- The emitted source is **prettier-clean and idiomatic** — property order follows the type declarations, unknown keys are emitted verbatim after the known ones, and saving with no edits produces a byte-identical file.
+- Before writing, the server **loads the generated script back and compares it to what you saw on screen** — a mismatch refuses the save rather than shipping a lossy file.
+- If the file changed on disk since you loaded it, the save is refused with **409 — file changed on disk** and a dialog offers to reload.
+- Unknown keys (anything not in the schema) surface as a JSON drawer; remove them or **keep as-is — emitted verbatim**.
+
+The boundary is deliberate: macros and code nodes are never editable in v1 — a script the editor cannot represent exactly is a script it will not write.
 
 ## Recording from the editor
 

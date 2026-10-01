@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -9,6 +10,8 @@ import { analyzeScript } from '../analyze-script.js';
 import { verifyManifest } from './verify.js';
 import { findObsidian, findFfmpegVersion } from './doctor.js';
 import { readOdrVersion } from './record.js';
+import { generateScriptSource } from '../codegen.js';
+import { canonicalJson, validateScriptModel } from '../editor-schema.js';
 import type { VideoScript } from '../types.js';
 
 /**
@@ -19,6 +22,12 @@ import type { VideoScript } from '../types.js';
  * Server-Sent Events. Security posture (Design decision 7): bind 127.0.0.1
  * only, every file-serving endpoint resolves inside a whitelisted root and
  * rejects `..` traversal with 400, JSON bodies capped at 1 MB.
+ *
+ * Plan 035 adds the write path: `PUT /api/model` validates the posted model
+ * structurally (editor-schema), regenerates TypeScript (codegen), and only
+ * writes after BOTH the lossy-import self-check and the semantic round-trip
+ * (temp-write → loadScript → canonical-JSON compare) pass — a saved script
+ * must load to exactly the model the user saw on screen.
  */
 
 const DEFAULT_PORT = 9345;
@@ -30,6 +39,8 @@ export interface EditorScriptInfo {
   lossyReason?: string;
   lossyLine?: number;
   scriptPath: string;
+  /** sha256 of the raw script file content — If-Match guard for PUT /api/model. */
+  hash: string;
 }
 
 export interface EditorState {
@@ -156,22 +167,23 @@ function buildState(options: EditorServerOptions): EditorState {
       // Design decision 3: macros on the loaded model are code-shaped — the
       // editor cannot round-trip them even if the source literal looks pure.
       const modelMacros = (model as { macros?: unknown }).macros;
-      if (!analyze.lossy && modelMacros) {
-        state.script = {
-          model,
-          lossy: true,
-          lossyReason: 'script uses macros — macro-generated actions cannot be edited',
-          scriptPath: resolvedPath,
-        };
-        return state;
-      }
-      state.script = {
+      const info: EditorScriptInfo = {
         model,
         lossy: analyze.lossy,
         lossyReason: analyze.reason,
         lossyLine: analyze.line,
         scriptPath: resolvedPath,
+        hash: scriptHash(source),
       };
+      if (!analyze.lossy && modelMacros) {
+        state.script = {
+          ...info,
+          lossy: true,
+          lossyReason: 'script uses macros — macro-generated actions cannot be edited',
+        };
+        return state;
+      }
+      state.script = info;
       state.outputDir = path.join(
         cwd,
         'output',
@@ -182,6 +194,11 @@ function buildState(options: EditorServerOptions): EditorState {
     }
   }
   return state;
+}
+
+/** sha256 of raw file content — the same recipe as the record manifest's script hash. */
+function scriptHash(content: string): string {
+  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 /** Routes that need the mutable run registry; created once per server. */
@@ -405,6 +422,12 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       return;
     }
 
+    // ── PUT /api/model { model, hash } — validate + codegen + atomic save ──
+    if (req.method === 'PUT' && url.pathname === '/api/model') {
+      await handleSave(req, res);
+      return;
+    }
+
     // ── POST /api/stop (SIGTERM the active run's child) ────────────────
     if (req.method === 'POST' && url.pathname === '/api/stop') {
       if (!activeRun || activeRun.done || !activeRun.child) {
@@ -458,6 +481,109 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     const root = state.outputDir;
     if (!runParam) return root;
     return resolveInsideRoot(root, runParam);
+  };
+
+  /**
+   * The save pipeline (plan 035, Design decision 4): hash guard (409 on a
+   * file changed on disk) → structural validation → codegen → lossy
+   * self-check → semantic round-trip (temp-write in the target directory,
+   * loadScript, canonical-JSON compare) → atomic rename. Any failure past
+   * validation writes nothing.
+   */
+  const handleSave = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    const body = await readJsonBody(req, res);
+    if (body === undefined) return; // readJsonBody already answered
+    if (!state.script) {
+      sendJson(res, 400, { error: 'no script loaded' });
+      return;
+    }
+    if (state.script.lossy) {
+      sendJson(res, 403, {
+        error: 'script is read-only — macro-using or impure scripts cannot be saved',
+      });
+      return;
+    }
+    const postedModel = body.model as VideoScript | undefined;
+    const postedHash = typeof body.hash === 'string' ? body.hash : undefined;
+    if (!postedModel || typeof postedModel !== 'object' || !postedHash) {
+      sendJson(res, 400, { error: 'body must be { model, hash }' });
+      return;
+    }
+
+    // If-Match guard: the save lands on what the client loaded.
+    const currentSource = fs.readFileSync(state.script.scriptPath, 'utf8');
+    if (scriptHash(currentSource) !== postedHash) {
+      sendJson(res, 409, { error: 'file changed on disk — reload' });
+      return;
+    }
+
+    // (a+b) structural validation, including the plan-030 still-id rules.
+    const errors = validateScriptModel(postedModel);
+    if (errors.length > 0) {
+      sendJson(res, 400, { error: 'model failed validation', errors });
+      return;
+    }
+
+    // (c) codegen.
+    let source: string;
+    try {
+      source = await generateScriptSource(postedModel);
+    } catch (err: unknown) {
+      sendJson(res, 500, {
+        error: `codegen failed — nothing was written: ${(err as Error).message}`,
+      });
+      return;
+    }
+
+    // (d) lossy self-check: the generated source must itself be pure data.
+    const analyze = analyzeScript(source);
+    if (analyze.lossy) {
+      sendJson(res, 500, {
+        error: `generated source is not pure data (${analyze.reason}) — nothing was written`,
+      });
+      return;
+    }
+
+    // (e) semantic round-trip: temp-write beside the target, load it back,
+    // canonical-JSON-compare against the posted model. The temp name keeps a
+    // .ts extension (the loader resolves by module type) but is hidden.
+    const target = state.script.scriptPath;
+    const dir = path.dirname(target);
+    const ext = path.extname(target) || '.ts';
+    const tempPath = path.join(
+      dir,
+      `.${path.basename(target, ext)}.editor-save-${process.pid}-${Date.now()}${ext}`,
+    );
+    let roundTrip: VideoScript;
+    try {
+      fs.writeFileSync(tempPath, source);
+      const load = options.loadScriptFn ?? loadScript;
+      roundTrip = load(tempPath) as VideoScript;
+    } catch (err: unknown) {
+      fs.rmSync(tempPath, { force: true });
+      sendJson(res, 500, {
+        error: `generated script failed to load — nothing was written: ${(err as Error).message}`,
+      });
+      return;
+    }
+    if (canonicalJson(roundTrip) !== canonicalJson(postedModel)) {
+      fs.rmSync(tempPath, { force: true });
+      sendJson(res, 500, {
+        error:
+          'round-trip mismatch — the generated script loads to a different model — nothing was written',
+      });
+      return;
+    }
+
+    // (f) atomic rename over the target.
+    fs.renameSync(tempPath, target);
+
+    state.script = {
+      ...state.script,
+      model: postedModel,
+      hash: scriptHash(source),
+    };
+    sendJson(res, 200, { ok: true, hash: scriptHash(source) });
   };
 
   const readJsonBody = async (

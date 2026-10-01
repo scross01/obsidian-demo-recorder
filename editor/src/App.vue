@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { api, type EditorState, type LogEvent, type ExitEvent, type RunEntry } from './api';
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import {
+  api,
+  ApiError,
+  type EditorState,
+  type LogEvent,
+  type ExitEvent,
+  type RunEntry,
+} from './api';
 import { buildTimeline, type Clip } from './timeline';
+import { canonicalJson } from '../../src/editor-schema.js';
+import { EditorStore, type Selection } from './store';
 import HeaderBar from './components/HeaderBar.vue';
 import TimelineTab from './components/TimelineTab.vue';
 import StillsTab from './components/StillsTab.vue';
@@ -19,12 +28,39 @@ const tab = ref<'timeline' | 'stills' | 'runs'>(
 );
 const zoomPx = 106; // px per second — the mock's "zoom 106 px/s"
 
-const selected = ref<Clip | null>(null);
-const selectedId = computed(() => selected.value?.id ?? null);
+// ── Authoring state (plan 035) ───────────────────────────────────────────
+const store = shallowRef<EditorStore | null>(null);
+const selection = ref<Selection>(null);
+const version = computed(() => store.value?.version ?? 0);
+const snap = ref(true); // snap retime drags to the 1 s grid
+const saving = ref(false);
+const saveBanner = ref<string | null>(null);
+const saveError = ref<string | null>(null);
+const saveErrors = ref<string[] | null>(null);
+const reloadDialog = ref(false);
+
+const loadedModelJson = ref<string>('null');
+const scriptHash = ref<string | null>(null);
+
+const dirty = computed(
+  () => store.value !== null && canonicalJson(store.value.model) !== loadedModelJson.value,
+);
+const blockingUnknown = computed(() => store.value?.allUnacceptedUnknownKeys() ?? []);
+const canSave = computed(
+  () => store.value !== null && dirty.value && blockingUnknown.value.length === 0 && !saving.value,
+);
+
+const selectedId = computed(() => {
+  const sel = selection.value;
+  if (!sel) return null;
+  if (sel.kind === 'scene') return `scene:${sel.sceneIndex}`;
+  if (sel.kind === 'action') return `a:${sel.sceneIndex}:${sel.actionIndex}`;
+  return null;
+});
 const playheadMs = ref(0);
 
 const totalMs = computed(() => {
-  const model = state.value?.script?.model;
+  const model = store.value?.model ?? state.value?.script?.model;
   return model ? buildTimeline(model).totalMs : 0;
 });
 
@@ -49,10 +85,82 @@ onMounted(async () => {
   try {
     state.value = await api.state();
     await refreshRuns();
+    loadStore();
   } catch (e) {
     loadError.value = (e as Error).message;
   }
 });
+
+/** Create the authoring store when a pure-data script is loaded. */
+function loadStore(): void {
+  const info = state.value?.script;
+  if (info && !info.lossy) {
+    store.value = new EditorStore(info.model);
+    loadedModelJson.value = canonicalJson(info.model);
+    scriptHash.value = info.hash;
+  } else {
+    store.value = null;
+  }
+}
+
+function onSelect(clip: Clip | null): void {
+  if (!clip) {
+    selection.value = null;
+    return;
+  }
+  if (clip.kind === 'action') {
+    selection.value = {
+      kind: 'action',
+      sceneIndex: clip.sceneIndex,
+      actionIndex: clip.actionIndex,
+    };
+  } else if (clip.kind === 'card') {
+    // Cards are script-meta fields (titleCard/endCard) — select meta.
+    selection.value = { kind: 'meta' };
+  } else {
+    selection.value = { kind: 'meta' };
+  }
+}
+
+async function save(): Promise<void> {
+  if (!store.value || !canSave.value || !scriptHash.value) return;
+  saving.value = true;
+  saveBanner.value = null;
+  saveError.value = null;
+  saveErrors.value = null;
+  try {
+    const res = await api.save(store.value.model, scriptHash.value);
+    scriptHash.value = res.hash;
+    loadedModelJson.value = canonicalJson(store.value.model);
+    saveBanner.value = 'Saved — TypeScript regenerated.';
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      reloadDialog.value = true;
+    } else if (e instanceof ApiError) {
+      saveError.value = e.message;
+      saveErrors.value = e.errors ?? null;
+    } else {
+      saveError.value = (e as Error).message;
+    }
+  } finally {
+    saving.value = false;
+  }
+}
+
+function reloadFromDisk(): void {
+  location.reload();
+}
+
+function discardLocalEdits(): void {
+  reloadDialog.value = false;
+  state.value = null;
+  // Re-fetch state and rebuild the store from what is on disk.
+  void (async () => {
+    state.value = await api.state();
+    await refreshRuns();
+    loadStore();
+  })();
+}
 
 async function startRecord(stills = false): Promise<void> {
   if (!state.value?.script || running.value) return;
@@ -101,7 +209,17 @@ function onScrub(ms: number): void {
 
 <template>
   <div class="app">
-    <HeaderBar :state="state" :total-ms="totalMs" :running="running" @record="startRecord(false)" />
+    <HeaderBar
+      :state="state"
+      :total-ms="totalMs"
+      :running="running"
+      :editable="store !== null"
+      :dirty="dirty"
+      :can-save="canSave"
+      :saving="saving"
+      @record="startRecord(false)"
+      @save="save"
+    />
 
     <nav class="tabs">
       <button
@@ -114,7 +232,21 @@ function onScrub(ms: number): void {
         {{ t[0].toUpperCase() + t.slice(1) }}
       </button>
       <span class="zoom">zoom {{ zoomPx }} px/s</span>
+      <label v-if="store" class="snap-toggle" title="Snap retiming drags to the 1 s grid">
+        <input v-model="snap" type="checkbox" /> snap 1s
+      </label>
+      <span v-if="saveBanner" class="save-banner ok">{{ saveBanner }}</span>
+      <span v-if="saveError" class="save-banner err">
+        {{ saveError }}
+        <button v-if="saveErrors" class="link" @click="saveErrors = null">dismiss</button>
+      </span>
     </nav>
+    <div v-if="saveErrors && saveErrors.length" class="validation-panel">
+      <p class="validation-title">Save refused — fix these and save again:</p>
+      <ul>
+        <li v-for="(err, i) in saveErrors" :key="i" class="mono">{{ err }}</li>
+      </ul>
+    </div>
 
     <div class="workarea">
       <main class="main">
@@ -134,13 +266,18 @@ function onScrub(ms: number): void {
             <p>Record still works. Editable scripts are pure-data defineScript object literals.</p>
           </div>
 
-          <template v-else-if="state.script">
+          <template v-else-if="state.script && store">
             <TimelineTab
               v-show="tab === 'timeline'"
-              :model="state.script.model"
+              :model="store.model"
+              :version="version"
               :playhead-ms="playheadMs"
               :selected-id="selectedId"
-              @select="selected = $event"
+              :selection="selection"
+              :snap="snap"
+              :store="store"
+              @select="onSelect"
+              @select-scene="selection = $event"
               @scrub="onScrub"
             />
             <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
@@ -171,7 +308,22 @@ function onScrub(ms: number): void {
         />
       </main>
 
-      <Inspector :clip="selected" />
+      <Inspector :store="store" :selection="selection" :version="version" />
+    </div>
+
+    <div v-if="reloadDialog" class="dialog-backdrop">
+      <div class="dialog">
+        <h3>File changed on disk</h3>
+        <p>
+          The script file was modified outside this editor since you loaded it. Saving over it would
+          discard those changes.
+        </p>
+        <div class="dialog-actions">
+          <button class="btn" @click="reloadDialog = false">Keep editing</button>
+          <button class="btn primary" @click="reloadFromDisk">Reload from disk</button>
+          <button class="btn" @click="discardLocalEdits">Discard my edits</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

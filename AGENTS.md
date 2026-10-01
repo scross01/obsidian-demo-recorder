@@ -6,16 +6,16 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 
 ## Commands (run these, don't guess)
 
-| gate | command | baseline (current) |
-|---|---|---|
-| tests | `npm test` | 196 pass + 3 skipped, ~8 s |
-| types | `npm run typecheck` | clean (src + tests + e2e) |
-| lint | `npm run lint` | **0 errors** gate (60 warnings tolerated; src + tests + e2e) |
-| build | `npm run build` | tsup → `dist/` |
-| dev CLI | `npm run dev -- <args>` | tsx `src/cli.ts` |
-| docs build | `npm run build:docs` | VitePress → `docs/.vitepress/dist/` |
-| e2e | `ODR_E2E=1 npm run test:e2e` | opt-in; needs Obsidian + ffmpeg + build; CDP port 9344 |
-| validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver |
+| gate              | command                                             | baseline (current)                                           |
+| ----------------- | --------------------------------------------------- | ------------------------------------------------------------ |
+| tests             | `npm test`                                          | 196 pass + 3 skipped, ~8 s                                   |
+| types             | `npm run typecheck`                                 | clean (src + tests + e2e)                                    |
+| lint              | `npm run lint`                                      | **0 errors** gate (60 warnings tolerated; src + tests + e2e) |
+| build             | `npm run build`                                     | tsup → `dist/`                                               |
+| dev CLI           | `npm run dev -- <args>`                             | tsx `src/cli.ts`                                             |
+| docs build        | `npm run build:docs`                                | VitePress → `docs/.vitepress/dist/`                          |
+| e2e               | `ODR_E2E=1 npm run test:e2e`                        | opt-in; needs Obsidian + ffmpeg + build; CDP port 9344       |
+| validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver                                |
 
 CI (`.github/workflows/ci.yml`) and the optional pre-commit hook (`.githooks/`) are **planned, not yet present** — see `plans/008-ci-baseline.md` (TODO). Don't claim them until that plan lands.
 
@@ -33,14 +33,17 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
     → vault.ts     temp vault fixtures
   editor.ts → localhost server + SSE → dist/editor SPA (editor/);
               record-CLI spawning + read-only stills/manifest review (127.0.0.1 only)
+  editor-schema.ts  hand-written FieldSpec table per action type (Record over the union);
+                    validateScriptModel + canonicalJson power the save path
+  codegen.ts        model → TypeScript source (ts.factory + prettier), the editor's SAVE
   load-script.ts  tsx subprocess; findToolRoot walks up to package.json;
                   bare `obsidian-demo-recorder` → dist/index.js (src/index.ts fallback)
 ```
 
 ## Invariants (violating these is a bug)
 
-1. **Recording order:** themes/plugins install → layout reset → inject chrome → paint title card → 200 ms paint wait → `startRecording()` → `waitForTitleCard` (holds *and removes* the card). Setup must never appear in the video; never reorder this sequence (guarded by `tests/record.test.ts`).
-2. **`page.evaluate` bodies:** do not **reference** helpers from module scope — esbuild/tsx `__name` wrapping makes them undefined in the browser. Declarations *inside* the callback are safe (`src/cursor-dom.ts` ships `function frame` this way); `src/targeting.ts` keeps its body free of both (see its comment).
+1. **Recording order:** themes/plugins install → layout reset → inject chrome → paint title card → 200 ms paint wait → `startRecording()` → `waitForTitleCard` (holds _and removes_ the card). Setup must never appear in the video; never reorder this sequence (guarded by `tests/record.test.ts`).
+2. **`page.evaluate` bodies:** do not **reference** helpers from module scope — esbuild/tsx `__name` wrapping makes them undefined in the browser. Declarations _inside_ the callback are safe (`src/cursor-dom.ts` ships `function frame` this way); `src/targeting.ts` keeps its body free of both (see its comment).
 3. **Chrome obeys `DESIGN.md`:** Obsidian CSS vars first, obsidian.md literals only as fallbacks; blue = left click, green = right click; no second palette. Docs site has its own `docs/DESIGN.md`.
 4. **Natural movement math lives only in `src/movement.ts`** — the DOM cursor and the Playwright mouse consume the same `PathPoint[]`.
 5. **Scripts are deterministic:** delay defaults (action 300 ms / scene 1000 ms) are part of a demo's look — change them via `--action-delay` / `--scene-delay`, never by editing defaults.

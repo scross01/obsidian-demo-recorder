@@ -1,0 +1,57 @@
+import { defineScript } from 'obsidian-demo-recorder';
+
+export default defineScript({
+  id: 'every-field-kind',
+  title: 'Every Field Kind',
+  format: 'gif',
+  width: 800,
+  height: 600,
+  fps: 24,
+  scenes: [
+    {
+      id: 'kinds',
+      name: 'Every kind',
+      narration: 'exercises string, text, number, boolean, select, selector, raw',
+      duration: 2.5,
+      backgroundColor: '#1c1c22',
+      actions: [
+        { type: 'type', text: 'hello world', selector: '.cm-content', delay: 40 },
+        { type: 'press', key: 'mod+s', repeat: 2 },
+        {
+          type: 'click',
+          selector: '.nav-file',
+          text: 'Note',
+          scope: '.workspace',
+          description: 'open',
+          offset: { x: 3, y: -4 },
+        },
+        { type: 'mouse-click', x: 10, y: 20, button: 'right', movement: 'natural', duration: 450 },
+        {
+          type: 'mouse-move',
+          x: 1,
+          y: 2,
+          selector: '.pane',
+          steps: 12,
+          movement: 'linear',
+          duration: 250,
+        },
+        { type: 'move-cursor-to', selector: '.status-bar', offset: { x: -1, y: 0 }, duration: 200 },
+        { type: 'scroll', selector: '.markdown-preview', direction: 'down', amount: 400 },
+        { type: 'drag', from: '.a', to: { x: 10, y: -20 }, steps: 25 },
+        { type: 'transition', style: 'dissolve', duration: 0.5 },
+        { type: 'toggle-view', mode: 'preview' },
+        { type: 'focus-sidebar', side: 'right' },
+        {
+          type: 'screenshot',
+          name: 'shot',
+          id: 'shot-one',
+          format: 'jpeg',
+          quality: 80,
+          padding: { top: 4, bottom: 8, left: 2, right: 6 },
+        },
+        { type: 'wait-for', selector: '.cm-editor', timeout: 5000 },
+        { type: 'evaluate', fn: 'return 1 + 1;', description: 'sanity' },
+      ],
+    },
+  ],
+});

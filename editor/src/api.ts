@@ -11,6 +11,8 @@ export interface EditorScriptInfo {
   lossyReason?: string;
   lossyLine?: number;
   scriptPath: string;
+  /** sha256 of the raw script file content — If-Match guard for the save. */
+  hash: string;
 }
 
 export interface EditorState {
@@ -98,4 +100,37 @@ export const api = {
       throw new Error(String(body.error ?? res.status));
     }
   },
+
+  /**
+   * PUT /api/model (plan 035): the save. Throws ApiError carrying the HTTP
+   * status so the caller can distinguish the 409 file-changed-on-disk dialog
+   * from a 400 validation refusal (which carries the server's error list).
+   */
+  save: async (model: VideoScript, hash: string): Promise<{ ok: true; hash: string }> => {
+    const res = await fetch('/api/model', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, hash }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new ApiError(
+        String(body.error ?? res.status),
+        res.status,
+        body.errors as string[] | undefined,
+      );
+    }
+    return body as { ok: true; hash: string };
+  },
 };
+
+/** Error with the HTTP status attached (409 → reload dialog, 400 → error list). */
+export class ApiError extends Error {
+  status: number;
+  errors?: string[];
+  constructor(message: string, status: number, errors?: string[]) {
+    super(message);
+    this.status = status;
+    this.errors = errors;
+  }
+}

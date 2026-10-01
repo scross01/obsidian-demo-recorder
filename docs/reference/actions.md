@@ -2,6 +2,7 @@
 
 Every action type available in the scripting DSL, with full parameter documentation.
 
+Every action documented here is form-editable in the [visual editor](/editor) — its inspector form is generated from the same schema.
 ## Text Input
 
 ### `type`

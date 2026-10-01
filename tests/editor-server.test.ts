@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { startEditorServer, type EditorServer } from '../src/commands/editor.js';
 import type { VideoScript } from '../src/types.js';
@@ -318,5 +319,184 @@ describe('editor server (plan 034)', () => {
     const fx = makeFixture();
     const s = await start({ cwd: fx.root, editorDistDir: fx.root });
     expect((s.server.address() as { address: string }).address).toBe('127.0.0.1');
+  });
+});
+
+/**
+ * PUT /api/model (plan 035 Step 4): the save pipeline. These tests use the
+ * REAL script loader (the semantic round-trip guarantee is the write path —
+ * faking it would prove nothing), so each save spawns one tsx subprocess.
+ */
+describe('editor server save endpoint (plan 035)', () => {
+  const servers: EditorServer[] = [];
+
+  afterEach(async () => {
+    while (servers.length) {
+      await servers.pop()?.close();
+    }
+  });
+
+  async function start(opts: Parameters<typeof startEditorServer>[0]): Promise<EditorServer> {
+    const server = await startEditorServer({ port: 0, ...opts });
+    servers.push(server);
+    return server;
+  }
+
+  const base = (s: EditorServer) => `http://127.0.0.1:${s.port}`;
+
+  function currentHash(fx: ReturnType<typeof makeFixture>): string {
+    return crypto.createHash('sha256').update(fs.readFileSync(fx.scriptPath, 'utf8')).digest('hex');
+  }
+
+  async function save(
+    s: EditorServer,
+    model: unknown,
+    hash: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await fetch(`${base(s)}/api/model`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, hash }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it('GET /api/state exposes the script hash (If-Match guard input)', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const body = await (await fetch(`${base(s)}/api/state`)).json();
+    expect(body.script.hash).toBe(currentHash(fx));
+  });
+
+  it('happy save: file content is regenerated, semantic model is stable, hash advances', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const stateBefore = await (await fetch(`${base(s)}/api/state`)).json();
+    const model = stateBefore.script.model as VideoScript;
+    (model.scenes[0].actions[0] as { ms: number }).ms = 750;
+
+    const before = fs.readFileSync(fx.scriptPath, 'utf8');
+    const { status, body } = await save(s, model, currentHash(fx));
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+
+    const after = fs.readFileSync(fx.scriptPath, 'utf8');
+    expect(after).not.toBe(before);
+    expect(after).toContain("id: 'demo'");
+    expect(after).toContain('ms: 750');
+    expect(after).toContain("import { defineScript } from 'obsidian-demo-recorder';");
+    // No temp files left behind.
+    expect(fs.readdirSync(fx.root).filter((f) => f.includes('editor-save'))).toEqual([]);
+
+    const stateAfter = await (await fetch(`${base(s)}/api/state`)).json();
+    expect(stateAfter.script.hash).toBe((body as { hash: string }).hash);
+    expect(stateAfter.script.hash).not.toBe(stateBefore.script.hash);
+    // Semantic model: reload the saved file through the same loader → same model.
+    const reloaded = await (await fetch(`${base(s)}/api/state`)).json();
+    expect(reloaded.script.model.scenes[0].actions[0].ms).toBe(750);
+  });
+
+  it('stale hash → 409 "file changed on disk — reload", nothing written', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const posted = model();
+    (posted.scenes[0].actions[0] as { ms: number }).ms = 900;
+    const { status, body } = await save(s, posted, 'deadbeef');
+    expect(status).toBe(409);
+    expect((body as { error: string }).error).toContain('file changed on disk');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('invalid model → 400 with the validator error list, nothing written', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const bad = model();
+    delete (bad.scenes[0].actions[0] as { ms?: number }).ms;
+    const { status, body } = await save(s, bad, currentHash(fx));
+    expect(status).toBe(400);
+    expect((body as { errors: string[] }).errors.some((e) => e.includes('ms'))).toBe(true);
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('non-finite number in an unknown key → 500 (codegen no-write path)', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    // 1e999 pastes as Infinity through JSON.parse — past structural
+    // validation (unknown keys are allowed), codegen refuses it and NOTHING
+    // is written. The body is hand-built because JSON.stringify nulls Infinity.
+    const modelJson = JSON.stringify(model()).replace(/\}$/, ', "customMeta": { "big": 1e999 } }');
+    const raw = `{"model": ${modelJson}, "hash": "${currentHash(fx)}"}`;
+    const res = await fetch(`${base(s)}/api/model`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: raw,
+    });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain('nothing was written');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('round-trip mismatch → 500, nothing written (semantic guarantee)', async () => {
+    const fx = makeFixture();
+    // The loader behaves for the initial state but mutates the model when the
+    // server loads back the temp save file — the guard must refuse.
+    const tamperedLoader = (resolvedPath: string): VideoScript => {
+      const m = model();
+      if (resolvedPath.includes('editor-save')) {
+        (m.scenes[0].actions[0] as { ms: number }).ms = 12345678;
+      }
+      return m;
+    };
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: tamperedLoader,
+      editorDistDir: fx.root,
+    });
+    const { status, body } = await save(s, model(), currentHash(fx));
+    expect(status).toBe(500);
+    expect((body as { error: string }).error).toContain('round-trip mismatch');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+    expect(fs.readdirSync(fx.root).filter((f) => f.includes('editor-save'))).toEqual([]);
+  });
+
+  it('unknown keys are preserved verbatim through the save', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const m = model() as unknown as Record<string, unknown>;
+    m.customMeta = { editedBy: 'hand', version: 3 };
+    (m.scenes as Array<Record<string, unknown>>)[0].planningNotes = 'keep this';
+    const { status } = await save(s, m, currentHash(fx));
+    expect(status).toBe(200);
+    const after = fs.readFileSync(fx.scriptPath, 'utf8');
+    expect(after).toContain("customMeta: { editedBy: 'hand', version: 3 }");
+    expect(after).toContain("planningNotes: 'keep this'");
+  });
+
+  it('lossy (macro) script → 403 read-only even with a valid hash', async () => {
+    const fx = makeFixture(MACRO_SCRIPT);
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const refused = await save(s, model(), 'x');
+    expect(refused.status).toBe(403);
+    expect((refused.body as { error: string }).error).toContain('read-only');
+  });
+
+  it('missing hash → 400; no script loaded → 400', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const noHash = await fetch(`${base(s)}/api/model`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model() }),
+    });
+    expect(noHash.status).toBe(400);
+  });
+
+  it('no script loaded → 400', async () => {
+    const fx = makeFixture();
+    const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+    const { status } = await save(s, model(), 'x');
+    expect(status).toBe(400);
   });
 });

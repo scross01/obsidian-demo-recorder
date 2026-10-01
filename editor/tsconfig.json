@@ -16,6 +16,7 @@
     "src/**/*.vue",
     "../src/action-summary.ts",
     "../src/action-duration.ts",
+    "../src/editor-schema.ts",
     "../src/types.ts"
   ]
 }

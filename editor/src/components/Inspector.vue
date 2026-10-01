@@ -1,76 +1,540 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { Clip } from '../timeline';
-import { timecode } from '../timeline';
-
-const props = defineProps<{ clip: Clip | null }>();
+import { computed, ref, watch } from 'vue';
+import { estimateActionMs } from '../../../src/action-duration.js';
+import {
+  ACTION_FIELDS,
+  ACTION_GROUPS,
+  SCENE_FIELDS,
+  SCRIPT_META_FIELDS,
+  defaultAction,
+  type FieldSpec,
+} from '../../../src/editor-schema.js';
+import type { EditorStore, Selection } from '../store';
 
 /**
- * Read-only inspector (plan 034): shows the selected clip's action fields.
- * Plan 035 replaces these read-only boxes with the schema form.
+ * Schema-driven inspector (plan 035, Design decision 6): the selected clip's
+ * form is generated from the FieldSpec table; scene fields when a track
+ * header is selected; script meta (incl. setup vault files) when nothing is
+ * selected. Unknown keys surface as a JSON drawer that blocks save until
+ * removed or accepted ("keep as-is — emitted verbatim").
  */
 
-const title = computed(() => {
-  const clip = props.clip;
-  if (!clip) return null;
-  if (clip.action) return clip.action.type;
-  return clip.kind === 'card' ? 'card' : clip.kind;
+const props = defineProps<{
+  store: EditorStore | null;
+  selection: Selection;
+  version: number;
+}>();
+
+const emit = defineEmits<{ navigate: [selection: Selection] }>();
+
+// ── Context (kicker) ──────────────────────────────────────────────────────
+
+const sel = computed(() => {
+  void props.version;
+  return props.selection;
 });
 
-const context = computed(() => {
-  const clip = props.clip;
-  if (!clip) return null;
-  const parts: string[] = [];
-  if (clip.sceneIndex >= 0) parts.push(`SC ${clip.sceneIndex + 1}`);
-  if (clip.actionIndex >= 0) parts.push(`ACT ${clip.actionIndex + 1}`);
-  parts.push(`~${(clip.durationMs / 1000).toFixed(1)}s`);
-  parts.push(timecode(clip.startMs));
+const kicker = computed(() => {
+  const s = sel.value;
+  if (!props.store || !s) return ['SCRIPT'];
+  if (s.kind === 'meta') return ['SCRIPT'];
+  if (s.kind === 'scene')
+    return [`SC ${s.sceneIndex + 1}`, `${props.store.scene(s.sceneIndex).actions.length} actions`];
+  const parts = [`SC ${s.sceneIndex + 1}`, `ACT ${s.actionIndex + 1}`];
+  const ms = estimateActionMs(props.store.action(s.sceneIndex, s.actionIndex));
+  parts.push(`${(ms / 1000).toFixed(1)}s`);
   return parts;
 });
 
-/** Primitive fields of the action object, in declaration order. */
-const fields = computed<Array<{ key: string; value: string }>>(() => {
-  const clip = props.clip;
-  if (!clip) return [];
-  if (clip.action) {
-    return Object.entries(clip.action)
-      .filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
-      .map(([key, value]) => ({ key, value: String(value) }));
-  }
-  return [
-    { key: 'label', value: clip.label },
-    { key: 'starts at', value: timecode(clip.startMs) },
-  ];
+const actionType = computed(() => {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return null;
+  return props.store.action(s.sceneIndex, s.actionIndex).type;
 });
+
+// ── Dotted get/set for script-meta fields ─────────────────────────────────
+
+function getDotted(obj: Record<string, unknown>, key: string): unknown {
+  let node: unknown = obj;
+  for (const part of key.split('.')) {
+    if (!node || typeof node !== 'object') return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return node;
+}
+
+const modelObj = computed(() => props.store?.model as unknown as Record<string, unknown>);
+
+function metaValue(key: string): unknown {
+  return modelObj.value ? getDotted(modelObj.value, key) : undefined;
+}
+
+function sceneValue(key: string): unknown {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'scene') return undefined;
+  return (props.store.scene(s.sceneIndex) as unknown as Record<string, unknown>)[key];
+}
+
+function actionValue(key: string): unknown {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return undefined;
+  return (props.store.action(s.sceneIndex, s.actionIndex) as unknown as Record<string, unknown>)[
+    key
+  ];
+}
+
+// ── Field editing ─────────────────────────────────────────────────────────
+
+/** Local state for `raw` JSON textareas and per-field inline errors. */
+const rawText = ref<Record<string, string>>({});
+const fieldErrors = ref<Record<string, string>>({});
+
+watch(sel, () => {
+  rawText.value = {};
+  fieldErrors.value = {};
+});
+
+function rawKey(prefix: string, field: FieldSpec): string {
+  return `${prefix}:${field.key}`;
+}
+
+function rawTextFor(prefix: string, field: FieldSpec, value: unknown): string {
+  const k = rawKey(prefix, field);
+  if (!(k in rawText.value)) {
+    rawText.value[k] = value === undefined ? '' : JSON.stringify(value, null, 2);
+  }
+  return rawText.value[k];
+}
+
+function fieldError(key: string): string | null {
+  return fieldErrors.value[key] ?? null;
+}
+
+const fieldList = computed<
+  Array<{ field: FieldSpec; value: unknown; prefix: string; error: string | null }>
+>(() => {
+  const s = sel.value;
+  if (!props.store) return [];
+  if (s?.kind === 'action' && actionType.value) {
+    const prefix = `a:${s.sceneIndex}:${s.actionIndex}`;
+    return ACTION_FIELDS[actionType.value].map((field) => ({
+      field,
+      value: actionValue(field.key),
+      prefix,
+      error: fieldError(`${prefix}:${field.key}`),
+    }));
+  }
+  if (s?.kind === 'scene') {
+    const prefix = `scene:${s.sceneIndex}`;
+    return SCENE_FIELDS.map((field) => ({
+      field,
+      value: sceneValue(field.key),
+      prefix,
+      error: fieldError(`${prefix}:${field.key}`),
+    }));
+  }
+  return SCRIPT_META_FIELDS.map((field) => ({
+    field,
+    value: metaValue(field.key),
+    prefix: 'meta',
+    error: fieldError(`meta:${field.key}`),
+  }));
+});
+
+function isMeta(): boolean {
+  const s = sel.value;
+  return !s || s.kind === 'meta';
+}
+
+function applyValue(field: FieldSpec, value: unknown): void {
+  // "Nothing selected" IS the script-meta selection (decision 6).
+  const s = sel.value ?? { kind: 'meta' as const };
+  if (!props.store) return;
+  const patch = { [field.key]: value };
+  if (s.kind === 'action') props.store.patchAction(s.sceneIndex, s.actionIndex, patch);
+  else if (s.kind === 'scene') props.store.patchScene(s.sceneIndex, patch);
+  else props.store.patchMeta(patch);
+}
+
+function prefixFor(): string {
+  const s = sel.value;
+  if (!s) return 'meta';
+  if (s.kind === 'action') return `a:${s.sceneIndex}:${s.actionIndex}`;
+  if (s.kind === 'scene') return `scene:${s.sceneIndex}`;
+  return 'meta';
+}
+
+/** Set-or-delete semantics: optional empty string clears the key. */
+function commitField(field: FieldSpec, raw: string): void {
+  if (!props.store) return;
+  const errKey = `${prefixFor()}:${field.key}`;
+
+  if (field.kind === 'raw') {
+    const text = raw.trim();
+    if (text === '') {
+      if (field.optional) {
+        applyValue(field, undefined);
+        delete fieldErrors.value[errKey];
+        return;
+      }
+      fieldErrors.value[errKey] = 'required';
+      return;
+    }
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      applyValue(field, parsed);
+      delete fieldErrors.value[errKey];
+    } catch (e) {
+      fieldErrors.value[errKey] = `invalid JSON: ${(e as Error).message}`;
+    }
+    return;
+  }
+
+  if (field.kind === 'number') {
+    const n = Number(raw);
+    if (raw === '' || !Number.isFinite(n)) {
+      if (field.optional) {
+        applyValue(field, undefined);
+        delete fieldErrors.value[errKey];
+      } else {
+        fieldErrors.value[errKey] = 'required number';
+      }
+      return;
+    }
+    applyValue(field, n);
+    delete fieldErrors.value[errKey];
+    return;
+  }
+
+  if (field.kind === 'select') {
+    if (raw === '') {
+      if (field.optional) applyValue(field, undefined);
+      else fieldErrors.value[errKey] = 'required';
+      return;
+    }
+    applyValue(field, raw);
+    delete fieldErrors.value[errKey];
+    return;
+  }
+
+  // string / text / selector
+  if (raw === '') {
+    if (field.optional) {
+      applyValue(field, undefined);
+      delete fieldErrors.value[errKey];
+    } else {
+      applyValue(field, '');
+      fieldErrors.value[errKey] = `required — save is refused while this is empty`;
+    }
+    return;
+  }
+  applyValue(field, raw);
+  delete fieldErrors.value[errKey];
+}
+
+/** Map a FieldKind to the control to render. */
+function controlKind(field: FieldSpec): string {
+  if (field.kind === 'text' || field.kind === 'raw') return 'textarea';
+  if (field.kind === 'select') return 'select';
+  return 'input';
+}
+
+// ── Unknown keys drawer ───────────────────────────────────────────────────
+
+const unknownDrawerOpen = ref(false);
+const unknownKeys = computed(() => {
+  void props.version;
+  if (!props.store) return [];
+  return props.store.unknownKeysAt(sel.value);
+});
+const unacceptedUnknown = computed(() => {
+  void props.version;
+  if (!props.store) return [];
+  return props.store.unacceptedUnknownKeys(sel.value);
+});
+
+function removeUnknownKey(key: string): void {
+  const s = sel.value ?? { kind: 'meta' as const };
+  if (!props.store) return;
+  if (s.kind === 'action')
+    props.store.patchAction(s.sceneIndex, s.actionIndex, { [key]: undefined });
+  else if (s.kind === 'scene') props.store.patchScene(s.sceneIndex, { [key]: undefined });
+  else props.store.patchMeta({ [key]: undefined });
+}
+
+function acceptUnknown(): void {
+  props.store?.acceptUnknownAt(sel.value);
+}
+
+// ── Move / duplicate / delete (decisions 5 + 7) ───────────────────────────
+
+function moveWithin(delta: -1 | 1): void {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return;
+  const to = s.actionIndex + delta;
+  if (to < 0 || to >= props.store.scene(s.sceneIndex).actions.length) return;
+  props.store.moveAction(
+    { sceneIndex: s.sceneIndex, actionIndex: s.actionIndex },
+    { sceneIndex: s.sceneIndex, actionIndex: to },
+  );
+  emit('navigate', { kind: 'action', sceneIndex: s.sceneIndex, actionIndex: to });
+}
+
+function moveAcross(delta: -1 | 1): void {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return;
+  const target = s.sceneIndex + delta;
+  if (target < 0 || target >= props.store.model.scenes.length) return;
+  const index = Math.min(s.actionIndex, props.store.scene(target).actions.length);
+  props.store.moveAction(
+    { sceneIndex: s.sceneIndex, actionIndex: s.actionIndex },
+    { sceneIndex: target, actionIndex: index },
+  );
+  emit('navigate', { kind: 'action', sceneIndex: target, actionIndex: index });
+}
+
+function duplicate(): void {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return;
+  const newIndex = props.store.duplicateAction(s.sceneIndex, s.actionIndex);
+  emit('navigate', { kind: 'action', sceneIndex: s.sceneIndex, actionIndex: newIndex });
+}
+
+function deleteAction(): void {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return;
+  props.store.deleteAction(s.sceneIndex, s.actionIndex);
+  emit('navigate', null);
+}
+
+function duplicateCopyId(): string | null {
+  const s = sel.value;
+  if (!props.store || s?.kind !== 'action') return null;
+  const action = props.store.action(s.sceneIndex, s.actionIndex) as { id?: string };
+  return typeof action.id === 'string' ? props.store.nextCopyId(action.id) : null;
+}
+
+// ── Add action (grouped type picker, mirroring docs/reference/actions.md) ─
+
+const pickerOpen = ref(false);
+
+function addOf(type: keyof typeof ACTION_FIELDS): void {
+  const s = sel.value;
+  if (!props.store) return;
+  const sceneIndex = s?.kind === 'scene' ? s.sceneIndex : s?.kind === 'action' ? s.sceneIndex : 0;
+  const index = props.store.scene(sceneIndex).actions.length;
+  props.store.insertAction(sceneIndex, index, defaultAction(type));
+  pickerOpen.value = false;
+  emit('navigate', { kind: 'action', sceneIndex, actionIndex: index });
+}
+
+// ── Setup: vault.files textareas; other setup keys read-only ──────────────
+
+const setupOtherKeys = computed(() => {
+  void props.version;
+  const setup = modelObj.value?.setup as Record<string, unknown> | undefined;
+  if (!setup) return [];
+  return Object.keys(setup).filter((k) => k !== 'vault');
+});
+
+/** The type cast lives in script — `<unknown>` inside a template mustache parses as HTML. */
+function setupValueJson(key: string): string {
+  const setup = modelObj.value?.setup as Record<string, unknown> | undefined;
+  return JSON.stringify(setup?.[key], null, 2);
+}
+
+function vaultFiles(): Array<{ path: string; content: string }> {
+  return props.store?.vaultFiles() ?? [];
+}
+
+function onVaultPath(i: number, value: string): void {
+  props.store?.patchVaultFile(i, { path: value });
+}
+function onVaultContent(i: number, value: string): void {
+  props.store?.patchVaultFile(i, { content: value });
+}
 </script>
 
 <template>
   <aside class="inspector">
-    <template v-if="clip">
-      <h2>
-        {{ title
-        }}<template v-if="clip.action && ('id' in clip.action || 'name' in clip.action)">
-          —
-          {{
-            (clip.action as { id?: string; name?: string }).id ??
-            (clip.action as { id?: string; name?: string }).name
-          }}
-        </template>
-      </h2>
-      <p class="context">
-        <template v-for="(part, i) in context" :key="i">
-          <span :class="{ t: i === context!.length - 1 }">{{ part }}</span>
-          <template v-if="i < context!.length - 1"> · </template>
+    <template v-if="store">
+      <p class="kicker mono">
+        <template v-for="(part, i) in kicker" :key="i">
+          <span>{{ part }}</span>
+          <template v-if="i < kicker.length - 1"> · </template>
         </template>
       </p>
 
-      <div v-for="field in fields" :key="field.key" class="field">
-        <label>{{ field.key.toUpperCase() }}</label>
-        <input type="text" :value="field.value" readonly disabled />
+      <!-- Schema form -->
+      <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
+        <label>
+          {{ entry.field.label.toUpperCase() }}
+          <em v-if="entry.field.optional" class="opt">opt</em>
+        </label>
+
+        <select
+          v-if="controlKind(entry.field) === 'select'"
+          :value="entry.value === undefined ? '' : String(entry.value)"
+          @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
+        >
+          <option v-if="entry.field.optional" value="">—</option>
+          <option v-for="opt in entry.field.options" :key="opt" :value="opt">{{ opt }}</option>
+        </select>
+
+        <textarea
+          v-else-if="controlKind(entry.field) === 'textarea'"
+          :class="{ 'raw-err': entry.error }"
+          :value="
+            entry.field.kind === 'raw'
+              ? rawTextFor(entry.prefix, entry.field, entry.value)
+              : String(entry.value ?? '')
+          "
+          rows="2"
+          @change="commitField(entry.field, ($event.target as HTMLTextAreaElement).value)"
+          @input="
+            entry.field.kind === 'raw' &&
+            (rawText[rawKey(entry.prefix, entry.field)] = (
+              $event.target as HTMLTextAreaElement
+            ).value)
+          "
+        />
+
+        <input
+          v-else-if="entry.field.kind === 'number'"
+          type="number"
+          step="any"
+          :value="entry.value === undefined ? '' : Number(entry.value)"
+          @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+        />
+
+        <input
+          v-else
+          type="text"
+          :class="{ 'raw-err': entry.error }"
+          :value="entry.value === undefined ? '' : String(entry.value)"
+          @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+        />
+
+        <p v-if="entry.error" class="field-error">{{ entry.error }}</p>
+        <p v-else-if="entry.field.help" class="field-help">{{ entry.field.help }}</p>
       </div>
 
-      <p class="hint">Read-only preview — editing lands in the next iteration.</p>
+      <p v-if="sel?.kind === 'action' && ACTION_FIELDS[actionType!]?.length === 0" class="hint">
+        This action has no editable fields.
+      </p>
+
+      <!-- Unknown keys drawer (decision 6) -->
+      <div v-if="unknownKeys.length" class="unknown-drawer">
+        <button class="drawer-toggle" @click="unknownDrawerOpen = !unknownDrawerOpen">
+          unknown keys ({{ unknownKeys.length }}) — {{ unacceptedUnknown.length }} block save
+          <span class="chev">{{ unknownDrawerOpen ? '▾' : '▸' }}</span>
+        </button>
+        <div v-if="unknownDrawerOpen" class="drawer-body">
+          <div v-for="entry in unknownKeys" :key="entry.key" class="unknown-entry">
+            <div class="unknown-head">
+              <span class="mono">{{ entry.key }}</span>
+              <button class="btn-mini danger" @click="removeUnknownKey(entry.key)">remove</button>
+            </div>
+            <pre class="mono">{{ JSON.stringify(entry.value, null, 2) }}</pre>
+          </div>
+          <p v-if="unacceptedUnknown.length" class="hint">
+            These keys are not in the schema. Remove them, or keep them — they are emitted verbatim
+            on save.
+          </p>
+          <button v-if="unacceptedUnknown.length" class="btn" @click="acceptUnknown">
+            keep as-is — emitted verbatim
+          </button>
+        </div>
+      </div>
+
+      <!-- Action move / duplicate / delete (decisions 5 + 7) -->
+      <div v-if="sel?.kind === 'action'" class="op-row">
+        <button
+          class="btn-mini"
+          title="Move up in track (↑)"
+          :disabled="sel.actionIndex === 0"
+          @click="moveWithin(-1)"
+        >
+          ↑
+        </button>
+        <button
+          class="btn-mini"
+          title="Move down in track (↓)"
+          :disabled="sel.actionIndex >= store.scene(sel.sceneIndex).actions.length - 1"
+          @click="moveWithin(1)"
+        >
+          ↓
+        </button>
+        <button
+          class="btn-mini"
+          title="Move to previous scene (⇧↑)"
+          :disabled="sel.sceneIndex === 0"
+          @click="moveAcross(-1)"
+        >
+          ⇧↑
+        </button>
+        <button
+          class="btn-mini"
+          title="Move to next scene (⇧↓)"
+          :disabled="sel.sceneIndex >= store.model.scenes.length - 1"
+          @click="moveAcross(1)"
+        >
+          ⇧↓
+        </button>
+        <span class="op-spacer" />
+        <button class="btn-mini" @click="duplicate">duplicate</button>
+        <button class="btn-mini danger" @click="deleteAction">delete</button>
+      </div>
+      <p v-if="sel?.kind === 'action' && duplicateCopyId()" class="hint mono">
+        next copy id: {{ duplicateCopyId() }}
+      </p>
+
+      <!-- Add action picker -->
+      <div v-if="sel && sel.kind !== 'meta'" class="add-action">
+        <button class="btn" @click="pickerOpen = !pickerOpen">+ add action</button>
+        <div v-if="pickerOpen" class="picker">
+          <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
+            <p class="picker-title">{{ group.group }}</p>
+            <div class="picker-types">
+              <button v-for="t in group.types" :key="t" class="btn-mini" @click="addOf(t)">
+                {{ t }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Setup editor: vault.files textareas; other setup keys read-only -->
+      <template v-if="isMeta()">
+        <h3 class="group-title">setup · vault files</h3>
+        <div v-for="(file, i) in vaultFiles()" :key="i" class="vault-file">
+          <div class="vault-file-head">
+            <input
+              type="text"
+              class="mono"
+              placeholder="path/in/vault.md"
+              :value="file.path"
+              @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
+            />
+            <button class="btn-mini danger" @click="store.removeVaultFile(i)">×</button>
+          </div>
+          <textarea
+            rows="3"
+            class="mono"
+            :value="file.content"
+            @change="onVaultContent(i, ($event.target as HTMLTextAreaElement).value)"
+          />
+        </div>
+        <button class="btn" @click="store.addVaultFile()">+ add vault file</button>
+
+        <h3 v-if="setupOtherKeys.length" class="group-title">setup · other keys (read-only)</h3>
+        <div v-for="key in setupOtherKeys" :key="key" class="field">
+          <label>{{ key.toUpperCase() }}</label>
+          <pre class="mono readonly-json">{{ setupValueJson(key) }}</pre>
+        </div>
+      </template>
     </template>
+
     <template v-else>
       <p class="hint" style="margin-top: 0">Nothing selected.</p>
       <p class="hint">

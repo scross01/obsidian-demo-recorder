@@ -1,22 +1,33 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import Sortable from 'sortablejs';
 import type { VideoScript } from '../../../src/types.js';
 import { buildTimeline, type Clip, timecode } from '../timeline';
+import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
 
 const PX_PER_SEC = 106;
+const SNAP_GRID_MS = 1000; // the toggleable 1 s grid (decision 6b)
 
 const props = defineProps<{
+  store: EditorStore | null;
   model: VideoScript;
+  version: number;
   playheadMs: number;
   selectedId: string | null;
+  selection: Selection;
+  snap: boolean;
 }>();
 
 const emit = defineEmits<{
   select: [clip: Clip | null];
+  selectScene: [selection: Selection];
   scrub: [ms: number];
 }>();
 
-const built = computed(() => buildTimeline(props.model));
+const built = computed(() => {
+  void props.version; // re-render after every store mutation
+  return buildTimeline(props.model);
+});
 
 const contentMs = computed(() => Math.max(built.value.totalMs, 4000));
 const contentWidth = computed(() => (contentMs.value / 1000) * PX_PER_SEC + 24);
@@ -40,8 +51,271 @@ function onClipClick(clip: Clip): void {
   emit('select', clip);
 }
 
-// Scrub: pointer down anywhere on the timeline body drags the playhead.
+function selectScene(sceneIndex: number): void {
+  emit('selectScene', { kind: 'scene', sceneIndex });
+}
+
+// ── Sortable drag-reorder (Design decision 5) ─────────────────────────────
+
+const headersEl = ref<HTMLElement | null>(null);
 const bodyEl = ref<HTMLElement | null>(null);
+let sortables: Sortable[] = [];
+
+/**
+ * Undo Sortable's DOM move — Vue owns the DOM and re-renders from the model
+ * after the store operation lands. Reinserts the item at its old index among
+ * the container's draggable children.
+ */
+function undoSortableMove(evt: Sortable.SortableEvent, selector: string): void {
+  const item = evt.item;
+  const draggables = Array.from(evt.from.children).filter((el) => el.matches(selector));
+  item.remove();
+  const ref = (evt.oldIndex != null ? draggables[evt.oldIndex] : null) ?? null;
+  evt.from.insertBefore(item, ref);
+}
+
+/** Pointer position during an active Sortable drag (drop-decision input). */
+let dragPointer: { x: number; y: number } | null = null;
+function onDragPointerMove(e: PointerEvent): void {
+  dragPointer = { x: e.clientX, y: e.clientY };
+}
+
+/** The scene track body under a viewport point, or null. */
+function trackAtPoint(x: number, y: number): HTMLElement | null {
+  const tracks = Array.from(
+    bodyEl.value?.querySelectorAll<HTMLElement>('.track-body[data-scene-index]') ?? [],
+  );
+  let nearest: { el: HTMLElement; dist: number } | null = null;
+  for (const el of tracks) {
+    const r = el.getBoundingClientRect();
+    if (y >= r.top && y <= r.bottom && x >= r.left - 40) return el;
+    const dist = y < r.top ? r.top - y : y - r.bottom;
+    if (!nearest || dist < nearest.dist) nearest = { el, dist };
+  }
+  // Falls back to the vertically-nearest track so a drop slightly off a
+  // 72px track still lands somewhere sensible.
+  return nearest && nearest.dist <= 30 ? nearest.el : null;
+}
+
+function initSortables(): void {
+  sortables.forEach((s) => s.destroy());
+  sortables = [];
+  if (!props.store) return;
+
+  // Clips drag horizontally within a scene track and ACROSS scene tracks.
+  // Sortable handles the drag UX, but the DROP decision is ours: Sortable
+  // reverts the element to its source list when the pointer hovers empty or
+  // non-draggable regions, losing cross-track intent — so onEnd computes the
+  // target track and insertion index from the recorded pointer position.
+  const root = bodyEl.value;
+  if (root) {
+    for (const track of Array.from(
+      root.querySelectorAll<HTMLElement>('.track-body[data-scene-index]'),
+    )) {
+      sortables.push(
+        new Sortable(track, {
+          group: 'actions',
+          animation: 120,
+          draggable: '.clip.is-action',
+          filter: '.retime-handle',
+          preventOnFilter: false,
+          onStart: () => {
+            dragPointer = null;
+            window.addEventListener('pointermove', onDragPointerMove);
+          },
+          onEnd: (evt) => {
+            window.removeEventListener('pointermove', onDragPointerMove);
+            undoSortableMove(evt, '.clip.is-action');
+            const fromScene = Number((evt.from as HTMLElement).dataset.sceneIndex);
+            const fromIdx = evt.oldIndex ?? -1;
+            // Chrome coalesces pointermove during drags, so the recorded
+            // position can be stale — the native pointerup coordinates are
+            // the exact drop point.
+            const oe = (evt as unknown as { originalEvent?: PointerEvent }).originalEvent;
+            const point =
+              oe && typeof oe.clientX === 'number' ? { x: oe.clientX, y: oe.clientY } : dragPointer;
+            if (Number.isNaN(fromScene) || fromIdx < 0 || !point) return;
+            const to = trackAtPoint(point.x, point.y);
+            if (to === null) return;
+            const toScene = Number(to.dataset.sceneIndex);
+            // Insertion index: clips (excluding the dragged one) whose
+            // center is left of the pointer in the target track.
+            let toIdx = 0;
+            for (const el of Array.from(to.querySelectorAll<HTMLElement>('.clip.is-action'))) {
+              if (el === evt.item) continue;
+              const r = el.getBoundingClientRect();
+              if (r.left + r.width / 2 < point.x) toIdx++;
+            }
+            if (fromScene === toScene && fromIdx === toIdx) return;
+            props.store!.moveAction(
+              { sceneIndex: fromScene, actionIndex: fromIdx },
+              { sceneIndex: toScene, actionIndex: toIdx },
+            );
+          },
+        }),
+      );
+    }
+  }
+
+  // Scenes reorder by dragging their track headers vertically.
+  const headers = headersEl.value;
+  if (headers) {
+    sortables.push(
+      new Sortable(headers, {
+        group: 'scenes',
+        animation: 120,
+        handle: '.scene-grip',
+        draggable: '.track-header[data-scene-index]',
+        onEnd: (evt) => {
+          const order = Array.from(headers.querySelectorAll<HTMLElement>('[data-scene-index]')).map(
+            (el) => Number(el.dataset.sceneIndex),
+          );
+          undoSortableMove(evt, '.track-header[data-scene-index]');
+          props.store!.reorderScenes(order);
+        },
+      }),
+    );
+  }
+}
+
+watch(
+  () => [props.version, props.store],
+  () => void nextTick(initSortables),
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  sortables.forEach((s) => s.destroy());
+  sortables = [];
+});
+
+// ── Add / delete scenes and actions ───────────────────────────────────────
+
+async function addAction(sceneIndex: number): Promise<void> {
+  // Appends a default wait; retype it via the inspector (or use the scene
+  // selection's grouped picker there).
+  props.store?.insertAction(sceneIndex, props.model.scenes[sceneIndex].actions.length, {
+    type: 'wait',
+    ms: 500,
+  });
+  emit('selectScene', {
+    kind: 'action',
+    sceneIndex,
+    actionIndex: props.model.scenes[sceneIndex].actions.length - 1,
+  });
+}
+
+function deleteScene(sceneIndex: number): void {
+  const scene = props.model.scenes[sceneIndex];
+  if (!window.confirm(`Delete scene "${scene.name}" and its ${scene.actions.length} action(s)?`)) {
+    return;
+  }
+  props.store?.deleteScene(sceneIndex);
+  emit('selectScene', null);
+}
+
+function addScene(): void {
+  if (!props.store) return;
+  props.store.insertScene(props.model.scenes.length, {
+    id: `scene-${props.model.scenes.length + 1}`,
+    name: `Scene ${props.model.scenes.length + 1}`,
+    actions: [],
+  });
+  emit('selectScene', { kind: 'scene', sceneIndex: props.model.scenes.length - 1 });
+}
+
+// ── Retime by dragging clip edges (Design decision 6b) ────────────────────
+
+interface RetimeDrag {
+  get: () => number;
+  apply: (value: number) => void;
+  unit: 'ms' | 's';
+  startX: number;
+  startValue: number;
+  live: number;
+}
+
+const retimeDrag = ref<RetimeDrag | null>(null);
+const retimeReadout = ref<{ x: number; y: number } | null>(null);
+
+/** What a clip's right edge retimes, or null for clips without a handle. */
+function retimeFor(
+  clip: Clip,
+): { get: () => number; apply: (value: number) => void; unit: 'ms' | 's' } | null {
+  const store = props.store;
+  if (!store) return null;
+  if (clip.kind === 'card') {
+    const card = clip.id === 'card:title' ? 'titleCard' : 'endCard';
+    const cfg = props.model[card];
+    if (!cfg) return null;
+    return {
+      get: () => cfg.duration ?? 0,
+      apply: (value) => store.patchMeta({ [`${card}.duration`]: value }),
+      unit: 's',
+    };
+  }
+  if (clip.kind !== 'action' || !clip.action) return null;
+  const target = RETIME_TARGETS[clip.action.type];
+  if (!target) return null;
+  const { sceneIndex, actionIndex } = clip;
+  const field = target.field as 'ms';
+  return {
+    get: () => {
+      const action = store.action(sceneIndex, actionIndex) as unknown as Record<string, number>;
+      return action[field] ?? 0;
+    },
+    apply: (value) => store.patchAction(sceneIndex, actionIndex, { [field]: value }),
+    unit: target.unit,
+  };
+}
+
+function onRetimeDown(e: PointerEvent, clip: Clip): void {
+  const target = retimeFor(clip);
+  if (!target) return;
+  e.preventDefault();
+  e.stopPropagation();
+  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  const startValue = target.get();
+  retimeDrag.value = { ...target, startX: e.clientX, startValue, live: startValue };
+  retimeReadout.value = { x: e.clientX, y: e.clientY };
+}
+
+function onRetimeMove(e: PointerEvent): void {
+  const drag = retimeDrag.value;
+  if (!drag) return;
+  const deltaMs = ((e.clientX - drag.startX) / PX_PER_SEC) * 1000;
+  let value = drag.unit === 'ms' ? drag.startValue + deltaMs : drag.startValue + deltaMs / 1000;
+  if (props.snap) {
+    const grid = drag.unit === 'ms' ? SNAP_GRID_MS : 1;
+    value = Math.round(value / grid) * grid;
+  }
+  value = Math.max(0, value);
+  drag.live = value;
+  retimeReadout.value = { x: e.clientX, y: e.clientY };
+}
+
+function onRetimeUp(): void {
+  const drag = retimeDrag.value;
+  if (!drag) return;
+  const value = drag.unit === 'ms' ? Math.round(drag.live) : Math.round(drag.live * 100) / 100;
+  drag.apply(value);
+  retimeDrag.value = null;
+  retimeReadout.value = null;
+}
+
+function retimeLabel(drag: RetimeDrag): string {
+  return drag.unit === 'ms' ? `${Math.round(drag.live)}ms` : `${drag.live.toFixed(1)}s`;
+}
+
+/** Actions that carry a retime field show the edge handle. */
+function hasRetime(clip: Clip): boolean {
+  return (
+    (clip.kind === 'card' && (clip.id === 'card:title' || clip.id === 'card:end')) ||
+    (clip.kind === 'action' && !!clip.action && clip.action.type in RETIME_TARGETS)
+  );
+}
+
+// ── Scrub: pointer down anywhere on the timeline body drags the playhead ──
+
 let scrubbing = false;
 
 function scrubTo(clientX: number): void {
@@ -53,6 +327,10 @@ function scrubTo(clientX: number): void {
 }
 
 function onPointerDown(e: PointerEvent): void {
+  // Clips own their pointer: Sortable's cross-track drop detection relies on
+  // dragover targets under the real pointer — a scrub capture here would
+  // retarget every event to the source clip and strand the drag.
+  if ((e.target as HTMLElement).closest('.clip')) return;
   scrubbing = true;
   (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   scrubTo(e.clientX);
@@ -68,12 +346,46 @@ function onPointerUp(): void {
 <template>
   <div class="timeline-scroll">
     <div class="timeline-inner" :style="{ width: `${150 + contentWidth}px` }">
-      <div class="track-headers">
+      <div ref="headersEl" class="track-headers">
         <div class="headers-spacer" />
-        <div v-for="track in built.tracks" :key="track.id" class="track-header">
-          <div class="name">{{ track.name }}</div>
-          <div class="sub">{{ track.sub }}</div>
+        <div
+          v-for="(track, trackIndex) in built.tracks"
+          :key="track.id"
+          class="track-header"
+          :class="{ 'is-scene': trackIndex > 0 || track.id.startsWith('scene:') }"
+          :data-scene-index="track.id.startsWith('scene:') ? track.id.slice(6) : undefined"
+        >
+          <span
+            v-if="track.id.startsWith('scene:')"
+            class="scene-grip"
+            title="Drag to reorder scenes"
+            >⠿</span
+          >
+          <div
+            class="header-text"
+            @click="track.id.startsWith('scene:') && selectScene(Number(track.id.slice(6)))"
+          >
+            <div class="name">{{ track.name }}</div>
+            <div class="sub">{{ track.sub }}</div>
+          </div>
+          <span v-if="track.id.startsWith('scene:')" class="header-actions">
+            <button
+              class="btn-mini"
+              title="Add action to this scene"
+              @click.stop="addAction(Number(track.id.slice(6)))"
+            >
+              + act
+            </button>
+            <button
+              class="btn-mini danger"
+              title="Delete this scene"
+              @click.stop="deleteScene(Number(track.id.slice(6)))"
+            >
+              ×
+            </button>
+          </span>
         </div>
+        <button class="btn-add-scene" @click="addScene">+ add scene</button>
       </div>
 
       <div
@@ -99,6 +411,8 @@ function onPointerUp(): void {
           v-for="track in built.tracks"
           :key="track.id"
           class="track-body"
+          :class="{ 'is-scene-track': track.id.startsWith('scene:') }"
+          :data-scene-index="track.id.startsWith('scene:') ? track.id.slice(6) : undefined"
           :style="{ width: `${contentWidth}px` }"
         >
           <div
@@ -110,13 +424,23 @@ function onPointerUp(): void {
               card: clip.kind === 'card',
               selected: clip.id === selectedId,
               clickable: true,
+              'is-action': clip.kind === 'action',
             }"
+            :data-action-index="clip.actionIndex"
             :style="clipStyle(clip)"
             @click.stop="onClipClick(clip)"
           >
             <div class="glyph">{{ clip.glyph }}</div>
             <div class="label">{{ clip.label }}</div>
             <div class="dur">{{ timecode(clip.durationMs) }}</div>
+            <span
+              v-if="hasRetime(clip)"
+              class="retime-handle"
+              title="Drag to retime (1s snap)"
+              @pointerdown.stop="onRetimeDown($event, clip)"
+              @pointermove="onRetimeMove"
+              @pointerup="onRetimeUp"
+            />
           </div>
         </div>
 
@@ -124,6 +448,14 @@ function onPointerUp(): void {
           <span class="flag">{{ timecode(playheadMs) }}</span>
         </div>
       </div>
+    </div>
+
+    <div
+      v-if="retimeDrag && retimeReadout"
+      class="retime-readout mono"
+      :style="{ left: `${retimeReadout.x + 12}px`, top: `${retimeReadout.y - 28}px` }"
+    >
+      {{ retimeLabel(retimeDrag) }}
     </div>
   </div>
 </template>

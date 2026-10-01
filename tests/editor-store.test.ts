@@ -1,0 +1,209 @@
+import { describe, it, expect } from 'vitest';
+import { EditorStore, defaultScene, RETIME_TARGETS } from '../editor/src/store.js';
+import { canonicalJson, validateScriptModel } from '../src/editor-schema.js';
+import type { VideoScript } from '../src/types.js';
+
+/**
+ * Editor store tests (plan 035 Step 6): the store is plain TypeScript, so
+ * these run under node vitest with no DOM. Every mutation goes through a
+ * store operation — the tests pin the expected models after move/insert/
+ * delete and the duplicate-id suffixing rules.
+ */
+
+function baseModel(): VideoScript {
+  return {
+    id: 'demo',
+    title: 'Demo',
+    format: 'mp4',
+    width: 1024,
+    height: 640,
+    fps: 30,
+    scenes: [
+      {
+        id: 's1',
+        name: 'One',
+        actions: [
+          { type: 'wait', ms: 100 },
+          { type: 'press', key: 'Enter' },
+        ],
+      },
+      { id: 's2', name: 'Two', actions: [{ type: 'open-file', name: 'A' }] },
+    ],
+  };
+}
+
+const store = () => new EditorStore(baseModel());
+
+describe('editor store (plan 035)', () => {
+  it('patchAction sets and deletes keys (undefined deletes)', () => {
+    const s = store();
+    s.patchAction(0, 0, { ms: 250 });
+    expect(s.action(0, 0)).toEqual({ type: 'wait', ms: 250 });
+    s.patchAction(0, 1, { key: 'Escape', repeat: undefined });
+    expect(s.action(0, 1)).toEqual({ type: 'press', key: 'Escape' });
+    s.patchAction(0, 1, { repeat: 3 });
+    expect(s.action(0, 1)).toEqual({ type: 'press', key: 'Escape', repeat: 3 });
+    expect(s.version).toBe(3);
+  });
+
+  it('insertAction / deleteAction splice at the right index', () => {
+    const s = store();
+    s.insertAction(1, 0, { type: 'wait', ms: 5 });
+    expect(s.scene(1).actions[0]).toEqual({ type: 'wait', ms: 5 });
+    expect(s.scene(1).actions).toHaveLength(2);
+    s.deleteAction(1, 0);
+    expect(s.scene(1).actions[0]).toEqual({ type: 'open-file', name: 'A' });
+  });
+
+  it('moveAction reorders within a track (down shifts the splice)', () => {
+    const s = store();
+    s.moveAction({ sceneIndex: 0, actionIndex: 0 }, { sceneIndex: 0, actionIndex: 1 });
+    expect(s.scene(0).actions.map((a) => a.type)).toEqual(['press', 'wait']);
+    // No-op move leaves the model untouched.
+    const before = canonicalJson(s.model);
+    s.moveAction({ sceneIndex: 0, actionIndex: 0 }, { sceneIndex: 0, actionIndex: 0 });
+    expect(canonicalJson(s.model)).toBe(before);
+  });
+
+  it('moveAction across tracks adjusts BOTH scenes', () => {
+    const s = store();
+    s.moveAction({ sceneIndex: 0, actionIndex: 0 }, { sceneIndex: 1, actionIndex: 0 });
+    expect(s.scene(0).actions.map((a) => a.type)).toEqual(['press']);
+    expect(s.scene(1).actions[0]).toEqual({ type: 'wait', ms: 100 });
+    expect(s.scene(1).actions).toHaveLength(2);
+  });
+
+  it('moveAction clamps an out-of-range target to the end of the target scene', () => {
+    const s = store();
+    s.moveAction({ sceneIndex: 0, actionIndex: 1 }, { sceneIndex: 1, actionIndex: 99 });
+    expect(s.scene(1).actions).toHaveLength(2);
+    expect(s.scene(1).actions[1]).toEqual({ type: 'press', key: 'Enter' });
+  });
+
+  it('duplicateAction deep-clones and screenshots get unique kebab -copy ids', () => {
+    const s = store();
+    s.insertAction(0, 0, { type: 'screenshot', name: 'shot', id: 'shot-one' });
+    const copyIndex = s.duplicateAction(0, 0);
+    expect(copyIndex).toBe(1);
+    const copy = s.action(0, 1) as { id?: string };
+    expect(copy.id).toBe('shot-one-copy');
+    // Duplicating the copy suffixes again — ids stay unique.
+    s.duplicateAction(0, 1);
+    expect((s.action(0, 2) as { id?: string }).id).toBe('shot-one-copy-copy');
+    const errors = validateScriptModel(s.model);
+    expect(errors).toEqual([]);
+  });
+
+  it('duplicate id suffixing skips ids that collide or break the kebab rule', () => {
+    const s = store();
+    s.insertAction(0, 0, { type: 'screenshot', name: 'a', id: 'dup' });
+    s.insertAction(0, 1, { type: 'screenshot', name: 'b', id: 'dup-copy' });
+    s.insertAction(0, 2, { type: 'screenshot', name: 'c', id: 'dup-copy-2' });
+    s.duplicateAction(0, 0);
+    // The copy inserts right after the original (index 1).
+    expect((s.action(0, 1) as { id?: string }).id).toBe('dup-copy-3');
+  });
+
+  it('scene operations: insert / move / reorder / delete', () => {
+    const s = store();
+    s.insertScene(2, defaultScene(s.model.scenes));
+    expect(s.scene(2).id).toBe('scene-3');
+    s.moveScene(0, 1);
+    expect(s.model.scenes.map((sc) => sc.id)).toEqual(['s2', 's1', 'scene-3']);
+    s.moveScene(1, 2);
+    expect(s.model.scenes.map((sc) => sc.id)).toEqual(['s2', 'scene-3', 's1']);
+    s.reorderScenes([1, 0, 2]);
+    expect(s.model.scenes.map((sc) => sc.id)).toEqual(['scene-3', 's2', 's1']);
+    // Identity permutation is a no-op.
+    const before = canonicalJson(s.model);
+    s.reorderScenes([0, 1, 2]);
+    expect(canonicalJson(s.model)).toBe(before);
+    s.deleteScene(0);
+    expect(s.model.scenes).toHaveLength(2);
+  });
+
+  it('defaultScene generates unique ids even after collisions', () => {
+    const scenes = [
+      { id: 'scene-1', name: 'A', actions: [] },
+      { id: 'scene-2', name: 'B', actions: [] },
+    ];
+    expect(defaultScene(scenes).id).toBe('scene-3');
+    scenes.push({ id: 'scene-3', name: 'C', actions: [] });
+    expect(defaultScene(scenes).id).toBe('scene-4');
+  });
+
+  it('patchMeta handles dotted keys (cards, stills) and deletes on undefined', () => {
+    const s = store();
+    s.patchMeta({ 'titleCard.text': 'Hello', stills: { mode: 'only', scale: 2 } });
+    expect(s.model.titleCard?.text).toBe('Hello');
+    expect(s.model.stills).toEqual({ mode: 'only', scale: 2 });
+    s.patchMeta({ stills: undefined });
+    expect(s.model.stills).toBeUndefined();
+    s.patchMeta({ 'titleCard.text': undefined });
+    expect(s.model.titleCard).toEqual({});
+  });
+
+  it('setup editing: patch, vault files add/edit/remove', () => {
+    const s = store();
+    s.patchSetup({ hideRibbon: true });
+    expect(s.model.setup?.hideRibbon).toBe(true);
+    s.addVaultFile();
+    s.patchVaultFile(0, { path: 'A.md', content: '# A' });
+    expect(s.vaultFiles()).toEqual([{ path: 'A.md', content: '# A' }]);
+    s.addVaultFile();
+    s.patchVaultFile(1, { path: 'B.md' });
+    s.removeVaultFile(0);
+    expect(s.vaultFiles()).toEqual([{ path: 'B.md', content: '' }]);
+  });
+
+  it('unknown keys are detected and block save until accepted', () => {
+    const s = store();
+    (s.model as unknown as Record<string, unknown>).customMeta = { a: 1 };
+    (s.scene(0).actions[0] as unknown as Record<string, unknown>).legacyHint = 'x';
+    expect(s.unknownKeysAt({ kind: 'meta' }).map((k) => k.key)).toEqual(['customMeta']);
+    expect(
+      s.unknownKeysAt({ kind: 'action', sceneIndex: 0, actionIndex: 0 }).map((k) => k.key),
+    ).toEqual(['legacyHint']);
+    expect(s.unknownKeysAt({ kind: 'action', sceneIndex: 0, actionIndex: 1 })).toEqual([]);
+    expect(s.allUnacceptedUnknownKeys()).toHaveLength(2);
+    s.acceptUnknownAt({ kind: 'meta' });
+    expect(s.allUnacceptedUnknownKeys()).toEqual(['legacyHint']);
+    s.acceptUnknownAt({ kind: 'action', sceneIndex: 0, actionIndex: 0 });
+    expect(s.allUnacceptedUnknownKeys()).toEqual([]);
+    // Removing an unknown key clears it from the drawer.
+    s.patchMeta({ customMeta: undefined });
+    expect(s.unknownKeysAt({ kind: 'meta' })).toEqual([]);
+  });
+
+  it('retime targets: the time-bearing field per action type, unit-aware', () => {
+    const s = store();
+    expect(s.retimeTarget({ kind: 'action', sceneIndex: 0, actionIndex: 0 })).toEqual({
+      scope: 'action',
+      sceneIndex: 0,
+      actionIndex: 0,
+      field: 'ms',
+      unit: 'ms',
+    });
+    // press has NO retime target — the map has no entry.
+    expect(s.retimeTarget({ kind: 'action', sceneIndex: 0, actionIndex: 1 })).toBeNull();
+    expect(s.retimeTarget({ kind: 'meta' })).toBeNull();
+    expect(RETIME_TARGETS.transition).toEqual({ field: 'duration', unit: 's' });
+  });
+
+  it('retiming writes the same store operations as the inspector', () => {
+    const s = store();
+    const target = s.retimeTarget({ kind: 'action', sceneIndex: 0, actionIndex: 0 })!;
+    const action = s.action(0, 0) as unknown as Record<string, number>;
+    const snapped = Math.round((action[target.field] + 500) / 1000) * 1000;
+    s.patchAction(0, 0, { [target.field]: snapped });
+    expect((s.action(0, 0) as { ms: number }).ms).toBe(1000);
+  });
+
+  it('mutations keep the model valid for the server validator', () => {
+    const s = store();
+    s.insertAction(0, 0, { type: 'screenshot', name: 'x', id: 'a-shot' });
+    s.moveAction({ sceneIndex: 0, actionIndex: 2 }, { sceneIndex: 1, actionIndex: 0 });
+    s.duplicateAction(1, 0);
+    expect(validateScriptModel(s.model)).toEqual([]);
+  });
+});
