@@ -4,6 +4,7 @@
 // only asserting the mock was called. jsdom CSSOM may normalize color
 // formats, so style assertions compare whitespace-stripped strings.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Page } from 'playwright';
 
 function mockPage() {
   return {
@@ -32,7 +33,7 @@ describe('title card (SEC-02/03)', () => {
 
   async function makeRunner() {
     const { SceneRunner } = await import('../src/runner.js');
-    return new SceneRunner(page, { showOverlays: false });
+    return new SceneRunner(page as unknown as Page, { showOverlays: false });
   }
 
   it('XSS: text/subtitle land as text, never as elements', async () => {
@@ -101,7 +102,7 @@ describe('keyboard overlay (SEC-02/03)', () => {
 
   async function show(text: string) {
     const { showOverlay } = await import('../src/overlay.js');
-    await showOverlay(page, text, 500);
+    await showOverlay(page as unknown as Page, text, 500);
     const { fn, args } = lastFn(page);
     fn(args);
     return document.getElementById('odr-overlay')!;
@@ -111,7 +112,7 @@ describe('keyboard overlay (SEC-02/03)', () => {
     const ov = await show('<img src=x onerror=window.__pwned=1> Ctrl+S');
     expect(ov.querySelector('img')).toBeNull();
     expect(ov.textContent).toContain('<img src=x onerror=window.__pwned=1>');
-    const chipTexts = [...ov.querySelectorAll('span')].map((s) => s.textContent);
+    const chipTexts = Array.from(ov.querySelectorAll('span')).map((s) => s.textContent);
     expect(chipTexts).toContain('Ctrl');
     expect(chipTexts).toContain('+');
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
@@ -119,7 +120,7 @@ describe('keyboard overlay (SEC-02/03)', () => {
 
   it('chips keep the exact legacy inline styles', async () => {
     const ov = await show('Ctrl+S');
-    const chip = [...ov.querySelectorAll('span')].find((s) => s.textContent === 'Ctrl');
+    const chip = Array.from(ov.querySelectorAll('span')).find((s) => s.textContent === 'Ctrl');
     expect(chip).toBeDefined();
     const style = flat(chip!);
     expect(style).toContain('background:rgba(255,255,255,0.2)');
@@ -137,7 +138,7 @@ describe('DESIGN.md conformance (OBS-02)', () => {
   it('overlay material and font follow the spec', async () => {
     const page = mockPage();
     const { injectOverlay } = await import('../src/overlay.js');
-    await injectOverlay(page);
+    await injectOverlay(page as unknown as Page);
     const { fn, args } = lastFn(page);
     fn(args);
 
@@ -155,7 +156,7 @@ describe('DESIGN.md conformance (OBS-02)', () => {
     const page = mockPage();
     const { showClickHighlight } = await import('../src/cursor.js');
 
-    await showClickHighlight(page, 10, 10, 'left');
+    await showClickHighlight(page as unknown as Page, 10, 10, 'left');
     let { fn, args } = lastFn(page);
     fn(args);
     let html = document.body.innerHTML.replace(/\s+/g, '');
@@ -163,7 +164,7 @@ describe('DESIGN.md conformance (OBS-02)', () => {
     expect(html).not.toContain('rgba(96,165,250,0.6)');
     document.body.innerHTML = '';
 
-    await showClickHighlight(page, 10, 10, 'right');
+    await showClickHighlight(page as unknown as Page, 10, 10, 'right');
     ({ fn, args } = lastFn(page));
     fn(args);
     html = document.body.innerHTML.replace(/\s+/g, '');

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { Page } from 'playwright';
 import type { Action } from '../src/types.js';
 
 const IS_MAC = process.platform === 'darwin';
@@ -320,7 +321,7 @@ describe('SceneRunner', () => {
     const { SceneRunner } = await import('../src/runner.js');
     const p = mockPage();
     p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
-    const r = new SceneRunner(p, { showOverlays: false });
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
     await r.runAction({
       type: 'click',
       text: 'Review pull request',

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defineScript } from '../src/index.js';
+import { defineScript, type VideoScript } from '../src/index.js';
 
 describe('defineScript', () => {
   it('returns script unchanged with titleCard/endCard', () => {
@@ -20,7 +20,9 @@ describe('defineScript', () => {
   });
 
   it('titleCard and endCard are optional', () => {
-    const script = defineScript({
+    // Annotated so the returned type is VideoScript (defineScript returns its
+    // input type T; the un-annotated literal has no titleCard/endCard keys).
+    const input: VideoScript = {
       id: 'no-cards',
       title: 'No Cards',
       format: 'mp4',
@@ -28,7 +30,8 @@ describe('defineScript', () => {
       height: 640,
       fps: 30,
       scenes: [{ id: 's1', name: 'Scene', actions: [] }],
-    });
+    };
+    const script = defineScript(input);
     expect(script.titleCard).toBeUndefined();
     expect(script.endCard).toBeUndefined();
   });
@@ -52,18 +55,18 @@ describe('defineScript', () => {
       { type: 'command' as const, id: 'app:reload' },
       { type: 'open-file' as const, name: 'Note' },
       { type: 'focus-editor' as const },
-      { type: 'scroll' as const, selector: '.el', direction: 'down' },
+      { type: 'scroll' as const, selector: '.el', direction: 'down' as const },
       { type: 'scroll-to' as const, selector: '.el' },
       { type: 'overlay-show' as const, text: 'Ctrl+S' },
       { type: 'overlay-hide' as const },
       { type: 'cursor-hide' as const },
       { type: 'cursor-show' as const },
       { type: 'screenshot' as const, name: 'step1' },
-      { type: 'transition' as const, style: 'fade', duration: 1 },
+      { type: 'transition' as const, style: 'fade' as const, duration: 1 },
       { type: 'open-command-palette' as const },
       { type: 'open-switcher' as const },
       { type: 'toggle-view' as const },
-      { type: 'focus-sidebar' as const, side: 'right' },
+      { type: 'focus-sidebar' as const, side: 'right' as const },
       { type: 'open-panel' as const, panel: 'backlink' },
     ];
     const script = defineScript({
