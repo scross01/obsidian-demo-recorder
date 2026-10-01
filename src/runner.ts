@@ -7,6 +7,11 @@ import { createLogger } from './log.js';
 import { naturalPath, PathPoint } from './movement.js';
 import { injectOverlay, showOverlay, hideOverlay } from './overlay.js';
 import {
+  renderTitleCard,
+  waitForTitleCard as waitAndRemoveTitleCard,
+  showEndCard as renderEndCard,
+} from './cards.js';
+import {
   injectCursor,
   moveCursor,
   moveCursorNatural,
@@ -25,6 +30,53 @@ const EDITOR_SELECTORS = [
   '.markdown-source-view .cm-editor',
   '.cm-editor',
 ];
+
+/**
+ * One summary line per action type, for verbose CLI logging. The `Record`
+ * over `Action['type']` makes the compiler enforce exhaustiveness: adding an
+ * action to `types.ts` without a summary entry fails typecheck.
+ */
+const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
+  wait: (action) => `⏳ wait ${action.ms}ms`,
+  type: (action) => `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`,
+  press: (action) => `⏎ press ${action.key}`,
+  click: (action) => `🖱 click ${action.text ? `"${action.text}"` : action.selector}`,
+  'right-click': (action) => `🖱 right-click ${action.text ? `"${action.text}"` : action.selector}`,
+  dblclick: (action) => `🖱 dblclick ${action.text ? `"${action.text}"` : action.selector}`,
+  hover: (action) => `👆 hover ${action.text ? `"${action.text}"` : action.selector}`,
+  'mouse-move': (action) => `📍 mouse-move (${action.x}, ${action.y})`,
+  'mouse-click': (action) => `📍 mouse-click (${action.x}, ${action.y})`,
+  fill: (action) => `📝 fill ${action.selector}`,
+  select: (action) => `📝 select ${action.selector}`,
+  drag: (action) => {
+    const fromLabel =
+      typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
+    const toLabel =
+      typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
+    return `↔ drag ${fromLabel} → ${toLabel}`;
+  },
+  'wait-for': (action) => `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`,
+  evaluate: (_action) => `⚡ evaluate`,
+  command: (action) => `⚡ command ${action.id}`,
+  'open-file': (action) => `📂 open-file "${action.name}"`,
+  'focus-editor': (_action) => `📂 focus-editor`,
+  scroll: (action) => `📜 scroll ${action.selector} ${action.direction}`,
+  'scroll-to': (action) => `📜 scroll-to ${action.selector}`,
+  'overlay-show': (_action) => `🏷 overlay-show`,
+  'overlay-hide': (_action) => `🏷 overlay-hide`,
+  'cursor-hide': (_action) => `🖱 cursor-hide`,
+  'cursor-show': (_action) => `🖱 cursor-show`,
+  screenshot: (action) => `📸 screenshot ${action.name}`,
+  transition: (action) => `🔀 transition ${action.style}`,
+  'open-command-palette': (_action) => `🎛 open-command-palette`,
+  'open-switcher': (_action) => `🎛 open-switcher`,
+  'toggle-view': (action) => `🎛 toggle-view${action.mode ? ` → ${action.mode}` : ''}`,
+  'focus-sidebar': (action) => `🎛 focus-sidebar ${action.side ?? 'left'}`,
+  'open-panel': (action) => `🎛 open-panel ${action.panel}`,
+  'open-and-focus': (action) => `📂 open-and-focus "${action.name}"`,
+  'type-in-file': (action) => `⌨ type-in-file "${action.name}"`,
+  'move-cursor-to': (action) => `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`,
+};
 
 const DEFAULT_CONFIG: RecorderConfig = {
   outputDir: path.join(__dirname, 'output'),
@@ -150,81 +202,13 @@ export class SceneRunner {
 
   /** Format a brief summary of an action for CLI output. */
   private formatActionSummary(action: Action): string {
-    switch (action.type) {
-      case 'wait':
-        return `⏳ wait ${action.ms}ms`;
-      case 'type':
-        return `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`;
-      case 'press':
-        return `⏎ press ${action.key}`;
-      case 'click':
-        return `🖱 click ${action.text ? `"${action.text}"` : action.selector}`;
-      case 'right-click':
-        return `🖱 right-click ${action.text ? `"${action.text}"` : action.selector}`;
-      case 'dblclick':
-        return `🖱 dblclick ${action.text ? `"${action.text}"` : action.selector}`;
-      case 'hover':
-        return `👆 hover ${action.text ? `"${action.text}"` : action.selector}`;
-      case 'mouse-move':
-        return `📍 mouse-move (${action.x}, ${action.y})`;
-      case 'mouse-click':
-        return `📍 mouse-click (${action.x}, ${action.y})`;
-      case 'fill':
-        return `📝 fill ${action.selector}`;
-      case 'select':
-        return `📝 select ${action.selector}`;
-      case 'drag': {
-        const fromLabel =
-          typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
-        const toLabel =
-          typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
-        return `↔ drag ${fromLabel} → ${toLabel}`;
-      }
-      case 'wait-for':
-        return `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`;
-      case 'evaluate':
-        return `⚡ evaluate`;
-      case 'command':
-        return `⚡ command ${action.id}`;
-      case 'open-file':
-        return `📂 open-file "${action.name}"`;
-      case 'focus-editor':
-        return `📂 focus-editor`;
-      case 'scroll':
-        return `📜 scroll ${action.selector} ${action.direction}`;
-      case 'scroll-to':
-        return `📜 scroll-to ${action.selector}`;
-      case 'overlay-show':
-        return `🏷 overlay-show`;
-      case 'overlay-hide':
-        return `🏷 overlay-hide`;
-      case 'cursor-hide':
-        return `🖱 cursor-hide`;
-      case 'cursor-show':
-        return `🖱 cursor-show`;
-      case 'screenshot':
-        return `📸 screenshot ${action.name}`;
-      case 'transition':
-        return `🔀 transition ${action.style}`;
-      case 'open-command-palette':
-        return `🎛 open-command-palette`;
-      case 'open-switcher':
-        return `🎛 open-switcher`;
-      case 'toggle-view':
-        return `🎛 toggle-view${action.mode ? ` → ${action.mode}` : ''}`;
-      case 'focus-sidebar':
-        return `🎛 focus-sidebar ${action.side ?? 'left'}`;
-      case 'open-panel':
-        return `🎛 open-panel ${action.panel}`;
-      case 'open-and-focus':
-        return `📂 open-and-focus "${action.name}"`;
-      case 'type-in-file':
-        return `⌨ type-in-file "${action.name}"`;
-      case 'move-cursor-to':
-        return `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`;
-      default:
-        return `▸ ${(action as any).type}`;
-    }
+    // `runAction` formats the summary before its dispatch switch, so an
+    // out-of-union type (typo'd script) must degrade to `▸ type` here and let
+    // runAction's fail-fast default throw the actionable error.
+    const summarize = ACTION_SUMMARY[action.type] as unknown as
+      | ((a: Action) => string)
+      | undefined;
+    return summarize?.(action) ?? `▸ ${(action as { type: string }).type}`;
   }
 
   /**
@@ -629,90 +613,21 @@ export class SceneRunner {
     }
   }
 
-  /** Create the title card DOM element without waiting for its duration. */
-  private async createCardElement(card: CardConfig): Promise<number> {
-    const duration = (card.duration ?? 3) * 1000;
-    const fontSize = card.fontSize ?? 48;
-
-    await this.page.evaluate(
-      (c) => {
-        const el = document.createElement('div');
-        el.id = 'odr-title-card';
-
-        const bg = c.bg || 'var(--background-primary)';
-        const color = c.color || 'var(--text-normal)';
-        const accent = c.accent || 'var(--text-accent)';
-        const fontFamily = c.fontFamily || 'var(--font-interface)';
-
-        el.style.cssText =
-          'position:fixed;top:0;left:0;right:0;bottom:0;z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;';
-        // Dynamic values via CSSOM: invalid values are rejected per-property,
-        // never breaking out of their slot the way cssText interpolation could.
-        el.style.setProperty('background', bg);
-        el.style.setProperty('color', color);
-        el.style.setProperty('font-family', fontFamily);
-        if (!el.style.background) el.style.setProperty('background', 'var(--background-primary)');
-        if (!el.style.color) el.style.setProperty('color', 'var(--text-normal)');
-
-        const fontSize = Number.isFinite(c.fontSize) ? c.fontSize : 48;
-        const h1 = document.createElement('h1');
-        h1.style.fontSize = `${fontSize}px`;
-        h1.style.fontWeight = '700';
-        h1.style.margin = '0 0 16px 0';
-        h1.style.setProperty('color', accent);
-        if (!h1.style.color) h1.style.setProperty('color', 'var(--text-accent)');
-        h1.textContent = c.text;
-        el.appendChild(h1);
-
-        if (c.subtitle) {
-          const p = document.createElement('p');
-          p.style.fontSize = `${Math.round(fontSize / 2)}px`;
-          p.style.margin = '0';
-          p.style.opacity = '0.7';
-          p.textContent = c.subtitle;
-          el.appendChild(p);
-        }
-
-        document.body.appendChild(el);
-        // OBS-5: no creation-time removal. The element lives until
-        // waitForTitleCard removes it — that wait runs after the screencast
-        // starts, so on-screen time equals the configured duration exactly.
-      },
-      {
-        text: card.text,
-        subtitle: card.subtitle,
-        duration,
-        bg: card.background,
-        color: card.color,
-        accent: card.accentColor,
-        fontSize,
-        fontFamily: card.fontFamily,
-      },
-    );
-
-    return duration;
-  }
-
   /** Inject title card into DOM without waiting for its duration. */
   async displayTitleCard(card: CardConfig): Promise<void> {
-    await this.createCardElement(card);
+    await renderTitleCard(this.page, card);
   }
 
   /** Wait for the title card duration, then remove it (clock starts here —
    *  callers invoke this after the screencast is live, so the card is on
    *  screen for exactly the configured duration in the output). */
   async waitForTitleCard(card: CardConfig): Promise<void> {
-    const duration = (card.duration ?? 3) * 1000;
-    await this.page.waitForTimeout(duration);
-    await this.page.evaluate(() => {
-      document.getElementById('odr-title-card')?.remove();
-    });
+    await waitAndRemoveTitleCard(this.page, card);
   }
 
   /** Show an end card. */
   async showEndCard(card: CardConfig): Promise<void> {
-    await this.displayTitleCard(card);
-    await this.waitForTitleCard(card);
+    await renderEndCard(this.page, card);
   }
 
   /** Run an Obsidian command by ID. */
