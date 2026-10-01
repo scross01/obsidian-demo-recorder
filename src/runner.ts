@@ -21,6 +21,12 @@ import {
   hideCursor,
   showCursor,
 } from './cursor.js';
+import { formatActionSummary as formatSummary } from './action-summary.js';
+
+// Plan 034: the summary table moved to src/action-summary.ts (shared with the
+// editor's timeline clip labels). Re-exported so existing consumers keep
+// working; runner keeps no behavior of its own here.
+export { ACTION_SUMMARY, formatActionSummary } from './action-summary.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_MAC = process.platform === 'darwin';
@@ -29,54 +35,6 @@ const EDITOR_SELECTORS = [
   '.markdown-source-view .cm-editor',
   '.cm-editor',
 ];
-
-/**
- * One summary line per action type, for verbose CLI logging. The `Record`
- * over `Action['type']` makes the compiler enforce exhaustiveness: adding an
- * action to `types.ts` without a summary entry fails typecheck.
- */
-const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
-  wait: (action) => `⏳ wait ${action.ms}ms`,
-  type: (action) =>
-    `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`,
-  press: (action) => `⏎ press ${action.key}`,
-  click: (action) => `🖱 click ${action.text ? `"${action.text}"` : action.selector}`,
-  'right-click': (action) => `🖱 right-click ${action.text ? `"${action.text}"` : action.selector}`,
-  dblclick: (action) => `🖱 dblclick ${action.text ? `"${action.text}"` : action.selector}`,
-  hover: (action) => `👆 hover ${action.text ? `"${action.text}"` : action.selector}`,
-  'mouse-move': (action) => `📍 mouse-move (${action.x}, ${action.y})`,
-  'mouse-click': (action) => `📍 mouse-click (${action.x}, ${action.y})`,
-  fill: (action) => `📝 fill ${action.selector}`,
-  select: (action) => `📝 select ${action.selector}`,
-  drag: (action) => {
-    const fromLabel =
-      typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
-    const toLabel = typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
-    return `↔ drag ${fromLabel} → ${toLabel}`;
-  },
-  'wait-for': (action) => `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`,
-  evaluate: (_action) => `⚡ evaluate`,
-  command: (action) => `⚡ command ${action.id}`,
-  'open-file': (action) => `📂 open-file "${action.name}"`,
-  'focus-editor': (_action) => `📂 focus-editor`,
-  scroll: (action) => `📜 scroll ${action.selector} ${action.direction}`,
-  'scroll-to': (action) => `📜 scroll-to ${action.selector}`,
-  'overlay-show': (_action) => `🏷 overlay-show`,
-  'overlay-hide': (_action) => `🏷 overlay-hide`,
-  'cursor-hide': (_action) => `🖱 cursor-hide`,
-  'cursor-show': (_action) => `🖱 cursor-show`,
-  screenshot: (action) => `📸 screenshot ${action.id ?? action.name}`,
-  transition: (action) => `🔀 transition ${action.style}`,
-  'open-command-palette': (_action) => `🎛 open-command-palette`,
-  'open-switcher': (_action) => `🎛 open-switcher`,
-  'toggle-view': (action) => `🎛 toggle-view${action.mode ? ` → ${action.mode}` : ''}`,
-  'focus-sidebar': (action) => `🎛 focus-sidebar ${action.side ?? 'left'}`,
-  'open-panel': (action) => `🎛 open-panel ${action.panel}`,
-  'open-and-focus': (action) => `📂 open-and-focus "${action.name}"`,
-  'type-in-file': (action) => `⌨ type-in-file "${action.name}"`,
-  'move-cursor-to': (action) =>
-    `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`,
-};
 
 const DEFAULT_CONFIG: RecorderConfig = {
   outputDir: path.join(__dirname, 'output'),
@@ -300,11 +258,7 @@ export class SceneRunner {
 
   /** Format a brief summary of an action for CLI output. */
   private formatActionSummary(action: Action): string {
-    // `runAction` formats the summary before its dispatch switch, so an
-    // out-of-union type (typo'd script) must degrade to `▸ type` here and let
-    // runAction's fail-fast default throw the actionable error.
-    const summarize = ACTION_SUMMARY[action.type] as unknown as ((a: Action) => string) | undefined;
-    return summarize?.(action) ?? `▸ ${(action as { type: string }).type}`;
+    return formatSummary(action);
   }
 
   /**

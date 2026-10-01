@@ -307,7 +307,7 @@ type CaptureMeta = SceneRunner['captures'][number];
  * bundled (dist/cli.js) and under tsx (src/commands/), so a fixed relative
  * depth to package.json cannot work for both.
  */
-function readOdrVersion(): string {
+export function readOdrVersion(): string {
   let dir = path.dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i++) {
     const pkgPath = path.join(dir, 'package.json');

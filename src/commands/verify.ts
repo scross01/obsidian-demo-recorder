@@ -38,6 +38,57 @@ function sha256File(filePath: string): Promise<string> {
     .then((bytes) => crypto.createHash('sha256').update(bytes).digest('hex'));
 }
 
+export type StillStatus = 'fresh' | 'stale' | 'missing';
+
+export interface StillStatusEntry {
+  /** Display label: stable id, falling back to name, then file (CLI contract). */
+  label: string;
+  /** Still file name as recorded in the manifest (may be empty for broken entries). */
+  file: string;
+  status: StillStatus;
+}
+
+/** Thrown by verifyManifest when the output dir has no readable manifest. */
+export class ManifestNotFoundError extends Error {}
+
+/**
+ * Per-still freshness statuses for one output directory (plan 034, Design
+ * decision 6): the hash-compare logic the `verify` CLI prints, exposed for
+ * the editor server's review tab. The CLI's printed output is unchanged —
+ * run() renders these same statuses line by line.
+ */
+export async function verifyManifest(outputDir: string): Promise<StillStatusEntry[]> {
+  const manifestPath = path.join(outputDir, 'manifest.json');
+
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as Manifest;
+  } catch {
+    throw new ManifestNotFoundError(`No manifest found in ${outputDir} — run the script first`);
+  }
+  if (!manifest || !Array.isArray(manifest.stills)) {
+    throw new ManifestNotFoundError(`No manifest found in ${outputDir} — run the script first`);
+  }
+
+  const entries: StillStatusEntry[] = [];
+  for (const still of manifest.stills as ManifestStill[]) {
+    const label = still.id ?? still.name ?? still.file ?? '<unknown>';
+    const file = still.file ?? '';
+    const filePath = path.join(outputDir, file);
+    if (!file || !fs.existsSync(filePath)) {
+      entries.push({ label, file, status: 'missing' });
+      continue;
+    }
+    const actual = await sha256File(filePath);
+    if (still.sha256 && actual === still.sha256) {
+      entries.push({ label, file, status: 'fresh' });
+    } else {
+      entries.push({ label, file, status: 'stale' });
+    }
+  }
+  return entries;
+}
+
 export async function run(scriptPath: string, opts: { outputDir?: string }): Promise<void> {
   const resolvedPath = path.resolve(scriptPath);
   try {
@@ -49,17 +100,12 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
   }
 
   const outputDir = resolveOutputDir(opts.outputDir, resolvedPath);
-  const manifestPath = path.join(outputDir, 'manifest.json');
 
-  let manifest: Manifest;
+  let entries: StillStatusEntry[];
   try {
-    manifest = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as Manifest;
-  } catch {
-    console.error(`❌ No manifest found in ${outputDir} — run the script first`);
-    process.exit(1);
-  }
-  if (!manifest || !Array.isArray(manifest.stills)) {
-    console.error(`❌ No manifest found in ${outputDir} — run the script first`);
+    entries = await verifyManifest(outputDir);
+  } catch (err: any) {
+    console.error(`❌ ${err.message}`);
     process.exit(1);
   }
 
@@ -67,6 +113,9 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
   // per-still hashes are the contract, a changed script just explains WHY the
   // assets may no longer match what the script would produce today.
   try {
+    const manifest = JSON.parse(
+      await fs.promises.readFile(path.join(outputDir, 'manifest.json'), 'utf8'),
+    ) as Manifest;
     const currentHash = crypto
       .createHash('sha256')
       .update(await fs.promises.readFile(resolvedPath, 'utf8'))
@@ -81,22 +130,16 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
   let fresh = 0;
   let stale = 0;
   let missing = 0;
-  for (const still of manifest.stills as ManifestStill[]) {
-    const label = still.id ?? still.name ?? still.file ?? '<unknown>';
-    const file = still.file ?? '';
-    const filePath = path.join(outputDir, file);
-    if (!file || !fs.existsSync(filePath)) {
-      console.log(`❌ MISSING ${label} (${file})`);
+  for (const entry of entries) {
+    if (entry.status === 'missing') {
+      console.log(`❌ MISSING ${entry.label} (${entry.file})`);
       missing++;
-      continue;
-    }
-    const actual = await sha256File(filePath);
-    if (still.sha256 && actual === still.sha256) {
-      console.log(`✅ FRESH ${label} (${file})`);
-      fresh++;
-    } else {
-      console.log(`⚠️  STALE ${label} (${file})`);
+    } else if (entry.status === 'stale') {
+      console.log(`⚠️  STALE ${entry.label} (${entry.file})`);
       stale++;
+    } else {
+      console.log(`✅ FRESH ${entry.label} (${entry.file})`);
+      fresh++;
     }
   }
 

@@ -1,0 +1,566 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { loadScript, findToolRoot } from './load-script.js';
+import { analyzeScript } from '../analyze-script.js';
+import { verifyManifest } from './verify.js';
+import { findObsidian, findFfmpegVersion } from './doctor.js';
+import { readOdrVersion } from './record.js';
+import type { VideoScript } from '../types.js';
+
+/**
+ * Visual editor server (plan 034): a localhost-only HTTP server that serves
+ * the static SPA from `dist/editor/` and a JSON API over the loaded script,
+ * its runs (stills manifests), and the record pipeline. No new runtime
+ * dependencies — node:http + fs + child_process; run progress streams over
+ * Server-Sent Events. Security posture (Design decision 7): bind 127.0.0.1
+ * only, every file-serving endpoint resolves inside a whitelisted root and
+ * rejects `..` traversal with 400, JSON bodies capped at 1 MB.
+ */
+
+const DEFAULT_PORT = 9345;
+const JSON_BODY_LIMIT = 1024 * 1024; // 1 MB
+
+export interface EditorScriptInfo {
+  model: VideoScript;
+  lossy: boolean;
+  lossyReason?: string;
+  lossyLine?: number;
+  scriptPath: string;
+}
+
+export interface EditorState {
+  odrVersion: string;
+  script: EditorScriptInfo | null;
+  scriptError?: string;
+  outputDir: string;
+}
+
+interface RunInfo {
+  id: string;
+  lines: string[];
+  done: boolean;
+  exitCode: number | null;
+  artifacts: string[];
+  child: ChildProcess | null;
+  subscribers: Set<(event: unknown) => void>;
+}
+
+export interface EditorServerOptions {
+  /** Script file to load; omit for a script-less editor (runs list only). */
+  scriptPath?: string;
+  /** Listen port; default 9345. 0 picks an ephemeral port (tests). */
+  port?: number;
+  /** Base dir for `output/` resolution and the record spawn cwd (tests inject this). */
+  cwd?: string;
+  /** Injectable script loader (tests stub the tsx subprocess). */
+  loadScriptFn?: (resolvedPath: string) => VideoScript;
+  /** Injectable record-command spawner (tests substitute a fake pipeline). */
+  recordCommand?: (args: string[], cwd: string) => ChildProcess;
+  /** Static SPA root override (tests point this at a fixture dir). */
+  editorDistDir?: string;
+}
+
+export interface EditorServer {
+  server: http.Server;
+  port: number;
+  state: EditorState;
+  close(): Promise<void>;
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json',
+};
+
+const TOOL_ROOT = findToolRoot(path.dirname(fileURLToPath(import.meta.url)));
+const require = createRequire(import.meta.url);
+
+/** Resolve the record CLI like the bin does: dist entry when built, tsx source otherwise. */
+function defaultRecordCommand(args: string[], cwd: string): ChildProcess {
+  const distCli = path.join(TOOL_ROOT, 'dist', 'cli.js');
+  if (fs.existsSync(distCli)) {
+    return spawn(process.execPath, [distCli, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+  const tsxPath = require.resolve('tsx');
+  const srcCli = path.join(TOOL_ROOT, 'src', 'cli.ts');
+  return spawn(process.execPath, ['--import', tsxPath, srcCli, ...args], {
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const json = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(json),
+  });
+  res.end(json);
+}
+
+/**
+ * Resolve a requested subpath STRICTLY inside a whitelisted root (Invariant 6,
+ * Design decision 7): `..` segments, absolute paths, or anything escaping the
+ * root are rejected (caller answers 400).
+ */
+function resolveInsideRoot(root: string, ...segments: string[]): string | null {
+  const target = path.resolve(root, ...segments);
+  if (target !== root && !target.startsWith(root + path.sep)) return null;
+  return target;
+}
+
+/** Artifact paths worth reporting after a run: videos and the stills manifest. */
+function collectArtifacts(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => /\.(mp4|webm|gif)$/.test(f) || f === 'manifest.json')
+      .map((f) => path.join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+/** Build the editor state: resolve + load the script when a path is given. */
+function buildState(options: EditorServerOptions): EditorState {
+  const cwd = options.cwd ?? process.cwd();
+  const state: EditorState = {
+    odrVersion: readOdrVersion(),
+    script: null,
+    outputDir: path.join(cwd, 'output'),
+  };
+
+  if (options.scriptPath) {
+    const resolvedPath = path.resolve(options.scriptPath);
+    try {
+      const source = fs.readFileSync(resolvedPath, 'utf8');
+      const analyze = analyzeScript(source);
+      const load = options.loadScriptFn ?? loadScript;
+      const model = load(resolvedPath);
+      // Design decision 3: macros on the loaded model are code-shaped — the
+      // editor cannot round-trip them even if the source literal looks pure.
+      const modelMacros = (model as { macros?: unknown }).macros;
+      if (!analyze.lossy && modelMacros) {
+        state.script = {
+          model,
+          lossy: true,
+          lossyReason: 'script uses macros — macro-generated actions cannot be edited',
+          scriptPath: resolvedPath,
+        };
+        return state;
+      }
+      state.script = {
+        model,
+        lossy: analyze.lossy,
+        lossyReason: analyze.reason,
+        lossyLine: analyze.line,
+        scriptPath: resolvedPath,
+      };
+      state.outputDir = path.join(
+        cwd,
+        'output',
+        path.basename(resolvedPath, path.extname(resolvedPath)),
+      );
+    } catch (err: any) {
+      state.scriptError = err.message;
+    }
+  }
+  return state;
+}
+
+/** Routes that need the mutable run registry; created once per server. */
+export async function startEditorServer(options: EditorServerOptions = {}): Promise<EditorServer> {
+  const cwd = options.cwd ?? process.cwd();
+  const state = buildState(options);
+  const editorDistDir = options.editorDistDir ?? path.join(TOOL_ROOT, 'dist', 'editor');
+
+  let activeRun: RunInfo | null = null;
+  const runs = new Map<string, RunInfo>();
+
+  const broadcast = (run: RunInfo, event: unknown): void => {
+    for (const sub of run.subscribers) {
+      try {
+        sub(event);
+      } catch {
+        run.subscribers.delete(sub);
+      }
+    }
+  };
+
+  const startRecord = (stills: boolean): RunInfo => {
+    const scriptPath = state.script?.scriptPath;
+    if (!scriptPath) throw new Error('no script loaded');
+    const run: RunInfo = {
+      id: `${Date.now()}`,
+      lines: [],
+      done: false,
+      exitCode: null,
+      artifacts: [],
+      child: null,
+      subscribers: new Set(),
+    };
+    const args = ['record', scriptPath];
+    if (stills) args.push('--stills');
+    const spawnFn = options.recordCommand ?? defaultRecordCommand;
+    run.child = spawnFn(args, cwd);
+    activeRun = run;
+    runs.set(run.id, run);
+
+    const pipe = (stream: NodeJS.ReadableStream | null): void => {
+      if (!stream) return;
+      let buffer = '';
+      stream.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        let idx: number;
+        while ((idx = buffer.indexOf('\n')) !== -1) {
+          const line = buffer.slice(0, idx).replace(/\r$/, '');
+          buffer = buffer.slice(idx + 1);
+          if (line) {
+            run.lines.push(line);
+            broadcast(run, { type: 'log', line });
+          }
+        }
+      });
+    };
+    pipe(run.child.stdout);
+    pipe(run.child.stderr);
+
+    run.child.on('error', (err) => {
+      run.lines.push(`spawn error: ${err.message}`);
+      broadcast(run, { type: 'log', line: `spawn error: ${err.message}` });
+    });
+    run.child.on('exit', (code) => {
+      run.done = true;
+      run.exitCode = code ?? 1;
+      run.artifacts = collectArtifacts(state.outputDir);
+      broadcast(run, { type: 'exit', code: run.exitCode, artifacts: run.artifacts });
+      for (const sub of run.subscribers) run.subscribers.delete(sub);
+      if (activeRun === run) activeRun = null;
+    });
+    return run;
+  };
+
+  const server = http.createServer((req, res) => {
+    void handle(req, res).catch((err: unknown) => {
+      sendJson(res, 500, { error: (err as Error).message });
+    });
+  });
+
+  const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+
+    if (url.pathname.startsWith('/api/')) {
+      await handleApi(req, res, url);
+      return;
+    }
+
+    // ── Static SPA (dist/editor) ──────────────────────────────────────────
+    if (!fs.existsSync(editorDistDir)) {
+      sendJson(res, 500, {
+        error: 'Editor UI not built — run: npm run build:editor',
+      });
+      return;
+    }
+    const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+    const filePath = resolveInsideRoot(editorDistDir, rel);
+    if (!filePath) {
+      sendJson(res, 400, { error: 'invalid path' });
+      return;
+    }
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      // SPA fallback: unknown paths get the app shell.
+      const index = path.join(editorDistDir, 'index.html');
+      if (fs.existsSync(index)) {
+        res.writeHead(200, { 'Content-Type': MIME['.html'] });
+        res.end(fs.readFileSync(index));
+      } else {
+        sendJson(res, 404, { error: 'not found' });
+      }
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream' });
+    res.end(fs.readFileSync(filePath));
+  };
+
+  const handleApi = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+  ): Promise<void> => {
+    // ── GET /api/state ─────────────────────────────────────────────────
+    if (req.method === 'GET' && url.pathname === '/api/state') {
+      sendJson(res, 200, state);
+      return;
+    }
+
+    // ── GET /api/summary (doctor-lite) ─────────────────────────────────
+    if (req.method === 'GET' && url.pathname === '/api/summary') {
+      sendJson(res, 200, {
+        node: process.version,
+        obsidian: findObsidian(),
+        ffmpeg: findFfmpegVersion(),
+      });
+      return;
+    }
+
+    // ── GET /api/runs ──────────────────────────────────────────────────
+    if (req.method === 'GET' && url.pathname === '/api/runs') {
+      const list: Array<{ run: string; manifest: unknown }> = [];
+      if (state.script) {
+        // One output dir per script: its own run record.
+        const manifest = readManifest(state.outputDir);
+        list.push({ run: path.basename(state.outputDir), manifest });
+      } else {
+        // No script: list every output/<name>/manifest.json under output/.
+        const root = state.outputDir;
+        let entries: string[] = [];
+        try {
+          entries = fs
+            .readdirSync(root, { withFileTypes: true })
+            .filter((e) => e.isDirectory())
+            .map((e) => e.name)
+            .sort();
+        } catch {
+          // No output dir yet → empty list.
+        }
+        for (const name of entries) {
+          const manifest = readManifest(path.join(root, name));
+          if (manifest !== null) list.push({ run: name, manifest });
+        }
+      }
+      sendJson(res, 200, { runs: list });
+      return;
+    }
+
+    // ── GET /api/verify?run=<name> (FRESH/STALE/MISSING per still) ─────
+    if (req.method === 'GET' && url.pathname === '/api/verify') {
+      const root = resolveRunRoot(url.searchParams.get('run'));
+      if (!root) {
+        sendJson(res, 400, { error: 'invalid run path' });
+        return;
+      }
+      try {
+        const entries = await verifyManifest(root);
+        sendJson(res, 200, { entries });
+      } catch {
+        sendJson(res, 404, { error: 'no manifest found for this run' });
+      }
+      return;
+    }
+
+    // ── GET /api/stills?run=<name>&file=<name> ─────────────────────────
+    if (req.method === 'GET' && url.pathname === '/api/stills') {
+      const root = resolveRunRoot(url.searchParams.get('run'));
+      const file = url.searchParams.get('file');
+      if (!root || !file) {
+        sendJson(res, 400, { error: 'invalid run or file path' });
+        return;
+      }
+      const filePath = resolveInsideRoot(root, file);
+      if (!filePath) {
+        sendJson(res, 400, { error: 'path traversal rejected' });
+        return;
+      }
+      if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        sendJson(res, 404, { error: 'still not found' });
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream' });
+      res.end(fs.readFileSync(filePath));
+      return;
+    }
+
+    // ── POST /api/record { stills?: boolean } ──────────────────────────
+    if (req.method === 'POST' && url.pathname === '/api/record') {
+      const body = await readJsonBody(req, res);
+      if (body === undefined) return; // readJsonBody already answered
+      if (activeRun && !activeRun.done) {
+        sendJson(res, 409, { error: 'a recording is already in progress', run: activeRun.id });
+        return;
+      }
+      if (!state.script) {
+        sendJson(res, 400, { error: 'no script loaded' });
+        return;
+      }
+      const run = startRecord(body?.stills === true);
+      sendJson(res, 200, { run: run.id, events: `/api/events?run=${run.id}` });
+      return;
+    }
+
+    // ── POST /api/stop (SIGTERM the active run's child) ────────────────
+    if (req.method === 'POST' && url.pathname === '/api/stop') {
+      if (!activeRun || activeRun.done || !activeRun.child) {
+        sendJson(res, 409, { error: 'no recording in progress' });
+        return;
+      }
+      activeRun.child.kill('SIGTERM');
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // ── GET /api/events?run=<id> (SSE) ─────────────────────────────────
+    if (req.method === 'GET' && url.pathname === '/api/events') {
+      const runId = url.searchParams.get('run') ?? '';
+      const run = runs.get(runId);
+      if (!run) {
+        sendJson(res, 404, { error: `unknown run "${runId}"` });
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      const write = (event: unknown): void => {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      };
+      res.write('retry: 1000\n\n');
+      for (const line of run.lines) write({ type: 'log', line });
+      if (run.done) {
+        write({ type: 'exit', code: run.exitCode, artifacts: run.artifacts });
+        res.end();
+        return;
+      }
+      run.subscribers.add(write);
+      req.on('close', () => {
+        run.subscribers.delete(write);
+      });
+      return;
+    }
+
+    sendJson(res, 404, { error: `unknown API route ${req.method} ${url.pathname}` });
+  };
+
+  /**
+   * Whitelisted file root for still serving: the script's own output dir when
+   * a script is loaded, otherwise `output/` with `run` naming a subdirectory.
+   */
+  const resolveRunRoot = (runParam: string | null): string | null => {
+    if (state.script) return state.outputDir;
+    const root = state.outputDir;
+    if (!runParam) return root;
+    return resolveInsideRoot(root, runParam);
+  };
+
+  const readJsonBody = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<Record<string, unknown> | undefined> => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > JSON_BODY_LIMIT) {
+        sendJson(res, 413, { error: 'request body exceeds 1 MB' });
+        return undefined;
+      }
+      chunks.push(chunk as Buffer);
+    }
+    if (chunks.length === 0) return {};
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+    } catch {
+      sendJson(res, 400, { error: 'invalid JSON body' });
+      return undefined;
+    }
+  };
+
+  return await new Promise((resolve, reject) => {
+    const wantedPort = options.port ?? DEFAULT_PORT;
+    const listen = (port: number, retryOnBusy: boolean): void => {
+      const onError = (err: NodeJS.ErrnoException): void => {
+        server.removeListener('listening', onListening);
+        if (retryOnBusy && err.code === 'EADDRINUSE') {
+          // Design decision 8: busy port → pick a free one and log the URL.
+          listen(0, false);
+          return;
+        }
+        reject(err);
+      };
+      const onListening = (): void => {
+        const addr = server.address();
+        const actualPort = typeof addr === 'object' && addr ? addr.port : wantedPort;
+        server.removeListener('error', onError);
+        resolve({
+          server,
+          port: actualPort,
+          state,
+          close: () =>
+            new Promise<void>((resolveClose) => {
+              if (activeRun && !activeRun.done && activeRun.child) {
+                activeRun.child.kill('SIGTERM');
+              }
+              server.close(() => resolveClose());
+            }),
+        });
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, '127.0.0.1');
+    };
+    listen(wantedPort, wantedPort !== 0);
+  });
+}
+
+function readManifest(dir: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort platform browser open; the URL is always printed regardless. */
+function openBrowser(url: string): void {
+  const cmd =
+    process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
+  try {
+    const child = spawn(cmd, [url], { stdio: 'ignore', detached: true });
+    child.unref();
+  } catch {
+    // Best-effort: the URL is printed either way.
+  }
+}
+
+export async function run(scriptPath: string | undefined, opts: { port?: string }): Promise<void> {
+  let port = DEFAULT_PORT;
+  if (opts.port !== undefined) {
+    const n = Number(opts.port);
+    if (!Number.isInteger(n) || n < 0 || n > 65535) {
+      console.error(`❌ --port must be an integer between 0 and 65535 (got "${opts.port}")`);
+      process.exit(1);
+    }
+    port = n;
+  }
+
+  const editor = await startEditorServer({ scriptPath, port });
+
+  if (editor.state.scriptError) {
+    console.error(`⚠️ Script failed to load: ${editor.state.scriptError}`);
+  }
+  const url = `http://127.0.0.1:${editor.port}`;
+  console.log(`🖥 Editor: ${url}`);
+  if (editor.state.script) {
+    console.log(`   Script: ${editor.state.script.scriptPath}`);
+  }
+  openBrowser(url);
+  // The listening server keeps the process alive; nothing else to do here.
+}

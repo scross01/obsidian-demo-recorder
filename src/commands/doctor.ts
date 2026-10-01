@@ -51,6 +51,21 @@ function findObsidian(): { path: string; flatpak: boolean } | null {
   return null;
 }
 
+// ── Exported detection helpers (plan 034): the editor server's /api/summary
+// reuses them for its doctor-lite report. doctor's printed output is unchanged.
+
+export { findObsidian };
+
+/** First line of `ffmpeg -version` with the copyright suffix stripped, or null. */
+export function findFfmpegVersion(): string | null {
+  try {
+    const raw = execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }).split('\n')[0];
+    return raw.replace(/ copyright.*$/i, '').trim();
+  } catch {
+    return null;
+  }
+}
+
 export async function run(): Promise<void> {
   console.log('🔍 Checking prerequisites...\n');
 
@@ -70,8 +85,8 @@ export async function run(): Promise<void> {
   }
 
   try {
-    const raw = execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }).split('\n')[0];
-    const version = raw.replace(/ copyright.*$/i, '').trim();
+    const version = findFfmpegVersion();
+    if (version === null) throw new Error('not found');
     console.log(`✅ ${version} (video only — not required for --stills)`);
   } catch {
     console.log(

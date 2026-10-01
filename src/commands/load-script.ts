@@ -17,7 +17,9 @@ const tsxPath = require.resolve('tsx');
 // (vitest / `npm run dev` → `src/commands/` → root). A fixed ".." count only
 // matched the bundled layout and broke bare-specifier scripts when running
 // from source (OBS-6).
-function findToolRoot(startDir: string): string {
+// Exported for the editor server (plan 034): it resolves the record CLI the
+// same way — bundled (`dist/cli.js`) vs source (`npm run dev`).
+export function findToolRoot(startDir: string): string {
   let dir = startDir;
   for (let i = 0; i < 6; i++) {
     if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
