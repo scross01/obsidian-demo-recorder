@@ -54,6 +54,8 @@ describe('record.run orchestration (TEST-02)', () => {
     waitForTimeout: ReturnType<typeof vi.fn>;
     waitForSelector: ReturnType<typeof vi.fn>;
     screenshot: ReturnType<typeof vi.fn>;
+    viewportSize: ReturnType<typeof vi.fn>;
+    context: ReturnType<typeof vi.fn>;
   };
   let launchResult: {
     browser: unknown;
@@ -94,6 +96,11 @@ describe('record.run orchestration (TEST-02)', () => {
       waitForTimeout: vi.fn().mockResolvedValue(undefined),
       waitForSelector: vi.fn().mockResolvedValue(null),
       screenshot: vi.fn().mockResolvedValue(undefined),
+      // plan 031: clip math needs the viewport (harness sets it at launch)
+      viewportSize: vi.fn().mockReturnValue({ width: 1024, height: 640 }),
+      context: vi.fn().mockReturnValue({
+        newCDPSession: vi.fn().mockResolvedValue({ send: vi.fn().mockResolvedValue(undefined) }),
+      }),
     };
     launchResult = {
       browser: { close: vi.fn() },
@@ -634,5 +641,46 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(config.showCursor).toBe(false);
     expect(config.showOverlays).toBe(false);
     expect(config.stillsOnly).toBe(true);
+  });
+
+  // ── Plan 031: stillsScale threading ──────────────────────────────────────
+
+  it('script stills.scale 2 is threaded into the SceneRunner config', async () => {
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...stillsScriptObj(),
+      stills: { scale: 2 },
+    } as never);
+
+    await runRecord({ stills: true });
+
+    const { SceneRunner } = await import('../src/runner.js');
+    const config = vi.mocked(SceneRunner).mock.calls[0][1] as { stillsScale?: number };
+    expect(config.stillsScale).toBe(2);
+  });
+
+  it('--stills-scale CLI flag overrides script stills.scale', async () => {
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...stillsScriptObj(),
+      stills: { scale: 2 },
+    } as never);
+
+    await runRecord({ stills: true, stillsScale: '3' });
+
+    const { SceneRunner } = await import('../src/runner.js');
+    const config = vi.mocked(SceneRunner).mock.calls[0][1] as { stillsScale?: number };
+    expect(config.stillsScale).toBe(3);
+  });
+
+  it('no stills config → SceneRunner stillsScale defaults to 1', async () => {
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+
+    await runRecord({ stills: true });
+
+    const { SceneRunner } = await import('../src/runner.js');
+    const config = vi.mocked(SceneRunner).mock.calls[0][1] as { stillsScale?: number };
+    expect(config.stillsScale).toBe(1);
   });
 });

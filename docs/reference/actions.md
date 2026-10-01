@@ -384,21 +384,57 @@ No parameters.
 
 ### `screenshot`
 
-Capture a named screenshot.
+Capture a named screenshot — full viewport, or clipped to an element.
 
 ```typescript
-{ type: 'screenshot', name: string, id?: string }
+{
+  type: 'screenshot',
+  name: string,
+  id?: string,
+  selector?: string,
+  text?: string,
+  scope?: string,
+  padding?: number | { top?: number, bottom?: number, left?: number, right?: number },
+  format?: 'png' | 'webp' | 'jpeg',
+  quality?: number,
+}
 ```
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
 | `name` | string | — | ✅ | Screenshot name (used in filename) |
-| `id` | string | — | — | Stable output id (lowercase kebab-case, unique per script) — the file is saved as `<id>.png` |
+| `id` | string | — | — | Stable output id (lowercase kebab-case, unique per script) — the file is saved as `<id>.<ext>` |
+| `selector` | string | — | — | CSS selector to clip the capture to (same resolution rules as `click`) |
+| `text` | string | — | — | Text to clip to — the smallest visible element containing it |
+| `scope` | string | — | — | Ancestor container selector that narrows `text` search |
+| `padding` | number \| object | `0` | — | Pixels added around the clip; uniform or per-edge. Clamped to the viewport, never negative |
+| `format` | `'png' \| 'webp' \| 'jpeg'` | `'png'` | — | Output format; the file extension follows (`.png`, `.webp`, `.jpg`) |
+| `quality` | number | `90` | — | Compression quality 1–100; only meaningful for `webp`/`jpeg` |
 
-With `id`, the capture lands as a deterministic `<id>.png` — stable across runs and scene
+With `id`, the capture lands as a deterministic `<id>.<ext>` — stable across runs and scene
 reorders, so a docs pipeline can regenerate one asset without renaming the others. Without
 `id`, the historical sequence-numbered naming (`001-name.png`) is used. Ids are validated
 before the run starts: duplicates or non-kebab-case ids fail fast with an actionable error.
+
+**Clipping.** With `selector` (or `text`, optionally narrowed by `scope`), the capture is
+cropped to the element's bounding box — the same fail-fast resolution `click` uses, so a
+target that is missing or not visible aborts the script with a plain error naming the
+selector or text (`screenshot target not found or not visible: …`). `padding` expands the
+rect before it is clamped to the viewport, so menus cropped near a screen edge stay inside
+the image. Without a target the full viewport is captured.
+
+**Formats.** `png` (lossless default) omits encoder options entirely, keeping un-configured
+captures byte-compatible with earlier releases. `webp` and `jpeg` take `quality` (default
+90; for `webp`, 100 is lossless). `jpeg` files use the `.jpg` extension. An unsupported
+`format` value fails fast — stills never silently fall back to another format.
+
+**Density.** When a device scale factor is configured (`stills.scale` in the script or the
+`--stills-scale` CLI flag), captures are taken at that density (e.g. 2× for the docs
+convention). If the Obsidian/Electron build ignores the override, the run logs
+`⚠️ 2× density unavailable on this build — falling back to 1×` and all remaining stills in
+that run are captured at 1× — a wrong-density file is never emitted silently.
+
+See `examples/stills-showcase.ts` for a runnable end-to-end stills pipeline.
 
 ---
 

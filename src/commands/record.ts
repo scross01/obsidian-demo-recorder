@@ -794,6 +794,10 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       actionDelay: Number(opts.actionDelay ?? 300),
       sceneDelay: Number(opts.sceneDelay ?? 1000),
       stillsOnly,
+      // Plan 031: device scale factor for stills capture (CLI --stills-scale
+      // beats script stills.scale; the runner applies the CDP override with a
+      // loud 1× fallback per run).
+      stillsScale,
     });
 
     // Inject cursor overlay and keyboard overlay before recording

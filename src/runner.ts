@@ -1,6 +1,6 @@
-import { Page } from 'playwright';
+import { Page, CDPSession } from 'playwright';
 import path from 'path';
-import { mkdir } from 'fs/promises';
+import { mkdir, readFile } from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { Scene, Action, RecorderConfig, CardConfig } from './types.js';
 import { createLogger } from './log.js';
@@ -87,6 +87,118 @@ const DEFAULT_CONFIG: RecorderConfig = {
   logLevel: 'normal',
 };
 
+/** Padding around a screenshot clip: uniform number or per-edge (BackgroundPadding semantics). */
+export type ClipPadding = number | { top?: number; bottom?: number; left?: number; right?: number };
+
+export interface ClipRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * One clip path, no branches (plan 031, Design decision 1): every capture
+ * computes its clip rect here. `bounds: null` → full viewport. Padding expands
+ * the rect and is clamped to `0,0,viewport.w,viewport.h` (R3.3) — clamped
+ * values are fine, negative never.
+ */
+export function computeClipRect(
+  bounds: ClipRect | null,
+  viewport: { width: number; height: number },
+  padding: ClipPadding = 0,
+): ClipRect {
+  if (!bounds) {
+    return { x: 0, y: 0, width: viewport.width, height: viewport.height };
+  }
+  const p =
+    typeof padding === 'number'
+      ? { top: padding, bottom: padding, left: padding, right: padding }
+      : padding;
+  const x = Math.max(0, bounds.x - (p.left ?? 0));
+  const y = Math.max(0, bounds.y - (p.top ?? 0));
+  const right = Math.min(viewport.width, bounds.x + bounds.width + (p.right ?? 0));
+  const bottom = Math.min(viewport.height, bounds.y + bounds.height + (p.bottom ?? 0));
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
+}
+
+/**
+ * Resolve a screenshot clip target to its full bounding rect, or null when
+ * unresolvable. Mirrors `resolveTargetBounds` (src/targeting.ts) rule for rule
+ * — same text/scope/selector precedence, same smallest-visible-element choice —
+ * but returns the element's `getBoundingClientRect()` instead of a center
+ * point, because clip math needs width/height (plan 031 deviation approved by
+ * the operator: targeting.ts itself is out of scope and only exposes the point).
+ * Pure evaluate: no cursor movement, no DOM changes.
+ */
+export async function resolveClipBounds(
+  page: Page,
+  spec: { selector?: string; text?: string; scope?: string },
+): Promise<ClipRect | null> {
+  return page.evaluate((s: { selector?: string; text?: string; scope?: string }) => {
+    if (s.text) {
+      const root: Element = (s.scope && document.querySelector(s.scope)) || document.body;
+      // Smallest visible element whose text contains `s.text` — identical
+      // two-phase (textContent → innerText) walk to src/targeting.ts.
+      let best: HTMLElement | null = null;
+      let bestArea = Infinity;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        const el = node as HTMLElement;
+        const raw = el.textContent ?? '';
+        if (!raw || raw.indexOf(s.text) === -1) continue;
+        const t = el.innerText ?? '';
+        if (t.indexOf(s.text) === -1) continue;
+        const r = el.getBoundingClientRect();
+        const area = r.width * r.height;
+        if (area > 0 && area < bestArea) {
+          bestArea = area;
+          best = el;
+        }
+      }
+      if (best) {
+        let target: Element = best;
+        if (s.selector) {
+          const desc = best.querySelector(s.selector);
+          if (desc) target = desc;
+        }
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        }
+      }
+      return null;
+    }
+    if (s.selector) {
+      const target = document.querySelector(s.selector);
+      if (target instanceof HTMLElement) {
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        }
+      }
+    }
+    return null;
+  }, spec);
+}
+
+/**
+ * Read the real pixel width from a PNG's IHDR chunk (big-endian uint32 at byte
+ * offset 16 — no image library needed). Returns null when the file is missing,
+ * unreadable, or not a PNG (the density gate then stays silent instead of
+ * guessing). Plan 031, Design decision 4 verification gate (R5.3).
+ */
+async function readPngWidth(filepath: string): Promise<number | null> {
+  try {
+    const buf = await readFile(filepath);
+    if (buf.length < 24 || buf.readUInt32BE(12) !== 0x49484452) return null; // 'IHDR'
+    return buf.readUInt32BE(16);
+  } catch {
+    return null;
+  }
+}
+
 export class SceneRunner {
   private page: Page;
   private config: RecorderConfig;
@@ -94,9 +206,27 @@ export class SceneRunner {
   private screenshotIndex = 0;
   private cursorX = 0;
   private cursorY = 0;
+  private cdpSession: CDPSession | null = null;
+  /** Per-run flag (R5.3): once the 2× override proves ineffective, all later
+   *  stills stay at 1× — a wrong-density file is never emitted silently. */
+  private densityFallback = false;
 
-  /** Every capture this runner wrote, in order (plan 030: stable ids + manifest input). */
-  readonly captures: Array<{ id: string | null; name: string; file: string }> = [];
+  /**
+   * Every capture this runner wrote, in order (plan 030: stable ids + manifest
+   * input; plan 031 extends entries with capture metadata for plan 032's
+   * manifest: format, capture-time pixel dimensions, effective density, and
+   * the resolved clip selector).
+   */
+  readonly captures: Array<{
+    id: string | null;
+    name: string;
+    file: string;
+    format: 'png' | 'webp' | 'jpeg';
+    width: number;
+    height: number;
+    density: number;
+    clipSelector: string | null;
+  }> = [];
 
   constructor(page: Page, config: Partial<RecorderConfig> = {}) {
     this.page = page;
@@ -664,18 +794,152 @@ export class SceneRunner {
   }
 
   /**
-   * Take a screenshot. With a stable `id` the file is `<id>.png`
+   * Take a screenshot. With a stable `id` the file is `<id>.<ext>`
    * (deterministic across runs and reorders, R2.1); without one, the
    * historical `NNN-name.png` numbering is preserved byte-for-byte.
+   *
+   * Plan 031 capture upgrade: an optional target (`selector`/`text`/`scope`)
+   * clips the capture to the element's bounding rect (`padding` expands and is
+   * clamped to the viewport); `format`/`quality` choose the encoder; and a
+   * `stillsScale > 1` config wraps each capture in a CDP device-metrics
+   * override with a loud per-run 1× fallback (R5.3) when the produced image's
+   * real width proves the override ineffective.
    */
-  private async screenshot(action: { name: string; id?: string }): Promise<void> {
+  private async screenshot(action: {
+    name: string;
+    id?: string;
+    selector?: string;
+    text?: string;
+    scope?: string;
+    padding?: number | { top?: number; bottom?: number; left?: number; right?: number };
+    format?: 'png' | 'webp' | 'jpeg';
+    quality?: number;
+  }): Promise<void> {
     await mkdir(this.config.outputDir, { recursive: true });
+
+    // Formats (R4): fail fast on unsupported runtime values — never silently
+    // fall back to another format.
+    const format = action.format ?? 'png';
+    if (format !== 'png' && format !== 'webp' && format !== 'jpeg') {
+      throw new Error(
+        `screenshot format "${String(format)}" is not supported — use 'png', 'webp', or 'jpeg'`,
+      );
+    }
+    const quality = action.quality ?? 90;
+    if (
+      action.quality !== undefined &&
+      (!Number.isFinite(quality) || quality < 1 || quality > 100)
+    ) {
+      throw new Error(
+        `screenshot quality must be between 1 and 100 (got ${String(action.quality)})`,
+      );
+    }
+
+    // Clip target (R3.1/R3.2): resolve exactly like click/hover do — fail fast
+    // with a plain error naming the target when unresolvable.
+    let bounds: ClipRect | null = null;
+    if (action.selector || action.text) {
+      bounds = await resolveClipBounds(this.page, {
+        selector: action.selector,
+        text: action.text,
+        scope: action.scope,
+      });
+      if (!bounds) {
+        const target = action.text ? `"${action.text}"` : action.selector;
+        throw new Error(`screenshot target not found or not visible: ${target}`);
+      }
+    }
+
+    const viewport = await this.getViewport();
+    const clip = computeClipRect(bounds, viewport, action.padding ?? 0);
+
+    const ext = format === 'jpeg' ? '.jpg' : `.${format}`;
     const filename = action.id
-      ? `${action.id}.png`
-      : `${String(this.screenshotIndex++).padStart(3, '0')}-${action.name}.png`;
+      ? `${action.id}${ext}`
+      : `${String(this.screenshotIndex++).padStart(3, '0')}-${action.name}${ext}`;
     const filepath = path.join(this.config.outputDir, filename);
-    await this.page.screenshot({ path: filepath, fullPage: false });
+
+    // png defaults omit type/quality entirely so un-configured captures stay
+    // byte-identical to the plan-030 output.
+    const opts: Record<string, unknown> = { path: filepath, clip, fullPage: false };
+    if (format !== 'png') {
+      opts.type = format;
+      opts.quality = quality;
+    }
+
+    let density = 1;
+    const scale = this.config.stillsScale ?? 1;
+    if (scale > 1 && !this.densityFallback) {
+      density = scale;
+      opts.scale = 'device';
+    }
+
+    if (density > 1) {
+      const session = await this.ensureCdpSession();
+      const metrics = {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: density,
+        mobile: false,
+      };
+      await session.send('Emulation.setDeviceMetricsOverride', metrics);
+      try {
+        await this.page.screenshot(opts as never);
+      } finally {
+        // Restore even on failure — a stuck override would corrupt every
+        // later capture and the video pipeline itself.
+        await session.send('Emulation.setDeviceMetricsOverride', {
+          ...metrics,
+          deviceScaleFactor: 1,
+        });
+      }
+    } else {
+      await this.page.screenshot(opts as never);
+    }
+
+    // Density verification gate (R5.3): prove the override took effect by
+    // reading the PNG's real pixel width. Anything else → loud per-run 1×
+    // fallback; never a silently wrong-density file.
+    if (density > 1 && format === 'png') {
+      const actualWidth = await readPngWidth(filepath);
+      const expectedWidth = Math.round(clip.width * density);
+      if (actualWidth !== null && actualWidth !== expectedWidth) {
+        this.log('normal', '⚠️ 2× density unavailable on this build — falling back to 1×');
+        this.densityFallback = true;
+        density = 1;
+      }
+    }
+
     this.log('normal', `    📸 ${filename}`);
-    this.captures.push({ id: action.id ?? null, name: action.name, file: filename });
+    this.captures.push({
+      id: action.id ?? null,
+      name: action.name,
+      file: filename,
+      format,
+      width: Math.round(clip.width * density),
+      height: Math.round(clip.height * density),
+      density,
+      clipSelector: action.selector ?? null,
+    });
+  }
+
+  /** Viewport dims for clip math. connectOverCDP pages report the size set at
+   *  launch (harness setViewportSize); the evaluate fallback keeps captures
+   *  working if a build reports null. */
+  private async getViewport(): Promise<{ width: number; height: number }> {
+    const vp = this.page.viewportSize();
+    if (vp) return vp;
+    return await this.page.evaluate(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }));
+  }
+
+  /** Lazily attach a CDP session to the page for the density override. */
+  private async ensureCdpSession(): Promise<CDPSession> {
+    if (!this.cdpSession) {
+      this.cdpSession = await this.page.context().newCDPSession(this.page);
+    }
+    return this.cdpSession;
   }
 }

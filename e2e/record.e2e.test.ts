@@ -128,3 +128,131 @@ export default defineScript({
     expect(seconds).toBeGreaterThanOrEqual(2);
   });
 });
+
+// ── Plan 031: real-Obsidian stills verification (the risk gate) ────────────
+
+/** Real pixel width from a PNG's IHDR chunk (big-endian uint32 at byte 16). */
+function pngWidth(file: string): number {
+  const buf = fs.readFileSync(file);
+  expect(buf.length).toBeGreaterThan(24);
+  expect(buf.readUInt32BE(12)).toBe(0x49484452); // 'IHDR'
+  return buf.readUInt32BE(16);
+}
+
+describe.skipIf(!enabled)('e2e: stills capture upgrade (plan 031)', () => {
+  let tmp: string;
+  let scriptPath: string;
+  let outDir: string;
+
+  beforeAll(() => {
+    if (!obsidianPresent()) {
+      throw new Error('E2E prerequisites missing: Obsidian not found');
+    }
+    if (!fs.existsSync(path.resolve('dist/cli.js'))) {
+      throw new Error('E2E prerequisites missing: dist/ not built — run `npm run build` first');
+    }
+
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-e2e-stills-'));
+    outDir = path.join(tmp, 'out');
+    scriptPath = path.join(tmp, 'e2e-stills.ts');
+    fs.writeFileSync(
+      scriptPath,
+      `import { defineScript } from 'obsidian-demo-recorder';
+
+export default defineScript({
+  id: 'e2e-stills',
+  title: 'E2E Stills',
+  format: 'mp4',
+  width: 640,
+  height: 400,
+  fps: 15,
+  stills: { mode: 'only', scale: 2 },
+  setup: {
+    vault: {
+      files: [{ path: 'Untitled.md', content: '# Hello E2E\\n\\nSome seeded content.\\n' }],
+    },
+  },
+  scenes: [
+    {
+      id: 'caps',
+      name: 'captures',
+      actions: [
+        { type: 'open-file', name: 'Untitled' },
+        { type: 'wait', ms: 500 },
+        { type: 'screenshot', name: 'full', id: 'e2e-full' },
+        {
+          type: 'screenshot',
+          name: 'editor',
+          id: 'e2e-editor',
+          selector: '.cm-editor',
+          padding: 8,
+        },
+      ],
+    },
+  ],
+});
+`,
+    );
+  });
+
+  afterAll(() => {
+    try {
+      const pid = execSync(`lsof -ti tcp:${CDP_PORT} -sTCP:LISTEN`, {
+        encoding: 'utf8',
+      }).trim();
+      if (pid) process.kill(Number(pid), 'SIGKILL');
+    } catch {
+      /* nothing listening — fine */
+    }
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('captures a full still and a clipped still at 2× (or falls back loudly)', () => {
+    const bin = path.resolve('bin/obsidian-demo-recorder');
+    const result = execFileSync(
+      process.execPath,
+      [
+        bin,
+        'record',
+        scriptPath,
+        '--width',
+        '640',
+        '--height',
+        '400',
+        '--no-cache',
+        '--cdp-port',
+        CDP_PORT,
+        '--output-dir',
+        outDir,
+      ],
+      { encoding: 'utf8', timeout: 240_000 },
+    );
+
+    const fullPng = path.join(outDir, 'e2e-full.png');
+    const editorPng = path.join(outDir, 'e2e-editor.png');
+    expect(fs.existsSync(fullPng)).toBe(true);
+    expect(fs.existsSync(editorPng)).toBe(true);
+
+    const fullWidth = pngWidth(fullPng);
+    const editorWidth = pngWidth(editorPng);
+
+    if (result.includes('⚠️ 2× density unavailable on this build — falling back to 1×')) {
+      // R5.3 fallback path: the build refused the override — 1× is the honest
+      // outcome and the loud warning IS the pass condition.
+      expect(fullWidth).toBe(640);
+      expect(editorWidth).toBeLessThanOrEqual(640);
+      console.log('e2e stills: density fallback observed (1×)');
+    } else {
+      // Override honored: full viewport is exactly 640×2 (tolerance 0).
+      expect(fullWidth).toBe(1280);
+      // The clipped still: element bounds are only known at capture time, so
+      // assert the 2× invariants — an even pixel width, inside the viewport,
+      // and strictly a crop (smaller than the full still's width).
+      expect(editorWidth % 2).toBe(0);
+      expect(editorWidth).toBeGreaterThan(16);
+      expect(editorWidth).toBeLessThanOrEqual(1280);
+      expect(editorWidth).toBeLessThanOrEqual(fullWidth);
+      console.log(`e2e stills: full=${fullWidth}px clipped=${editorWidth}px at 2×`);
+    }
+  });
+});

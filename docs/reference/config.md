@@ -57,6 +57,20 @@ defineScript({
 })
 ```
 
+## Stills
+
+`stills.scale` sets the device scale factor for `screenshot` captures (default `1`).
+`2` is the docs convention — screenshots come out at twice the pixel dimensions of the
+viewport (a 1024×640 viewport yields 2048-wide stills). The `--stills-scale` CLI flag
+overrides the script value; as with `--width`/`--height`, CLI flags are environment and
+beat the script artifact.
+
+Density is applied per capture through Chromium's device-metrics override and verified
+against the produced image's real pixel width. If the Obsidian/Electron build ignores the
+override, the run logs `⚠️ 2× density unavailable on this build — falling back to 1×` once
+and captures every remaining still in that run at 1× — consistency beats density, and a
+wrong-density file is never emitted silently.
+
 ## CardConfig
 
 ```typescript

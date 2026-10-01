@@ -66,7 +66,23 @@ export type Action =
   | { type: 'overlay-hide' }
   | { type: 'cursor-hide' }
   | { type: 'cursor-show' }
-  | { type: 'screenshot'; name: string; id?: string }
+  | {
+      type: 'screenshot';
+      name: string;
+      id?: string;
+      /** Optional clip target: CSS selector (reuses the click target-resolution rules). */
+      selector?: string;
+      /** Optional clip target: text to find (smallest visible element containing it). */
+      text?: string;
+      /** Optional ancestor scope for `text` targeting. */
+      scope?: string;
+      /** Padding around the clip, clamped to the viewport. Uniform number or per-edge. */
+      padding?: number | { top?: number; bottom?: number; left?: number; right?: number };
+      /** Output format (default 'png'; extension follows: .png/.webp/.jpg). */
+      format?: 'png' | 'webp' | 'jpeg';
+      /** Compression quality 1-100 (default 90; only meaningful for webp/jpeg). */
+      quality?: number;
+    }
   | { type: 'transition'; style: 'fade' | 'cut' | 'dissolve'; duration?: number }
   | { type: 'open-command-palette' }
   | { type: 'open-switcher' }
@@ -204,6 +220,9 @@ export interface RecorderConfig {
   movement?: 'linear' | 'natural';
   /** Stills-only mode: no title/end cards, no cursor/overlays, no video pipeline. */
   stillsOnly?: boolean;
+  /** Device scale factor for stills capture (plan 031): >1 wraps captures in a
+   *  CDP device-metrics override with a loud 1× fallback when the build refuses. */
+  stillsScale?: number;
 }
 
 export interface VaultConfig {

@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import type { Page } from 'playwright';
 import type { Action } from '../src/types.js';
 
@@ -27,6 +30,11 @@ function mockPage() {
     waitForSelector: vi.fn().mockResolvedValue(null),
     waitForFunction: vi.fn().mockResolvedValue(null),
     screenshot: vi.fn().mockResolvedValue(undefined),
+    // plan 031: clip math needs the viewport; density tests use the CDP seam
+    viewportSize: vi.fn().mockReturnValue({ width: 1280, height: 720 }),
+    context: vi.fn().mockReturnValue({
+      newCDPSession: vi.fn().mockResolvedValue({ send: vi.fn().mockResolvedValue(undefined) }),
+    }),
   };
 }
 
@@ -292,13 +300,23 @@ describe('SceneRunner', () => {
     expect(page.screenshot).toHaveBeenCalled();
   });
 
-  // Plan 030: stable capture ids and the captures collector
+  // Plan 030: stable capture ids and the captures collector. Plan 031 extends
+  // each entry with capture metadata (format, pixel dims, density, clip target).
   it('screenshot with id → <id>.png, recorded in captures', async () => {
     await runner.runAction({ type: 'screenshot', name: 'dashboard', id: 'dashboard-view' });
     const [call] = page.screenshot.mock.calls as Array<[{ path: string }]>;
     expect(call[0].path.endsWith('dashboard-view.png')).toBe(true);
     expect(runner.captures).toEqual([
-      { id: 'dashboard-view', name: 'dashboard', file: 'dashboard-view.png' },
+      {
+        id: 'dashboard-view',
+        name: 'dashboard',
+        file: 'dashboard-view.png',
+        format: 'png',
+        width: 1280,
+        height: 720,
+        density: 1,
+        clipSelector: null,
+      },
     ]);
   });
 
@@ -309,8 +327,26 @@ describe('SceneRunner', () => {
     expect(paths[0].endsWith('000-first.png')).toBe(true);
     expect(paths[1].endsWith('001-second.png')).toBe(true);
     expect(runner.captures).toEqual([
-      { id: null, name: 'first', file: '000-first.png' },
-      { id: null, name: 'second', file: '001-second.png' },
+      {
+        id: null,
+        name: 'first',
+        file: '000-first.png',
+        format: 'png',
+        width: 1280,
+        height: 720,
+        density: 1,
+        clipSelector: null,
+      },
+      {
+        id: null,
+        name: 'second',
+        file: '001-second.png',
+        format: 'png',
+        width: 1280,
+        height: 720,
+        density: 1,
+        clipSelector: null,
+      },
     ]);
   });
 
@@ -670,5 +706,299 @@ describe('SceneRunner', () => {
     expect(timeouts).toContain(0); // action + scene delays are 0
     expect(timeouts).not.toContain(300);
     expect(timeouts).not.toContain(1000);
+  });
+});
+
+// ── Plan 031: screenshot capture upgrade ────────────────────────────────────
+
+describe('plan 031: computeClipRect (pure clip math)', () => {
+  let computeClipRect: (
+    bounds: { x: number; y: number; width: number; height: number } | null,
+    viewport: { width: number; height: number },
+    padding?: number | { top?: number; bottom?: number; left?: number; right?: number },
+  ) => { x: number; y: number; width: number; height: number };
+  const vp = { width: 1280, height: 720 };
+
+  beforeAll(async () => {
+    ({ computeClipRect } = await import('../src/runner.js'));
+  });
+
+  it('null bounds → the full viewport rect', () => {
+    expect(computeClipRect(null, vp)).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    expect(computeClipRect(null, vp, 25)).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+  });
+
+  it('uniform padding expands the rect', () => {
+    expect(computeClipRect({ x: 100, y: 100, width: 300, height: 200 }, vp, 10)).toEqual({
+      x: 90,
+      y: 90,
+      width: 320,
+      height: 220,
+    });
+  });
+
+  it('per-edge padding mirrors BackgroundPadding semantics', () => {
+    expect(
+      computeClipRect({ x: 100, y: 100, width: 300, height: 200 }, vp, {
+        top: 5,
+        bottom: 15,
+        left: 20,
+        right: 0,
+      }),
+    ).toEqual({ x: 80, y: 95, width: 320, height: 220 });
+  });
+
+  it('clamps at the top/left viewport edges — never negative', () => {
+    expect(computeClipRect({ x: 2, y: 3, width: 50, height: 50 }, vp, 8)).toEqual({
+      x: 0,
+      y: 0,
+      width: 60,
+      height: 61,
+    });
+  });
+
+  it('clamps at the bottom/right viewport edges', () => {
+    expect(computeClipRect({ x: 1240, y: 700, width: 60, height: 60 }, vp, 8)).toEqual({
+      x: 1232,
+      y: 692,
+      width: 48,
+      height: 28,
+    });
+  });
+
+  it('clamps on all four edges at once when the rect covers the viewport', () => {
+    expect(computeClipRect({ x: 0, y: 0, width: 1280, height: 720 }, vp, 100)).toEqual({
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 720,
+    });
+  });
+});
+
+describe('plan 031: screenshot capture upgrade', () => {
+  let tmpDir: string;
+  let page: any;
+  let runner: any;
+
+  beforeEach(async () => {
+    page = mockPage();
+    const { SceneRunner } = await import('../src/runner.js');
+    runner = new SceneRunner(page, { showOverlays: false, outputDir: tmpDir });
+  });
+
+  /**
+   * Minimal PNG: signature + IHDR chunk whose data starts with the big-endian
+   * width/height — exactly what the runner's density gate parses (byte 16).
+   */
+  function pngBytes(width: number, height: number): Buffer {
+    const buf = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+    buf.writeUInt32BE(13, 8); // IHDR data length
+    buf.write('IHDR', 12, 'ascii');
+    buf.writeUInt32BE(width, 16);
+    buf.writeUInt32BE(height, 20);
+    return buf;
+  }
+
+  beforeAll(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-runner-031-'));
+  });
+
+  afterAll(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('no-target capture: full-viewport clip, no type/quality keys, <id>.png', async () => {
+    const p = mockPage();
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false, outputDir: tmpDir });
+    await r.runAction({ type: 'screenshot', name: 'shot', id: 'full-shot' } as Action);
+    const [call] = p.screenshot.mock.calls as Array<[Record<string, unknown>]>;
+    expect(call[0].clip).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    expect(call[0].type).toBeUndefined();
+    expect(call[0].quality).toBeUndefined();
+    expect(call[0].scale).toBeUndefined();
+    expect(String(call[0].path).endsWith('full-shot.png')).toBe(true);
+  });
+
+  it('selector clip: the resolved element rect is passed as clip', async () => {
+    const p = mockPage();
+    p.evaluate = vi.fn().mockResolvedValue({ x: 10, y: 20, width: 300, height: 200 });
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false, outputDir: tmpDir });
+    await r.runAction({
+      type: 'screenshot',
+      name: 'clip',
+      id: 'clipped',
+      selector: '.panel',
+    } as Action);
+    const [call] = p.screenshot.mock.calls as Array<[Record<string, unknown>]>;
+    expect(call[0].clip).toEqual({ x: 10, y: 20, width: 300, height: 200 });
+    expect(String(call[0].path).endsWith('clipped.png')).toBe(true);
+    expect(r.captures[0]).toMatchObject({
+      id: 'clipped',
+      clipSelector: '.panel',
+      width: 300,
+      height: 200,
+      density: 1,
+    });
+  });
+
+  it('clip + padding 8: rect expanded then clamped at the viewport edge', async () => {
+    const p = mockPage();
+    // Near the top edge: padding pushes x/y negative → clamped to 0
+    p.evaluate = vi.fn().mockResolvedValue({ x: 2, y: 3, width: 50, height: 50 });
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false, outputDir: tmpDir });
+    await r.runAction({
+      type: 'screenshot',
+      name: 'pad',
+      selector: '.near-edge',
+      padding: 8,
+    } as unknown as Action);
+    const [call] = p.screenshot.mock.calls as Array<[Record<string, unknown>]>;
+    expect(call[0].clip).toEqual({ x: 0, y: 0, width: 60, height: 61 });
+    expect(r.captures[0]).toMatchObject({ clipSelector: '.near-edge', width: 60, height: 61 });
+  });
+
+  it('unresolvable clip target rejects with the fail-fast message naming the selector', async () => {
+    // default mockPage().evaluate resolves null → target not found
+    await expect(
+      runner.runAction({ type: 'screenshot', name: 'x', selector: '.ghost' } as unknown as Action),
+    ).rejects.toThrow(/screenshot target not found or not visible: \.ghost/);
+    expect(page.screenshot).not.toHaveBeenCalled();
+  });
+
+  it('unresolvable clip target by text names the text in the error', async () => {
+    await expect(
+      runner.runAction({ type: 'screenshot', name: 'x', text: 'Ghost text' } as unknown as Action),
+    ).rejects.toThrow(/screenshot target not found or not visible: "Ghost text"/);
+  });
+
+  it("format: 'webp', quality: 90 → type/quality args and .webp extension", async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, { showOverlays: false, outputDir: tmpDir });
+    await r.runAction({
+      type: 'screenshot',
+      name: 'w',
+      id: 'webp-shot',
+      format: 'webp',
+      quality: 90,
+    } as unknown as Action);
+    const [call] = page.screenshot.mock.calls as Array<[Record<string, unknown>]>;
+    expect(call[0].type).toBe('webp');
+    expect(call[0].quality).toBe(90);
+    expect(String(call[0].path).endsWith('webp-shot.webp')).toBe(true);
+    expect(r.captures[0]).toMatchObject({ format: 'webp', file: 'webp-shot.webp' });
+  });
+
+  it("format: 'jpeg' → .jpg extension (documented choice), default quality 90", async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, { showOverlays: false, outputDir: tmpDir });
+    await r.runAction({
+      type: 'screenshot',
+      name: 'j',
+      id: 'jpeg-shot',
+      format: 'jpeg',
+    } as unknown as Action);
+    const [call] = page.screenshot.mock.calls as Array<[Record<string, unknown>]>;
+    expect(call[0].type).toBe('jpeg');
+    expect(call[0].quality).toBe(90);
+    expect(String(call[0].path).endsWith('jpeg-shot.jpg')).toBe(true);
+    expect(r.captures[0]).toMatchObject({ format: 'jpeg', file: 'jpeg-shot.jpg' });
+  });
+
+  it('invalid runtime format fails fast without capturing', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, { showOverlays: false, outputDir: tmpDir });
+    await expect(
+      r.runAction({ type: 'screenshot', name: 'bad', format: 'avif' } as unknown as Action),
+    ).rejects.toThrow(/screenshot format "avif" is not supported/);
+    expect(page.screenshot).not.toHaveBeenCalled();
+  });
+
+  it('quality out of range fails fast naming the value', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, { showOverlays: false, outputDir: tmpDir });
+    await expect(
+      r.runAction({
+        type: 'screenshot',
+        name: 'q',
+        format: 'webp',
+        quality: 250,
+      } as unknown as Action),
+    ).rejects.toThrow(/screenshot quality must be between 1 and 100 \(got 250\)/);
+    expect(page.screenshot).not.toHaveBeenCalled();
+  });
+
+  it('stillsScale 2: CDP override before capture, restore after; scale device; metadata records 2× dims', async () => {
+    const p = mockPage();
+    const send = vi.fn().mockResolvedValue(undefined);
+    p.context = vi.fn().mockReturnValue({ newCDPSession: vi.fn().mockResolvedValue({ send }) });
+    p.screenshot = vi.fn(async ({ path: fp }: { path: string }) => {
+      fs.writeFileSync(fp, pngBytes(2560, 1440)); // the override "worked"
+    });
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, {
+      showOverlays: false,
+      outputDir: tmpDir,
+      stillsScale: 2,
+    });
+    await r.runAction({ type: 'screenshot', name: 'd', id: 'retina' } as Action);
+
+    expect(p.screenshot).toHaveBeenCalledWith(expect.objectContaining({ scale: 'device' }));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]).toEqual([
+      'Emulation.setDeviceMetricsOverride',
+      { width: 1280, height: 720, deviceScaleFactor: 2, mobile: false },
+    ]);
+    expect(send.mock.calls[1]).toEqual([
+      'Emulation.setDeviceMetricsOverride',
+      { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false },
+    ]);
+    // override → capture → restore ordering
+    expect(send.mock.invocationCallOrder[0]).toBeLessThan(p.screenshot.mock.invocationCallOrder[0]);
+    expect(send.mock.invocationCallOrder[1]).toBeGreaterThan(
+      p.screenshot.mock.invocationCallOrder[0],
+    );
+    expect(r.captures).toEqual([
+      expect.objectContaining({
+        id: 'retina',
+        format: 'png',
+        density: 2,
+        width: 2560,
+        height: 1440,
+      }),
+    ]);
+  });
+
+  it('density fallback: gate failure logs loudly, records density 1, later captures skip the override', async () => {
+    const p = mockPage();
+    const send = vi.fn().mockResolvedValue(undefined);
+    p.context = vi.fn().mockReturnValue({ newCDPSession: vi.fn().mockResolvedValue({ send }) });
+    p.screenshot = vi.fn(async ({ path: fp }: { path: string }) => {
+      fs.writeFileSync(fp, pngBytes(1280, 720)); // 1× wide → the gate fails
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, {
+      showOverlays: false,
+      outputDir: tmpDir,
+      stillsScale: 2,
+    });
+    await r.runAction({ type: 'screenshot', name: 'a', id: 'first-still' } as Action);
+
+    expect(logSpy).toHaveBeenCalledWith(
+      '⚠️ 2× density unavailable on this build — falling back to 1×',
+    );
+    expect(r.captures[0]).toMatchObject({ density: 1, width: 1280, height: 720 });
+
+    // Subsequent capture: no more override attempts, no scale arg
+    await r.runAction({ type: 'screenshot', name: 'b', id: 'second-still' } as Action);
+    expect(send).toHaveBeenCalledTimes(2); // only the first capture's override + restore
+    expect((p.screenshot.mock.calls[1] as [Record<string, unknown>])[0].scale).toBeUndefined();
+    expect(r.captures[1]).toMatchObject({ density: 1 });
+    logSpy.mockRestore();
   });
 });
