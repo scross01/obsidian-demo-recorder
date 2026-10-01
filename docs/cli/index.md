@@ -66,6 +66,8 @@ Full action list: [Actions reference](/reference/actions).
 | `--no-cursor` | boolean | `false` | Hide the DOM cursor overlay |
 | `--no-overlay` | boolean | `false` | Hide keyboard annotation overlays |
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
+| `--stills` | boolean | `false` | Stills-only mode: capture screenshots without video (no ffmpeg) |
+| `--stills-scale <n>` | number | `1` | Device scale factor for stills (overrides script `stills.scale`) |
 | `--verbose` | boolean | `false` | Show detailed logging |
 | `--quiet` | boolean | `false` | Quiet mode (errors only) |
 | `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) — see [Plugin demo guide](/guides/plugin-demo) |
@@ -142,6 +144,15 @@ switch background modes without re-recording from Obsidian.
   Stored in `.cache-recording-hash`.
 - **Render hash** — hashes the recording hash plus background/shadow/padding settings.
   Stored in `.cache-render-hash`.
+- **Stills hash** — used by `--stills` runs instead of the video tiers: hashes the script
+  content plus stills settings and capture inputs (vault/plugin fingerprints, Obsidian
+  identity, pacing, overlay flags). Stored in `.cache-stills-hash`; a hit requires every
+  stable-id still's file to exist. Video runs never read or write it, and stills runs never
+  touch the video hashes.
+
+With `--stills`, screenshot actions that declare a stable `id` must resolve to existing
+files for a cache hit — scripts whose screenshots have no `id` are never served from the
+stills cache.
 
 Cache states:
 
@@ -163,7 +174,9 @@ output/
     ├── my-demo.gif              # If converted
     ├── .cache-recording-hash    # Recording hash (script + settings)
     ├── .cache-render-hash       # Render hash (recording hash + render settings)
+    ├── .cache-stills-hash       # Stills hash (stills-only runs; never touched by video runs)
     ├── 001-open-file.png        # Screenshots (if --screenshots)
     ├── 002-type-tasks.png
-    └── 003-sidebar.png
+    ├── 003-sidebar.png
+    └── dashboard.png            # Stable-id screenshot ({ type: 'screenshot', id: 'dashboard' })
 ```

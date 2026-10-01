@@ -57,4 +57,27 @@ describe('doctor (SEC-01)', () => {
       }
     }
   });
+
+  // Plan 030 (R1.2): stills-only runs must not hard-require ffmpeg, and
+  // doctor must say so explicitly in both branches of the check.
+  it('ffmpeg line carries the stills note in failure and success branches', async () => {
+    const { run } = await import('../src/commands/doctor.js');
+    const NOTE = '(video only — not required for --stills)';
+
+    // Default mock: only the Obsidian probe succeeds → ffmpeg failure branch
+    await run();
+    let logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('❌ ffmpeg not found');
+    expect(logged).toContain(NOTE);
+
+    // ffmpeg probe succeeds → success branch keeps the note
+    vi.mocked(execFileSync).mockImplementation(((bin: string | string[]) =>
+      bin === 'ffmpeg'
+        ? 'ffmpeg version 7.0 copyright build\n'
+        : '1.7.7\n') as typeof execFileSync);
+    logSpy.mockClear();
+    await run();
+    logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain(`✅ ffmpeg version 7.0 ${NOTE}`);
+  });
 });

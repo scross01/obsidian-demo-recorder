@@ -65,7 +65,7 @@ const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'overlay-hide': (_action) => `🏷 overlay-hide`,
   'cursor-hide': (_action) => `🖱 cursor-hide`,
   'cursor-show': (_action) => `🖱 cursor-show`,
-  screenshot: (action) => `📸 screenshot ${action.name}`,
+  screenshot: (action) => `📸 screenshot ${action.id ?? action.name}`,
   transition: (action) => `🔀 transition ${action.style}`,
   'open-command-palette': (_action) => `🎛 open-command-palette`,
   'open-switcher': (_action) => `🎛 open-switcher`,
@@ -94,6 +94,9 @@ export class SceneRunner {
   private screenshotIndex = 0;
   private cursorX = 0;
   private cursorY = 0;
+
+  /** Every capture this runner wrote, in order (plan 030: stable ids + manifest input). */
+  readonly captures: Array<{ id: string | null; name: string; file: string }> = [];
 
   constructor(page: Page, config: Partial<RecorderConfig> = {}) {
     this.page = page;
@@ -159,7 +162,7 @@ export class SceneRunner {
         index !== undefined
           ? `scene-${String(index + 1).padStart(2, '0')}-${scene.id}`
           : `scene-${scene.id}`;
-      await this.screenshot(label);
+      await this.screenshot({ name: label });
     }
 
     await this.page.waitForTimeout(this.config.sceneDelay);
@@ -449,7 +452,7 @@ export class SceneRunner {
         break;
 
       case 'screenshot':
-        await this.screenshot(action.name);
+        await this.screenshot(action);
         break;
 
       case 'transition':
@@ -660,12 +663,19 @@ export class SceneRunner {
     await this.page.waitForTimeout(500);
   }
 
-  /** Take a screenshot. */
-  private async screenshot(name: string): Promise<void> {
+  /**
+   * Take a screenshot. With a stable `id` the file is `<id>.png`
+   * (deterministic across runs and reorders, R2.1); without one, the
+   * historical `NNN-name.png` numbering is preserved byte-for-byte.
+   */
+  private async screenshot(action: { name: string; id?: string }): Promise<void> {
     await mkdir(this.config.outputDir, { recursive: true });
-    const filename = `${String(this.screenshotIndex++).padStart(3, '0')}-${name}.png`;
+    const filename = action.id
+      ? `${action.id}.png`
+      : `${String(this.screenshotIndex++).padStart(3, '0')}-${action.name}.png`;
     const filepath = path.join(this.config.outputDir, filename);
     await this.page.screenshot({ path: filepath, fullPage: false });
     this.log('normal', `    📸 ${filename}`);
+    this.captures.push({ id: action.id ?? null, name: action.name, file: filename });
   }
 }

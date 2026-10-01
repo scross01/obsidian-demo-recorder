@@ -66,7 +66,7 @@ export type Action =
   | { type: 'overlay-hide' }
   | { type: 'cursor-hide' }
   | { type: 'cursor-show' }
-  | { type: 'screenshot'; name: string }
+  | { type: 'screenshot'; name: string; id?: string }
   | { type: 'transition'; style: 'fade' | 'cut' | 'dissolve'; duration?: number }
   | { type: 'open-command-palette' }
   | { type: 'open-switcher' }
@@ -134,6 +134,13 @@ export interface ScriptSetup {
   hideStatusBar?: boolean;
 }
 
+export interface StillnessConfig {
+  /** 'only' = capture stills without video; 'with-video' = today's behavior (default). */
+  mode?: 'only' | 'with-video';
+  /** Device scale factor for stills capture (plan 031 implements capture; validated here). */
+  scale?: number;
+}
+
 export interface VideoScript {
   id: string;
   title: string;
@@ -148,6 +155,7 @@ export interface VideoScript {
   settings?: ObsidianSettings;
   corePlugins?: Record<string, boolean>;
   setup?: ScriptSetup;
+  stills?: StillnessConfig;
 }
 
 export interface BackgroundPadding {
@@ -194,6 +202,8 @@ export interface RecorderConfig {
   screenshots: boolean;
   logLevel?: LogLevel;
   movement?: 'linear' | 'natural';
+  /** Stills-only mode: no title/end cards, no cursor/overlays, no video pipeline. */
+  stillsOnly?: boolean;
 }
 
 export interface VaultConfig {

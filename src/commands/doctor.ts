@@ -72,9 +72,11 @@ export async function run(): Promise<void> {
   try {
     const raw = execFileSync('ffmpeg', ['-version'], { encoding: 'utf8' }).split('\n')[0];
     const version = raw.replace(/ copyright.*$/i, '').trim();
-    console.log(`✅ ${version}`);
+    console.log(`✅ ${version} (video only — not required for --stills)`);
   } catch {
-    console.log('❌ ffmpeg not found. Install ffmpeg via your system package manager.');
+    console.log(
+      '❌ ffmpeg not found. Install ffmpeg via your system package manager. (video only — not required for --stills)',
+    );
   }
 
   try {

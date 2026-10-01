@@ -292,6 +292,28 @@ describe('SceneRunner', () => {
     expect(page.screenshot).toHaveBeenCalled();
   });
 
+  // Plan 030: stable capture ids and the captures collector
+  it('screenshot with id → <id>.png, recorded in captures', async () => {
+    await runner.runAction({ type: 'screenshot', name: 'dashboard', id: 'dashboard-view' });
+    const [call] = page.screenshot.mock.calls as Array<[{ path: string }]>;
+    expect(call[0].path.endsWith('dashboard-view.png')).toBe(true);
+    expect(runner.captures).toEqual([
+      { id: 'dashboard-view', name: 'dashboard', file: 'dashboard-view.png' },
+    ]);
+  });
+
+  it('screenshot without id → numbered NNN-name.png (byte-identical naming), id null in captures', async () => {
+    await runner.runAction({ type: 'screenshot', name: 'first' });
+    await runner.runAction({ type: 'screenshot', name: 'second' });
+    const paths = (page.screenshot.mock.calls as Array<[{ path: string }]>).map((c) => c[0].path);
+    expect(paths[0].endsWith('000-first.png')).toBe(true);
+    expect(paths[1].endsWith('001-second.png')).toBe(true);
+    expect(runner.captures).toEqual([
+      { id: null, name: 'first', file: '000-first.png' },
+      { id: null, name: 'second', file: '001-second.png' },
+    ]);
+  });
+
   it('transition → waitForTimeout(duration * 1000)', async () => {
     await runner.runAction({ type: 'transition', style: 'fade', duration: 2 });
     expect(page.waitForTimeout).toHaveBeenCalledWith(2000);

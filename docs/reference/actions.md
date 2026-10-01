@@ -387,12 +387,18 @@ No parameters.
 Capture a named screenshot.
 
 ```typescript
-{ type: 'screenshot', name: string }
+{ type: 'screenshot', name: string, id?: string }
 ```
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
 | `name` | string | — | ✅ | Screenshot name (used in filename) |
+| `id` | string | — | — | Stable output id (lowercase kebab-case, unique per script) — the file is saved as `<id>.png` |
+
+With `id`, the capture lands as a deterministic `<id>.png` — stable across runs and scene
+reorders, so a docs pipeline can regenerate one asset without renaming the others. Without
+`id`, the historical sequence-numbered naming (`001-name.png`) is used. Ids are validated
+before the run starts: duplicates or non-kebab-case ids fail fast with an actionable error.
 
 ---
 

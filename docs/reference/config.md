@@ -43,6 +43,12 @@ defineScript({
   // ── Title card ──
   titleCard?: CardConfig,
 
+  // ── Stills capture ──
+  stills?: {
+    mode?: 'only' | 'with-video',  // 'only' = capture stills without video (default: 'with-video')
+    scale?: number,                // Device scale factor for stills (default: 1; --stills-scale overrides)
+  },
+
   // ── Scenes ──
   scenes: Scene[],
 

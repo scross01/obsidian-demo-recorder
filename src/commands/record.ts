@@ -9,7 +9,7 @@ import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
 import { installPlugins, installThemes } from './install-plugin.js';
 import type { Page } from 'playwright';
-import type { ScriptSetup, VideoScript } from '../types.js';
+import type { ScriptSetup, StillnessConfig, VideoScript } from '../types.js';
 
 async function loadVaultConfig(configPath: string): Promise<any> {
   const ext = path.extname(configPath).toLowerCase();
@@ -158,6 +158,143 @@ interface CacheState {
   recCachePath: string;
   renderCachePath: string;
   rawPath: string;
+}
+
+interface StillsCacheState {
+  stillsHash: string | null;
+  stillsCachePath: string;
+}
+
+/**
+ * Stable screenshot ids (R2.2): lowercase kebab-case, filesystem/URL safe,
+ * no path separators. Validated fail-fast before any launch (Invariant 6).
+ */
+const STILL_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * Validate script.stills config and every screenshot id (plan 030, Design
+ * decision 3): mode ∈ {'only','with-video'}, scale a positive integer, ids
+ * kebab-case and unique across the whole script. Any violation is a plain
+ * ❌ + exit 1 before any launch — stills ids apply in video mode too.
+ */
+function validateStills(script: VideoScript): void {
+  const stills = script.stills as StillnessConfig | undefined;
+  if (stills) {
+    if (stills.mode !== undefined && stills.mode !== 'only' && stills.mode !== 'with-video') {
+      console.error(`❌ stills.mode must be 'only' or 'with-video' (got "${String(stills.mode)}")`);
+      process.exit(1);
+    }
+    if (stills.scale !== undefined) {
+      const n = Number(stills.scale);
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
+        console.error(
+          `❌ stills.scale must be a positive integer (got ${JSON.stringify(stills.scale)})`,
+        );
+        process.exit(1);
+      }
+    }
+  }
+  const seen = new Map<string, string>();
+  for (const scene of script.scenes) {
+    for (const action of scene.actions) {
+      if (action.type !== 'screenshot' || !action.id) continue;
+      if (!STILL_ID_RE.test(action.id)) {
+        console.error(
+          `❌ Invalid screenshot id "${action.id}" in scene "${scene.name}" — use lowercase kebab-case (a-z, 0-9, dashes)`,
+        );
+        process.exit(1);
+      }
+      if (seen.has(action.id)) {
+        console.error(
+          `❌ Duplicate screenshot id "${action.id}" in scenes "${seen.get(action.id)}" and "${scene.name}" — ids must be unique across the script`,
+        );
+        process.exit(1);
+      }
+      seen.set(action.id, scene.name);
+    }
+  }
+}
+
+/**
+ * Stills cache (R6.2): a third hash file alongside the two video tiers.
+ * Keyed on the stills config + everything that affects capture (vault and
+ * plugin fingerprints, Obsidian identity, pacing, overlay flags). Video cache
+ * files are neither read nor written here, and video runs never touch
+ * `.cache-stills-hash` — no cross-poisoning in either direction.
+ */
+async function computeStillsCache(
+  resolvedPath: string,
+  outputDir: string,
+  opts: CliOpts,
+  stillsOnly: boolean,
+  stillsScale: number,
+): Promise<StillsCacheState> {
+  const caching = opts.cache !== false;
+  const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
+  const pluginFingerprint = opts.pluginPath ? await fingerprintPath(opts.pluginPath) : null;
+  const vaultFingerprint = opts.vaultConfig
+    ? await fingerprintPath(path.resolve(opts.vaultConfig))
+    : opts.vault
+      ? await fingerprintPath(opts.vault)
+      : null;
+  const payload = caching
+    ? JSON.stringify({
+        script: scriptContent,
+        stills: { mode: stillsOnly ? 'only' : 'with-video', scale: stillsScale },
+        vaultFingerprint,
+        pluginFingerprint,
+        obsidianPath: opts.obsidianPath || null,
+        obsidianCommand: opts.obsidianCommand || null,
+        actionDelay: Number(opts.actionDelay ?? 300),
+        sceneDelay: Number(opts.sceneDelay ?? 1000),
+        showCursor: opts.cursor !== false,
+        showOverlay: opts.overlay !== false,
+      })
+    : null;
+  return {
+    stillsHash: payload ? crypto.createHash('sha256').update(payload).digest('hex') : null,
+    stillsCachePath: path.join(outputDir, '.cache-stills-hash'),
+  };
+}
+
+/**
+ * Stills cache hit: hash matches AND every stable-id still's file exists in
+ * outputDir. If any screenshot action lacks an id the cache is skipped
+ * (verbose log) — never an error, since numbered names alone can't prove
+ * which captures a re-run would refresh.
+ */
+async function checkStillsCacheHit(
+  state: StillsCacheState,
+  script: VideoScript,
+  outputDir: string,
+  log: Log,
+): Promise<boolean> {
+  if (!state.stillsHash || !fs.existsSync(state.stillsCachePath)) return false;
+  const stableIds = script.scenes.flatMap((scene) =>
+    scene.actions
+      .filter((a) => a.type === 'screenshot' && a.id)
+      .map((a) => (a as { id: string }).id),
+  );
+  if (stableIds.length === 0) {
+    log('verbose', 'ℹ Stills cache skipped — no screenshot action declares a stable id');
+    return false;
+  }
+  const cached = await fs.promises.readFile(state.stillsCachePath, 'utf8').catch(() => null);
+  if (cached !== state.stillsHash) return false;
+  const missing = stableIds.filter((id) => !fs.existsSync(path.join(outputDir, `${id}.png`)));
+  if (missing.length > 0) {
+    log('verbose', `ℹ Stills cache miss — missing files: ${missing.join(', ')}`);
+    return false;
+  }
+  log('normal', `📁 Stills cached (unchanged) — use --no-cache to force`);
+  return true;
+}
+
+/** Write the stills cache hash after a successful stills-only run. */
+async function writeStillsCache(state: StillsCacheState): Promise<void> {
+  if (!state.stillsHash) return;
+  await fs.promises.mkdir(path.dirname(state.stillsCachePath), { recursive: true });
+  await fs.promises.writeFile(state.stillsCachePath, state.stillsHash, 'utf8');
 }
 
 /**
@@ -560,6 +697,14 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
   if (opts.fps !== undefined) requireInt(opts.fps, '--fps');
   if (opts.cdpPort !== undefined) requireInt(opts.cdpPort, '--cdp-port');
+  if (opts.stillsScale !== undefined) requireInt(opts.stillsScale, '--stills-scale');
+
+  // Stills mode resolution (plan 030, Design decision 1): --stills wins over
+  // script stills.mode (precedent: parseResolution — CLI beats script).
+  const stillsOnly = opts.stills === true || script.stills?.mode === 'only';
+  validateStills(script);
+  const stillsScale = opts.stillsScale ? Number(opts.stillsScale) : (script.stills?.scale ?? 1);
+
   const { width, height } = parseResolution(opts, setup);
   const padding = parsePadding(opts.padding);
   // PERF-04 encode settings (defaults preserve historical output)
@@ -576,20 +721,28 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     encode,
   });
 
-  if (await checkFullCacheHit(state, outputPath, log)) return;
-  if (
-    await checkPartialCacheHit(
-      state,
-      Number(opts.fps),
-      width,
-      height,
-      background,
-      encode,
-      outputPath,
-      log,
-    )
-  ) {
-    return;
+  let stillsState: StillsCacheState | null = null;
+  if (stillsOnly) {
+    // Stills-only runs use their own cache tier and never read the video
+    // cache files (no cross-poisoning, plan 030 Design decision 6).
+    stillsState = await computeStillsCache(resolvedPath, outputDir, opts, stillsOnly, stillsScale);
+    if (await checkStillsCacheHit(stillsState, script, outputDir, log)) return;
+  } else {
+    if (await checkFullCacheHit(state, outputPath, log)) return;
+    if (
+      await checkPartialCacheHit(
+        state,
+        Number(opts.fps),
+        width,
+        height,
+        background,
+        encode,
+        outputPath,
+        log,
+      )
+    ) {
+      return;
+    }
   }
 
   let vaultDir: string;
@@ -630,32 +783,39 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
     const runner = new SceneRunner(page, {
       outputDir,
-      showOverlays: opts.overlay !== false,
-      showCursor: opts.cursor !== false,
+      // Stills-only mode suppresses cursor and overlays (R6.1/R6.3): no DOM
+      // cursor, ripple, or keyboard annotation is injected, so no still can
+      // bake them in. (Note: an explicit `cursor-show`/`overlay-show` in the
+      // script cannot surface here either — the DOM is never injected.)
+      showOverlays: stillsOnly ? false : opts.overlay !== false,
+      showCursor: stillsOnly ? false : opts.cursor !== false,
       screenshots: opts.screenshots || false,
       logLevel,
       actionDelay: Number(opts.actionDelay ?? 300),
       sceneDelay: Number(opts.sceneDelay ?? 1000),
+      stillsOnly,
     });
 
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
 
-    // If the script has a title card, inject it into the DOM and wait for
-    // the browser to paint it before starting the screencast.
-    if (script.titleCard) {
-      await runner.displayTitleCard(script.titleCard);
-      await page.waitForTimeout(200);
-    }
+    if (!stillsOnly) {
+      // If the script has a title card, inject it into the DOM and wait for
+      // the browser to paint it before starting the screencast.
+      if (script.titleCard) {
+        await runner.displayTitleCard(script.titleCard);
+        await page.waitForTimeout(200);
+      }
 
-    // Start the screencast
-    await launchResult.startRecording();
+      // Start the screencast
+      await launchResult.startRecording();
+    }
 
     const startTime = Date.now();
 
-    // Hold the title card for its configured duration (removal happens here —
-    // the element was painted before the screencast started).
-    if (script.titleCard) {
+    if (!stillsOnly && script.titleCard) {
+      // Hold the title card for its configured duration (removal happens here —
+      // the element was painted before the screencast started).
       await runner.waitForTitleCard(script.titleCard);
     }
 
@@ -665,7 +825,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       await runner.runScene(scene);
     }
 
-    if (script.endCard) {
+    if (!stillsOnly && script.endCard) {
       await runner.showEndCard(script.endCard);
     }
 
@@ -675,11 +835,27 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     await cleanup?.();
     cleanup = undefined;
 
-    await renderOutput(state, background, encode, Number(opts.fps), width, height, outputPath, log);
-    await writeCache(state);
+    if (stillsOnly && stillsState) {
+      await writeStillsCache(stillsState);
+    } else if (!stillsOnly) {
+      await renderOutput(
+        state,
+        background,
+        encode,
+        Number(opts.fps),
+        width,
+        height,
+        outputPath,
+        log,
+      );
+      await writeCache(state);
+    }
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
-    if (opts.partial) {
+    // --partial is a video concept (the raw.mp4 salvage path); stills-only
+    // mode has no raw capture, so it is ignored there (plan 030 Design
+    // decision 4) rather than pointing at a file that will never exist.
+    if (opts.partial && !stillsOnly) {
       console.log(`📁 Partial recording may be available: ${relPath(state.rawPath)}`);
       console.log(`   (the final .mp4 is produced only after a successful run)`);
     }

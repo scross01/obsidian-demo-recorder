@@ -27,9 +27,21 @@ const runnerInstance = {
   runScene: vi.fn(),
   showEndCard: vi.fn(),
 };
-vi.mock('../src/runner.js', () => ({
-  SceneRunner: vi.fn(() => runnerInstance),
-}));
+
+// Plan 030: stills tests flip this flag so record.run drives the REAL
+// SceneRunner (its page mock writes real PNG bytes via page.screenshot).
+const runnerControl = vi.hoisted(() => ({ useRealRunner: false }));
+
+vi.mock('../src/runner.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/runner.js')>();
+  return {
+    SceneRunner: vi.fn((page: unknown, config: unknown) =>
+      runnerControl.useRealRunner
+        ? new actual.SceneRunner(page as never, config as never)
+        : runnerInstance,
+    ),
+  };
+});
 
 type OptOverrides = Record<string, unknown>;
 
@@ -41,6 +53,7 @@ describe('record.run orchestration (TEST-02)', () => {
     evaluate: ReturnType<typeof vi.fn>;
     waitForTimeout: ReturnType<typeof vi.fn>;
     waitForSelector: ReturnType<typeof vi.fn>;
+    screenshot: ReturnType<typeof vi.fn>;
   };
   let launchResult: {
     browser: unknown;
@@ -69,6 +82,7 @@ describe('record.run orchestration (TEST-02)', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    runnerControl.useRealRunner = false;
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-record-'));
     scriptPath = path.join(tmpDir, 'demo.ts');
     fs.writeFileSync(scriptPath, '// v1 content that the real fs will hash\n');
@@ -79,6 +93,7 @@ describe('record.run orchestration (TEST-02)', () => {
       evaluate: vi.fn().mockResolvedValue([]),
       waitForTimeout: vi.fn().mockResolvedValue(undefined),
       waitForSelector: vi.fn().mockResolvedValue(null),
+      screenshot: vi.fn().mockResolvedValue(undefined),
     };
     launchResult = {
       browser: { close: vi.fn() },
@@ -106,6 +121,7 @@ describe('record.run orchestration (TEST-02)', () => {
   const outPath = () => path.join(outputDir, 'demo.mp4');
   const recCache = () => path.join(outputDir, '.cache-recording-hash');
   const renderCache = () => path.join(outputDir, '.cache-render-hash');
+  const stillsCache = () => path.join(outputDir, '.cache-stills-hash');
 
   it('cache miss → full run writes caches and output; second run is a full hit (launch once total)', async () => {
     const { launchObsidian, renderWithBackground } = await import('../src/harness.js');
@@ -470,5 +486,153 @@ describe('record.run orchestration (TEST-02)', () => {
 
     exitSpy.mockRestore();
     errSpy.mockRestore();
+  });
+
+  // ── Plan 030: stills-only mode, stable ids, stills cache ─────────────────
+
+  /** Script whose single scene ends in one stable-id screenshot. */
+  const stillsScriptObj = () => ({
+    ...scriptObj(),
+    scenes: [
+      {
+        id: 's1',
+        name: 'scene one',
+        actions: [{ type: 'screenshot', name: 'dashboard', id: 'dashboard-view' }],
+      },
+    ],
+  });
+
+  /** Make the mocked page's screenshot write real bytes (real-fs capture). */
+  const makePageWriteScreenshots = () => {
+    page.screenshot.mockImplementation(async ({ path }: { path: string }) => {
+      fs.writeFileSync(path, 'png-bytes');
+    });
+  };
+
+  it('--stills run: no screencast, no render, no video cache — stable-id PNG lands in outputDir', async () => {
+    runnerControl.useRealRunner = true;
+    const { launchObsidian, renderWithBackground } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    makePageWriteScreenshots();
+
+    await runRecord({ stills: true });
+
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(launchResult.startRecording).not.toHaveBeenCalled();
+    expect(renderWithBackground).not.toHaveBeenCalled();
+    expect(fs.existsSync(outPath())).toBe(false);
+    expect(fs.existsSync(rawPath())).toBe(false);
+    expect(fs.existsSync(recCache())).toBe(false);
+    expect(fs.existsSync(renderCache())).toBe(false);
+    // scenes still ran: the real SceneRunner executed the screenshot action
+    expect(fs.existsSync(path.join(outputDir, 'dashboard-view.png'))).toBe(true);
+    expect(fs.readFileSync(path.join(outputDir, 'dashboard-view.png'), 'utf8')).toBe('png-bytes');
+    expect(fs.existsSync(stillsCache())).toBe(true);
+  });
+
+  it('same script without --stills: startRecording called once (back-compat guard)', async () => {
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    expect(launchResult.startRecording).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(recCache())).toBe(true); // video cache written as always
+    expect(fs.existsSync(stillsCache())).toBe(false); // video runs never touch it
+  });
+
+  it('duplicate screenshot ids fail fast with exit 1 naming the id', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      scenes: [
+        { id: 's1', name: 'one', actions: [{ type: 'screenshot', name: 'a', id: 'dash' }] },
+        { id: 's2', name: 'two', actions: [{ type: 'screenshot', name: 'b', id: 'dash' }] },
+      ],
+    } as never);
+
+    await expect(runRecord({ stills: true })).rejects.toThrow('process.exit:1');
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('dash'));
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled();
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
+  });
+
+  it('non-kebab screenshot id ("Dashboard!") fails fast with exit 1 naming the id and scene', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      scenes: [
+        { id: 's1', name: 'one', actions: [{ type: 'screenshot', name: 'a', id: 'Dashboard!' }] },
+      ],
+    } as never);
+
+    await expect(runRecord({ stills: true })).rejects.toThrow('process.exit:1');
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Dashboard!'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('one'));
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled();
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
+  });
+
+  it('stills cache: hit skips relaunch, --no-cache forces, video cache unaffected (no cross-poisoning)', async () => {
+    runnerControl.useRealRunner = true;
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    makePageWriteScreenshots();
+
+    // Run 1: miss → launch, capture, write stills hash
+    await runRecord({ stills: true });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(stillsCache())).toBe(true);
+
+    // Run 2: identical → stills cache hit, no relaunch
+    await runRecord({ stills: true });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    // Run 3: --no-cache forces a relaunch
+    await runRecord({ stills: true, cache: false });
+    expect(launchObsidian).toHaveBeenCalledTimes(2);
+
+    // Cross-poisoning guard: a video run of the same script still misses the
+    // video cache (stills runs never wrote video hashes).
+    runnerControl.useRealRunner = false;
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(3);
+    expect(fs.existsSync(recCache())).toBe(true);
+  });
+
+  it('stills-only mode: SceneRunner constructed with showCursor:false and showOverlays:false', async () => {
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+
+    await runRecord({ stills: true });
+
+    const { SceneRunner } = await import('../src/runner.js');
+    const config = vi.mocked(SceneRunner).mock.calls[0][1] as {
+      showCursor: boolean;
+      showOverlays: boolean;
+      stillsOnly: boolean;
+    };
+    expect(config.showCursor).toBe(false);
+    expect(config.showOverlays).toBe(false);
+    expect(config.stillsOnly).toBe(true);
   });
 });

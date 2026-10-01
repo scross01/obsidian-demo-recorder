@@ -31,6 +31,11 @@ program
   .option('--no-cursor', 'Hide cursor overlay')
   .option('--no-overlay', 'Hide keyboard overlays')
   .option('--screenshots', 'Save scene screenshots')
+  .option('--stills', 'Stills-only mode: capture screenshots without video (no ffmpeg)')
+  .option(
+    '--stills-scale <n>',
+    'Device scale factor for stills (overrides script stills.scale; default 1)',
+  )
   .option('--verbose', 'Verbose logging (per-action details)')
   .option('--quiet', 'Quiet mode (errors only)')
   .option('--plugin-timeout <ms>', 'Plugin load timeout', '30000')
