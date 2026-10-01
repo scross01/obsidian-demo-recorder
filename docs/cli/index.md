@@ -34,11 +34,7 @@ Validate a script without recording.
 obsidian-demo-recorder validate <script>
 ```
 
-Checks for:
-- TypeScript compilation errors
-- Invalid action types
-- Missing required parameters
-- Selector syntax validity
+Loads the script through the real loader (surfacing TypeScript compilation errors) and checks its basic shape — a script `id` and at least one scene. Action-level errors (unknown action types, unresolvable targets) surface at record time.
 
 ### doctor
 
@@ -48,13 +44,7 @@ Check prerequisites and environment.
 obsidian-demo-recorder doctor
 ```
 
-### reference
-
-Show the complete action reference.
-
-```bash
-obsidian-demo-recorder reference
-```
+Full action list: [Actions reference](/reference/actions).
 
 ## Options
 
@@ -70,11 +60,14 @@ obsidian-demo-recorder reference
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
 | `--fps <n>` | number | `30` | Output frame rate |
 | `--resolution <WxH>` | string | `1024x640` | Output resolution |
+| `--width <px>` | number | — | Output width in pixels (overrides script and `--resolution`) |
+| `--height <px>` | number | — | Output height in pixels (overrides script and `--resolution`) |
 | `--output-dir <path>` | string | `./output/<id>/` | Output directory |
 | `--no-cursor` | boolean | `false` | Hide the DOM cursor overlay |
 | `--no-overlay` | boolean | `false` | Hide keyboard annotation overlays |
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
 | `--verbose` | boolean | `false` | Show detailed logging |
+| `--quiet` | boolean | `false` | Quiet mode (errors only) |
 | `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) — see [Plugin demo guide](/guides/plugin-demo) |
 | `--action-delay <ms>` | number | `300` | Delay after each action |
 | `--scene-delay <ms>` | number | `1000` | Delay after each scene |
@@ -84,9 +77,9 @@ obsidian-demo-recorder reference
 | `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
 | `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
 | `--padding <px>` | string | `40` | Background padding: one number (uniform), or comma-separated `top,right,bottom,left` or `vertical,horizontal` |
-| `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
-| `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
 | `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
+| `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
+| `--partial` | boolean | `false` | Keep partial output on failure |
 
 For smaller files prefer `--preset medium` (encode time up, size often 3–5× down); defaults preserve historical output.
 
@@ -96,51 +89,48 @@ For smaller files prefer `--preset medium` (encode time up, size often 3–5× d
 |--------|------|---------|-------------|
 | `--fps <n>` | number | `12` | GIF frame rate |
 | `--width <n>` | number | `800` | GIF width (height auto-scaled) |
-| `--loop` | boolean | `true` | Loop the GIF |
+| `--no-loop` | boolean | `false` | Disable looping |
 
 ## Examples
 
 ```bash
 # Record a TypeScript script
-obsidian-demo-recorder record demos/plugin-showcase.ts
+obsidian-demo-recorder record examples/plugin-showcase.ts
 
 # Record with an existing vault
-obsidian-demo-recorder record demos/demo.ts --vault ~/MyVault
+obsidian-demo-recorder record examples/demos/01-text-input.ts --vault ~/MyVault
 
 # Record at 60fps in full HD
-obsidian-demo-recorder record demos/demo.ts --fps 60 --resolution 1920x1080
+obsidian-demo-recorder record examples/demos/01-text-input.ts --fps 60 --resolution 1920x1080
 
 # Convert to GIF
 obsidian-demo-recorder gif output/demo/demo.mp4
 
 # Validate without recording
-obsidian-demo-recorder validate demos/demo.ts
+obsidian-demo-recorder validate examples/demos/01-text-input.ts
 
 # Check environment
 obsidian-demo-recorder doctor
 
 # Verbose logging
-obsidian-demo-recorder record demos/demo.ts --verbose
+obsidian-demo-recorder record examples/demos/01-text-input.ts --verbose
 
 # Record with desktop wallpaper background and window shadow
-obsidian-demo-recorder record demos/demo.ts --background ~/wallpapers/desert.png --padding 60
+obsidian-demo-recorder record examples/demos/01-text-input.ts --background ~/wallpapers/desert.png --padding 60
 
 # Record on a solid color desktop background without shadow
-obsidian-demo-recorder record demos/demo.ts --background-color "#1e1e2e" --no-shadow
+obsidian-demo-recorder record examples/demos/01-text-input.ts --background-color "#1e1e2e" --no-shadow
 
 # Asymmetric padding: more space on bottom for captions
-obsidian-demo-recorder record demos/demo.ts --background-color "#1e1e2e" --padding "20,40,60,40"
+obsidian-demo-recorder record examples/demos/01-text-input.ts --background-color "#1e1e2e" --padding "20,40,60,40"
 ```
 
 ## Environment variables
 
-| Variable | Description |
-|----------|-------------|
-| `OBSIDIAN_PATH` | Path to Obsidian binary (overrides `--obsidian-path`) |
-| `OBSIDIAN_COMMAND` | Custom launch command (overrides `--obsidian-command`) |
-| `VIDEO_CDP_PORT` | CDP port (overrides `--cdp-port`) |
-| `NO_OVERLAY` | Set to `1` to disable overlays |
-| `NO_CURSOR` | Set to `1` to disable cursor |
+| Variable | Overrides |
+|----------|-----------|
+| `OBSIDIAN_PATH` | `--obsidian-path` |
+| `CDP_PORT` | `--cdp-port` |
 
 ## Caching
 

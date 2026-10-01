@@ -351,7 +351,7 @@ corePlugins:
 ### 8.2 Existing Vault
 
 ```bash
-npx obsidian-demo-recorder record demo.ts --vault ~/my-obsidian-vault
+obsidian-demo-recorder record demo.ts --vault ~/my-obsidian-vault
 ```
 
 The tool copies the vault to a temp directory to avoid modifying the original.
@@ -527,7 +527,6 @@ Fail fast with clear error messages:
 - [x] `obsidian-demo-recorder` selector constants library
 - [x] Title/end card customization (colors, fonts, layout)
 - [x] GIF conversion command
-- [ ] Multi-resolution recording
 - [x] Vault config file format (YAML)
 - [x] Plugin install from Obsidian community catalog (via UI automation) or manual placement
 - [x] `--vault` flag for existing vaults

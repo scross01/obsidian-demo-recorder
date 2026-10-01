@@ -54,6 +54,8 @@ The total scene time = sum of action durations + `duration` + inter-scene pause.
 
 A 1-second pause separates scenes. This creates a natural rhythm and gives the viewer a moment to process what happened.
 
+Global pacing is configurable from the CLI: `--action-delay <ms>` (default 300) adds a pause after each action and `--scene-delay <ms>` (default 1000) after each scene.
+
 ## Frame timing
 
 The recording pipeline ensures correct timing:

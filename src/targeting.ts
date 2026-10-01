@@ -21,10 +21,11 @@ export interface TargetSpec {
  * Returns the final {x,y} the cursor will land on, or null if not found.
  *
  * The body is inlined as an anonymous function passed to page.evaluate and
- * contains NO nested named functions: esbuild/tsx wraps any named helper in a
- * `__name(...)` call, but `__name` is undefined in the browser context, so the
- * evaluation would throw. Keep this function free of inner function/arrow
- * declarations.
+ * must not REFERENCE helpers from module scope: esbuild/tsx wraps such
+ * references in a `__name(...)` call, and `__name` is undefined in the browser
+ * context, so the evaluation would fail. Declarations *inside* the callback
+ * are safe — see `function frame` in `src/cursor-dom.ts`; this body keeps free
+ * of both.
  */
 export async function resolveTargetBounds(
   page: Page,

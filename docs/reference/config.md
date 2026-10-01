@@ -212,30 +212,33 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--vault <path>` | string | — | Existing vault directory |
-| `--vault-config <path>` | string | — | Vault config file (YAML/JSON) |
-| `--plugin-path <path>` | string | — | Install plugin from local build |
-| `--obsidian-path <path>` | string | auto | Obsidian binary path |
-| `--obsidian-command <cmd>` | string | — | Custom launch command |
+| `--vault <path>` | string | — | Use an existing vault directory |
+| `--vault-config <path>` | string | — | Vault config file (YAML) |
+| `--plugin-path <path>` | string | — | Install plugin from local build directory — see [Plugin demo guide](/guides/plugin-demo) |
+| `--obsidian-path <path>` | string | auto-detect | Path to Obsidian binary |
+| `--obsidian-command <cmd>` | string | — | Custom launch command (e.g. `flatpak run md.obsidian.Obsidian`) |
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
 | `--fps <n>` | number | `30` | Output frame rate |
 | `--resolution <WxH>` | string | `1024x640` | Output resolution |
 | `--width <px>` | number | — | Output width in pixels (overrides script and `--resolution`) |
 | `--height <px>` | number | — | Output height in pixels (overrides script and `--resolution`) |
 | `--output-dir <path>` | string | `./output/<id>/` | Output directory |
-| `--no-cursor` | boolean | `false` | Disable cursor overlay |
-| `--no-overlay` | boolean | `false` | Disable keyboard overlays |
+| `--no-cursor` | boolean | `false` | Hide the DOM cursor overlay |
+| `--no-overlay` | boolean | `false` | Hide keyboard annotation overlays |
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
-| `--verbose` | boolean | `false` | Detailed logging (per-action) |
+| `--verbose` | boolean | `false` | Show detailed logging |
 | `--quiet` | boolean | `false` | Quiet mode (errors only) |
-| `--plugin-timeout` | number | `30000` | Max wait for plugin install (ms) |
+| `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) — see [Plugin demo guide](/guides/plugin-demo) |
+| `--action-delay <ms>` | number | `300` | Delay after each action |
+| `--scene-delay <ms>` | number | `1000` | Delay after each scene |
+| `--crf <n>` | number | `23` | x264 CRF (lower = higher quality/larger file) |
+| `--preset <name>` | string | `ultrafast` | x264 preset (`ultrafast` … `medium`) |
 | `--background <path>` | string | — | Desktop wallpaper image behind the recording |
 | `--background-color <hex>` | string | — | Solid desktop background color (e.g. `#2d2d2d`) |
 | `--no-shadow` | boolean | `true` | Disable window drop shadow on background |
-| `--padding <px>` | string | `40` | Background padding: one number, or comma-separated `top,right,bottom,left` or `vertical,horizontal` |
-| `--frame-duplication` | boolean | `true` | Duplicate frames for correct timing |
-| `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
+| `--padding <px>` | string | `40` | Background padding: one number (uniform), or comma-separated `top,right,bottom,left` or `vertical,horizontal` |
 | `--no-cache` | boolean | `false` | Force re-record, ignoring cached raw and rendered output |
+| `--no-frame-duplication` | boolean | `false` | Disable frame duplication |
 | `--partial` | boolean | `false` | Keep partial output on failure |
 
 ### gif
@@ -244,7 +247,7 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 |--------|------|---------|-------------|
 | `--fps <n>` | number | `12` | GIF frame rate |
 | `--width <n>` | number | `800` | GIF width (height auto-scaled) |
-| `--loop` | boolean | `true` | Loop the GIF |
+| `--no-loop` | boolean | `false` | Disable looping |
 
 ## Environment variables
 

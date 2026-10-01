@@ -38,7 +38,7 @@ cli.ts → commands/{record, gif, validate, doctor, install-plugin, load-script}
 ## Invariants (violating these is a bug)
 
 1. **Recording order:** themes/plugins install → layout reset → inject chrome → paint title card → 200 ms paint wait → `startRecording()` → `waitForTitleCard` (holds *and removes* the card). Setup must never appear in the video; never reorder this sequence (guarded by `tests/record.test.ts`).
-2. **`page.evaluate` bodies:** no nested named function declarations in code derived from module scope — esbuild/tsx wraps them in `__name(...)`, undefined in the browser (see the comment in `src/targeting.ts`).
+2. **`page.evaluate` bodies:** do not **reference** helpers from module scope — esbuild/tsx `__name` wrapping makes them undefined in the browser. Declarations *inside* the callback are safe (`src/cursor-dom.ts` ships `function frame` this way); `src/targeting.ts` keeps its body free of both (see its comment).
 3. **Chrome obeys `DESIGN.md`:** Obsidian CSS vars first, obsidian.md literals only as fallbacks; blue = left click, green = right click; no second palette. Docs site has its own `docs/DESIGN.md`.
 4. **Natural movement math lives only in `src/movement.ts`** — the DOM cursor and the Playwright mouse consume the same `PathPoint[]`.
 5. **Scripts are deterministic:** delay defaults (action 300 ms / scene 1000 ms) are part of a demo's look — change them via `--action-delay` / `--scene-delay`, never by editing defaults.

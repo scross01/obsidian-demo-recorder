@@ -19,7 +19,7 @@ Scenes are named groups of actions. Each scene produces a coherent visual segmen
 
 ## Scene timing
 
-Each scene runs its actions sequentially, then waits for `duration` seconds (if specified), then pauses for the inter-scene delay (default 1 second).
+Each scene runs its actions sequentially, then waits for `duration` seconds (if specified), then pauses for the inter-scene delay (default 1 second). From the CLI, `--action-delay <ms>` (default 300) and `--scene-delay <ms>` (default 1000) control global pacing after each action and scene.
 
 ```
 Scene start

@@ -50,9 +50,9 @@ The `doctor` command checks all prerequisites and reports any issues:
 
 ```
 ✅ Node.js 22.0.0
-✅ Obsidian 1.7.7 at /Applications/Obsidian.app
-✅ ffmpeg 7.0.1
-✅ CDP port 9333 available
+✅ Obsidian 1.7.7: /Applications/Obsidian.app/Contents/MacOS/Obsidian
+✅ ffmpeg version 7.0.1
+✅ Playwright 1.49.0
 ```
 
 ## Community plugin installation

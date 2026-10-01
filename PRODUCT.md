@@ -41,7 +41,7 @@ Mechanisms no neighbor can truthfully copy today: **frame duplication** (CDP's v
 **Confirmed capabilities (v0.2):** TypeScript script DSL via `defineScript()`; scene-based scripts; ~30 action types including Obsidian-specific and compound helpers (`open-and-focus`, `type-in-file`); script macros; `wait-for` element/text/condition waits; natural bezier cursor movement; title/end-card customization; keyboard overlays; vault config (YAML/JSON), plugin install via UI automation, theme install, settings presets; `record` / `gif` / `validate` / `doctor` CLI; MP4 (libx264) + GIF output; multi-resolution override (`--width`/`--height`); leveled logging (`--quiet`/`--verbose`); partial-output recovery (`--partial`).
 
 **Constraints:**
-- Distribution today is **GitHub install only** (`git clone` → `npm install` → `npm build` → `npm link`). The package is **not published to npm** — claims that `npx obsidian-demo-recorder` works are false. (The docs feature card "npx ready" currently overstates this; future copy must not repeat the claim.)
+- Distribution today is **GitHub install only** (`git clone` → `npm install` → `npm build` → `npm link`). The package is **not published to npm** — claims that `npx obsidian-demo-recorder` works are false. (The docs feature card "npx ready" overstated this; it was corrected in the agent-docs pass, and future copy must not repeat the claim.)
 - Requires the user's machine to have Node ≥22, ffmpeg, and a local Obsidian install; capture is page-only (no full desktop capture) by design.
 - TypeScript-only scripting: no YAML script format (YAML is used only for vault config).
 - ffmpeg and Obsidian are hard prerequisites surfaced by `doctor`, not bundled.

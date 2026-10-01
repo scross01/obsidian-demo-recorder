@@ -103,6 +103,8 @@ Frame duplication handles timing, but if actions complete too fast or too slow:
 // Too slow? Check for wait-for timeouts or long delays
 ```
 
+Global pacing: `--action-delay <ms>` (default 300) after each action and `--scene-delay <ms>` (default 1000) after each scene — prefer these over hand-placed `wait` actions for uniform pacing.
+
 ### "File not found: My Note"
 
 The `open-file` action can't find the file.
@@ -160,7 +162,8 @@ CDP screencast + ffmpeg is CPU-intensive.
 - Use lower resolution: `--resolution 800x500`
 - Use lower FPS for GIFs: `--fps 15`
 - Close other applications
-- Use `--no-screenshots` to skip per-step captures
+
+Per-step screenshots are opt-in (`--screenshots`, default off) — nothing to disable.
 
 ### Large output files
 
