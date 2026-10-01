@@ -35,103 +35,50 @@ export async function installPlugins(
 }
 
 async function installOnePlugin(page: Page, pluginId: string, timeout: number): Promise<void> {
-  // Open Settings
-  await page.evaluate(() => {
-    (window as any).app.commands.executeCommandById('app:open-settings');
-  });
-  await page.waitForSelector('.modal', { timeout: 5_000 });
-  await page.waitForTimeout(500);
+  await installViaSettingsModal(
+    page,
+    {
+      navText: 'Community plugins',
+      afterNav: async () => {
+        // Ensure community plugins are enabled — click "Turn on community plugins" if visible
+        const turnOnBtn = page.locator('.mod-cta', { hasText: 'Turn on community plugins' });
+        if (await turnOnBtn.isVisible().catch(() => false)) {
+          await turnOnBtn.click();
+          // Wait for "Browse" to appear (both buttons appear simultaneously)
+          await page.waitForTimeout(1500);
+        }
 
-  // Click "Community plugins" in the settings nav
-  const communityNav = page.locator('.vertical-tab-nav-item', {
-    hasText: 'Community plugins',
-  });
-  if (await communityNav.isVisible().catch(() => false)) {
-    await communityNav.click();
-    await page.waitForTimeout(500);
-  }
-
-  // Ensure community plugins are enabled — click "Turn on community plugins" if visible
-  const turnOnBtn = page.locator('.mod-cta', { hasText: 'Turn on community plugins' });
-  if (await turnOnBtn.isVisible().catch(() => false)) {
-    await turnOnBtn.click();
-    // Wait for "Browse" to appear (both buttons appear simultaneously)
-    await page.waitForTimeout(1500);
-  }
-
-  // Click "Browse" to open the community plugin browser modal
-  const browseBtn = page.locator('.modal button', { hasText: 'Browse' });
-  if (await browseBtn.isVisible().catch(() => false)) {
-    await browseBtn.click();
-    // Wait for the community browser modal to appear
-    await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
-    await page.waitForTimeout(1000);
-  }
-
-  // Search for the plugin — the search input is inside the community modal
-  const searchInput = page.locator('.modal input[type="search"]').first();
-  if (await searchInput.isVisible().catch(() => false)) {
-    await searchInput.fill(pluginId);
-    // Wait for search results to load (network request + render)
-    await page.waitForTimeout(3000);
-  }
-
-  // Find the plugin in search results — items use .community-item with .community-item-name
-  const pluginItem = page
-    .locator('.community-item')
-    .filter({
-      has: page.locator('.community-item-name', { hasText: pluginId }),
-    })
-    .first();
-
-  if (await pluginItem.isVisible().catch(() => false)) {
-    await pluginItem.click();
-    // Wait for the plugin detail panel to load
-    await page.waitForTimeout(1500);
-
-    // Click "Install" button — it uses .mod-cta class
-    const installBtn = page.locator('.mod-cta', { hasText: 'Install' }).first();
-    if (await installBtn.isVisible().catch(() => false)) {
-      await installBtn.click();
-
-      // Wait for install to complete — the button text changes to "Enable"
-      await page.waitForFunction(
-        () => {
-          const btns = Array.from(document.querySelectorAll('.mod-cta'));
-          return btns.some((btn) => {
-            const text = (btn.textContent || '').toLowerCase();
-            return text.includes('enable') || text.includes('options');
-          });
-        },
-        { timeout },
-      );
-      await page.waitForTimeout(500);
-
-      // Click "Enable" if visible
-      const enableBtn = page.locator('.mod-cta', { hasText: 'Enable' }).first();
-      if (await enableBtn.isVisible().catch(() => false)) {
-        await enableBtn.click();
-        await page.waitForTimeout(500);
-      }
-    }
-  } else {
-    throw new Error(`Plugin "${pluginId}" not found in community plugins search results`);
-  }
-
-  // Close settings — dismiss any notification banners first, then close
-  await page.evaluate(() => {
-    // Dismiss any success/error notice banners that may overlay the close button
-    document.querySelectorAll('.notice-container .notice').forEach((n) => n.remove());
-  });
-  await page.waitForTimeout(200);
-  const closeBtn = page.locator('.modal-close-button').first();
-  if (await closeBtn.isVisible().catch(() => false)) {
-    await closeBtn.click({ force: true }).catch(async () => {
-      // Fallback: close via keyboard. Best-effort — the modal may already be gone.
-      await page.keyboard.press('Escape').catch(() => {});
-    });
-  }
-  await page.waitForTimeout(300);
+        // Click "Browse" to open the community plugin browser modal
+        const browseBtn = page.locator('.modal button', { hasText: 'Browse' });
+        if (await browseBtn.isVisible().catch(() => false)) {
+          await browseBtn.click();
+          // Wait for the community browser modal to appear
+          await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
+          await page.waitForTimeout(1000);
+        }
+      },
+      searchTarget: pluginId,
+      itemTextSelector: '.community-item-name',
+      installSelector: '.mod-cta',
+      successCheck: () => {
+        const btns = Array.from(document.querySelectorAll('.mod-cta'));
+        return btns.some((btn) => {
+          const text = (btn.textContent || '').toLowerCase();
+          return text.includes('enable') || text.includes('options');
+        });
+      },
+      activate: async () => {
+        // Click "Enable" if visible
+        const enableBtn = page.locator('.mod-cta', { hasText: 'Enable' }).first();
+        if (await enableBtn.isVisible().catch(() => false)) {
+          await enableBtn.click();
+          await page.waitForTimeout(500);
+        }
+      },
+      notFoundLabel: 'Plugin',
+    },
+    timeout,
+  );
 }
 
 async function applyPluginSettings(page: Page, settings: Record<string, unknown>): Promise<void> {
@@ -175,6 +122,92 @@ export async function installThemes(
 }
 
 async function installOneTheme(page: Page, themeId: string, timeout: number): Promise<void> {
+  await installViaSettingsModal(
+    page,
+    {
+      navText: 'Appearance',
+      afterNav: async () => {
+        // Click "Manage" to open the community theme browser
+        const manageBtn = page
+          .locator('.community-manage button, button', {
+            hasText: 'Manage',
+          })
+          .first();
+        if (await manageBtn.isVisible().catch(() => false)) {
+          await manageBtn.click();
+          await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
+          await page.waitForTimeout(1000);
+        } else {
+          const browseBtn = page.locator('.modal button', { hasText: 'Browse' }).first();
+          if (await browseBtn.isVisible().catch(() => false)) {
+            await browseBtn.click();
+            await page.waitForTimeout(1000);
+          }
+        }
+      },
+      searchTarget: themeId,
+      itemTextSelector: '.community-item-name, .community-item-title',
+      installSelector: '.mod-cta, .install-button',
+      successCheck: () => {
+        const btns = Array.from(document.querySelectorAll('.mod-cta, button'));
+        return btns.some((btn) => {
+          const text = (btn.textContent || '').toLowerCase();
+          return text.includes('use') || text.includes('apply');
+        });
+      },
+      activate: async () => {
+        // Click "Use" or "Apply" to activate the theme
+        const useBtn = page
+          .locator('.mod-cta, button')
+          .filter({
+            hasText: /^(Use|Apply)$/,
+          })
+          .first();
+        if (await useBtn.isVisible().catch(() => false)) {
+          await useBtn.click();
+          await page.waitForTimeout(1000);
+        }
+      },
+      notFoundLabel: 'Theme',
+    },
+    timeout,
+  );
+}
+
+/**
+ * Shared installer skeleton: open settings → nav → (per-installer branches) →
+ * search → select item → Install → poll success → activate → close.
+ *
+ * Both the plugin and theme installers differ only in the nav item, the
+ * post-nav branches, the item/install selectors, the success predicate, and
+ * the activation click — everything else (including the plan-004-hardened
+ * notice-dismissal/close/Escape block and every wait duration) is identical
+ * and lives here.
+ */
+interface InstallViaSettings {
+  /** Settings-nav item text: 'Community plugins' | 'Appearance'. */
+  navText: string;
+  /** Branches after the nav click (Turn on/Browse for plugins, Manage/Browse for themes). */
+  afterNav?: () => Promise<void>;
+  /** What to type into the community browser search box. */
+  searchTarget: string;
+  /** Title-element selector matched inside `.community-item`. */
+  itemTextSelector: string;
+  /** Selector for the "Install" button. */
+  installSelector: string;
+  /** Self-contained predicate for waitForFunction — must not reference module scope. */
+  successCheck: () => boolean;
+  /** Post-install activation click ("Enable" vs "Use"/"Apply"). */
+  activate?: () => Promise<void>;
+  /** Noun for the not-found error ("Plugin" | "Theme"); pluralized in the message. */
+  notFoundLabel: string;
+}
+
+async function installViaSettingsModal(
+  page: Page,
+  spec: InstallViaSettings,
+  timeout: number,
+): Promise<void> {
   // Open Settings
   await page.evaluate(() => {
     (window as any).app.commands.executeCommandById('app:open-settings');
@@ -182,88 +215,64 @@ async function installOneTheme(page: Page, themeId: string, timeout: number): Pr
   await page.waitForSelector('.modal', { timeout: 5_000 });
   await page.waitForTimeout(500);
 
-  // Click "Appearance" in the settings nav
-  const appearanceNav = page.locator('.vertical-tab-nav-item', {
-    hasText: 'Appearance',
+  // Click the nav item ("Community plugins" / "Appearance") in the settings nav
+  const navItem = page.locator('.vertical-tab-nav-item', {
+    hasText: spec.navText,
   });
-  if (await appearanceNav.isVisible().catch(() => false)) {
-    await appearanceNav.click();
+  if (await navItem.isVisible().catch(() => false)) {
+    await navItem.click();
     await page.waitForTimeout(500);
   }
 
-  // Click "Manage" to open the community theme browser
-  const manageBtn = page
-    .locator('.community-manage button, button', {
-      hasText: 'Manage',
-    })
-    .first();
-  if (await manageBtn.isVisible().catch(() => false)) {
-    await manageBtn.click();
-    await page.waitForSelector('.mod-community-modal', { timeout: 10_000 });
-    await page.waitForTimeout(1000);
-  } else {
-    const browseBtn = page.locator('.modal button', { hasText: 'Browse' }).first();
-    if (await browseBtn.isVisible().catch(() => false)) {
-      await browseBtn.click();
-      await page.waitForTimeout(1000);
-    }
+  // Installer-specific branches before the search
+  if (spec.afterNav) {
+    await spec.afterNav();
   }
 
-  // Search for the theme in the community theme browser
+  // Search — the search input is inside the community browser modal
   const searchInput = page.locator('.modal input[type="search"]').first();
   if (await searchInput.isVisible().catch(() => false)) {
-    await searchInput.fill(themeId);
+    await searchInput.fill(spec.searchTarget);
+    // Wait for search results to load (network request + render)
     await page.waitForTimeout(3000);
   }
 
-  // Find the theme in search results
-  const themeItem = page
+  // Find the item in search results — items use .community-item with a title element inside
+  const item = page
     .locator('.community-item')
     .filter({
-      has: page.locator('.community-item-name, .community-item-title', { hasText: themeId }),
+      has: page.locator(spec.itemTextSelector, { hasText: spec.searchTarget }),
     })
     .first();
 
-  if (await themeItem.isVisible().catch(() => false)) {
-    await themeItem.click();
+  if (await item.isVisible().catch(() => false)) {
+    await item.click();
+    // Wait for the detail panel to load
     await page.waitForTimeout(1500);
 
     // Click "Install" button
-    const installBtn = page.locator('.mod-cta, .install-button', { hasText: 'Install' }).first();
+    const installBtn = page.locator(spec.installSelector, { hasText: 'Install' }).first();
     if (await installBtn.isVisible().catch(() => false)) {
       await installBtn.click();
 
-      // Wait for install to complete — button text changes to "Use" or "Apply"
-      await page.waitForFunction(
-        () => {
-          const btns = Array.from(document.querySelectorAll('.mod-cta, button'));
-          return btns.some((btn) => {
-            const text = (btn.textContent || '').toLowerCase();
-            return text.includes('use') || text.includes('apply');
-          });
-        },
-        { timeout },
-      );
+      // Wait for install to complete — the button text changes (Enable/Options vs Use/Apply)
+      await page.waitForFunction(spec.successCheck, { timeout });
       await page.waitForTimeout(500);
 
-      // Click "Use" or "Apply" to activate the theme
-      const useBtn = page
-        .locator('.mod-cta, button')
-        .filter({
-          hasText: /^(Use|Apply)$/,
-        })
-        .first();
-      if (await useBtn.isVisible().catch(() => false)) {
-        await useBtn.click();
-        await page.waitForTimeout(1000);
+      // Activate if the button is available
+      if (spec.activate) {
+        await spec.activate();
       }
     }
   } else {
-    throw new Error(`Theme "${themeId}" not found in community themes search results`);
+    throw new Error(
+      `${spec.notFoundLabel} "${spec.searchTarget}" not found in community ${spec.notFoundLabel.toLowerCase()}s search results`,
+    );
   }
 
-  // Close settings
+  // Close settings — dismiss any notification banners first, then close
   await page.evaluate(() => {
+    // Dismiss any success/error notice banners that may overlay the close button
     document.querySelectorAll('.notice-container .notice').forEach((n) => n.remove());
   });
   await page.waitForTimeout(200);
