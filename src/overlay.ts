@@ -81,10 +81,3 @@ export async function hideOverlay(page: Page): Promise<void> {
     if (overlay) overlay.style.opacity = '0';
   }, 'odr-overlay');
 }
-
-export async function removeOverlay(page: Page): Promise<void> {
-  await page.evaluate((overlayId) => {
-    const overlay = document.getElementById(overlayId);
-    overlay?.remove();
-  }, 'odr-overlay');
-}

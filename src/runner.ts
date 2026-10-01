@@ -2,7 +2,7 @@ import { Page } from 'playwright';
 import path from 'path';
 import { mkdir } from 'fs/promises';
 import { fileURLToPath } from 'url';
-import { VideoScript, Scene, Action, RecorderConfig, CardConfig } from './types.js';
+import { Scene, Action, RecorderConfig, CardConfig } from './types.js';
 import { createLogger } from './log.js';
 import { naturalPath, PathPoint } from './movement.js';
 import { injectOverlay, showOverlay, hideOverlay } from './overlay.js';
@@ -20,7 +20,6 @@ import {
   showClickHighlight,
   hideCursor,
   showCursor,
-  removeCursor,
 } from './cursor.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -141,41 +140,6 @@ export class SceneRunner {
     if (this.config.showCursor !== false) {
       await injectCursor(this.page);
     }
-  }
-
-  /** Run an entire video script. */
-  async runScript(script: VideoScript): Promise<void> {
-    this.log('normal', `\n🎬 Recording: ${script.title}`);
-    this.log(
-      'normal',
-      `   Format: ${script.format} | ${script.width}x${script.height} @ ${script.fps}fps`,
-    );
-    this.log('normal', `   Scenes: ${script.scenes.length}\n`);
-
-    if (this.config.showOverlays) {
-      await injectOverlay(this.page);
-    }
-    await injectCursor(this.page);
-
-    await this.resizeWindow(script.width, script.height);
-
-    if (script.titleCard) {
-      await this.displayTitleCard(script.titleCard);
-      await this.waitForTitleCard(script.titleCard);
-    }
-
-    for (let i = 0; i < script.scenes.length; i++) {
-      const scene = script.scenes[i];
-      this.log('normal', `\n  ▶ Scene ${i + 1}/${script.scenes.length}: ${scene.name}`);
-      await this.runScene(scene, i);
-    }
-
-    if (script.endCard) {
-      await this.showEndCard(script.endCard);
-    }
-    await removeCursor(this.page);
-
-    this.log('normal', `\n✅ Recording complete: ${script.title}`);
   }
 
   /** Run a single scene. */

@@ -22,7 +22,7 @@ export function naturalPath(
   fromY: number,
   toX: number,
   toY: number,
-  options: { steps?: number; durationMs?: number } = {},
+  options: { steps?: number } = {},
 ): PathPoint[] {
   const numSteps = options.steps ?? 25;
   const dx = toX - fromX;

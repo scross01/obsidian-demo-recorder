@@ -22,10 +22,9 @@ describe('overlay', () => {
     expect(page.waitForTimeout).not.toHaveBeenCalled();
   });
 
-  it('hideOverlay/removeOverlay call evaluate', async () => {
-    const { hideOverlay, removeOverlay } = await import('../src/overlay.js');
+  it('hideOverlay calls evaluate', async () => {
+    const { hideOverlay } = await import('../src/overlay.js');
     await hideOverlay(page);
-    await removeOverlay(page);
-    expect(page.evaluate).toHaveBeenCalledTimes(2);
+    expect(page.evaluate).toHaveBeenCalledTimes(1);
   });
 });
