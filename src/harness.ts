@@ -84,14 +84,22 @@ export function startFfmpeg(
     'ffmpeg',
     [
       '-y',
-      '-f', 'image2pipe',
-      '-framerate', String(fps),
-      '-i', 'pipe:0',
-      '-c:v', 'libx264',
-      '-preset', encode?.preset ?? 'ultrafast',
-      '-crf', String(encode?.crf ?? 23),
-      '-pix_fmt', 'yuv420p',
-      '-vf', `scale=${width}:${height}`,
+      '-f',
+      'image2pipe',
+      '-framerate',
+      String(fps),
+      '-i',
+      'pipe:0',
+      '-c:v',
+      'libx264',
+      '-preset',
+      encode?.preset ?? 'ultrafast',
+      '-crf',
+      String(encode?.crf ?? 23),
+      '-pix_fmt',
+      'yuv420p',
+      '-vf',
+      `scale=${width}:${height}`,
       outputPath,
     ],
     { stdio: ['pipe', 'ignore', 'pipe'] },
@@ -120,9 +128,10 @@ export function renderWithBackground(
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
   const rawPadding = background.padding ?? 40;
-  const pad = typeof rawPadding === 'number'
-    ? { top: rawPadding, bottom: rawPadding, left: rawPadding, right: rawPadding }
-    : rawPadding;
+  const pad =
+    typeof rawPadding === 'number'
+      ? { top: rawPadding, bottom: rawPadding, left: rawPadding, right: rawPadding }
+      : rawPadding;
   const outW = width + pad.left + pad.right;
   const outH = height + pad.top + pad.bottom;
   const hasShadow = background.shadow !== false;
@@ -143,7 +152,14 @@ export function renderWithBackground(
   } else {
     args.push('-i', inputPath);
   }
-  args.push('-c:v', 'libx264', '-preset', encode?.preset ?? 'ultrafast', '-crf', String(encode?.crf ?? 23));
+  args.push(
+    '-c:v',
+    'libx264',
+    '-preset',
+    encode?.preset ?? 'ultrafast',
+    '-crf',
+    String(encode?.crf ?? 23),
+  );
 
   let filterGraph: string;
 
@@ -155,7 +171,7 @@ export function renderWithBackground(
 
     // Recording is always [0:v], background image (if any) is [1:v]
     filterGraph = `[0:v]scale=${width}:${height},split[rec][shadow_base]`;
-    filterGraph += `;[shadow_base]format=rgba,colorchannelmixer=${shade},pad=iw+${E*2}:ih+${E*2}:${E}:${E}:color=black@0[expanded]`;
+    filterGraph += `;[shadow_base]format=rgba,colorchannelmixer=${shade},pad=iw+${E * 2}:ih+${E * 2}:${E}:${E}:color=black@0[expanded]`;
     filterGraph += `;[expanded]split[inner][outer]`;
     filterGraph += `;[inner]gblur=sigma=${innerSigma}[shadow_inner]`;
     filterGraph += `;[outer]colorchannelmixer=aa=${outerAlpha},gblur=sigma=${outerSigma}[shadow_outer]`;
@@ -185,13 +201,19 @@ export function renderWithBackground(
   return new Promise((resolve, reject) => {
     const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let errBuf = '';
-    proc.stderr?.on('data', (d: Buffer) => { errBuf += d.toString(); });
+    proc.stderr?.on('data', (d: Buffer) => {
+      errBuf += d.toString();
+    });
     proc.on('exit', (code) => {
       if (code === 0) resolve();
       else {
         const cmd = `ffmpeg ${args.join(' ')}`;
         const err = errBuf.trim().split('\n').slice(-5).join('\n');
-        reject(new Error(`ffmpeg render exited ${code}\n  Command: ${cmd.slice(0, 300)}...\n  Error: ${err}`));
+        reject(
+          new Error(
+            `ffmpeg render exited ${code}\n  Command: ${cmd.slice(0, 300)}...\n  Error: ${err}`,
+          ),
+        );
       }
     });
     proc.on('error', reject);
@@ -236,10 +258,7 @@ export async function startScreencast(
         // screencast ack; Chromium then throttles the screencast and frames
         // stutter or drop entirely. Losing far-past duplicates is the lesser
         // cost — recording quality is the product. Do NOT remove the clamp.
-        const expectedFrames = Math.min(
-          Math.floor(elapsedMs / frameIntervalMs),
-          fps * 2,
-        );
+        const expectedFrames = Math.min(Math.floor(elapsedMs / frameIntervalMs), fps * 2);
         for (let i = 1; i < expectedFrames; i++) {
           if (!ffmpeg.stdin.write(lastFrameBuffer)) stdinReady = false;
           frameCount++;
@@ -456,7 +475,12 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       ffmpegProcess.stdin?.on('error', () => {
         // Capture pipeline died mid-write; cleanup path handles teardown.
       });
-      screencast = await startScreencast(cdpSession, ffmpegProcess, config.fps, config.frameDuplication);
+      screencast = await startScreencast(
+        cdpSession,
+        ffmpegProcess,
+        config.fps,
+        config.frameDuplication,
+      );
       log(
         'normal',
         `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`,

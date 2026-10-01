@@ -39,10 +39,24 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
       if (!overlay) return;
 
       const KEYS = new Set([
-        'Ctrl', 'Alt', 'Shift', 'Cmd', 'Meta', 'Enter', 'Tab',
-        'Escape', 'Backspace', 'Delete', 'Space', '↑', '↓', '←', '→',
+        'Ctrl',
+        'Alt',
+        'Shift',
+        'Cmd',
+        'Meta',
+        'Enter',
+        'Tab',
+        'Escape',
+        'Backspace',
+        'Delete',
+        'Space',
+        '↑',
+        '↓',
+        '←',
+        '→',
       ]);
-      const KEY_OR_PLUS = /(\b(?:Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b|\+)/;
+      const KEY_OR_PLUS =
+        /(\b(?:Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b|\+)/;
       const parts = text.split(new RegExp(KEY_OR_PLUS.source, 'g'));
       const frag = document.createDocumentFragment();
       for (const part of parts) {
@@ -72,7 +86,6 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
     },
     { text, duration, overlayId: 'odr-overlay' },
   );
-
 }
 
 export async function hideOverlay(page: Page): Promise<void> {

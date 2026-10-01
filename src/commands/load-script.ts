@@ -154,9 +154,7 @@ export function loadScript(scriptPath: string): VideoScript {
       Array.isArray(candidate.scenes) &&
       candidate.scenes.every(
         (sc: unknown) =>
-          !!sc &&
-          typeof sc === 'object' &&
-          Array.isArray((sc as { actions?: unknown }).actions),
+          !!sc && typeof sc === 'object' && Array.isArray((sc as { actions?: unknown }).actions),
       );
     if (!validShape) {
       throw new Error(

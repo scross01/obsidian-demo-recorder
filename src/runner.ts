@@ -37,7 +37,8 @@ const EDITOR_SELECTORS = [
  */
 const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   wait: (action) => `⏳ wait ${action.ms}ms`,
-  type: (action) => `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`,
+  type: (action) =>
+    `⌨ type "${action.text.length > 40 ? action.text.slice(0, 40) + '…' : action.text}"`,
   press: (action) => `⏎ press ${action.key}`,
   click: (action) => `🖱 click ${action.text ? `"${action.text}"` : action.selector}`,
   'right-click': (action) => `🖱 right-click ${action.text ? `"${action.text}"` : action.selector}`,
@@ -50,8 +51,7 @@ const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   drag: (action) => {
     const fromLabel =
       typeof action.from === 'string' ? action.from : `(${action.from.x},${action.from.y})`;
-    const toLabel =
-      typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
+    const toLabel = typeof action.to === 'string' ? action.to : `(${action.to.x},${action.to.y})`;
     return `↔ drag ${fromLabel} → ${toLabel}`;
   },
   'wait-for': (action) => `⏳ wait-for ${action.selector ?? action.text ?? 'fn'}`,
@@ -74,7 +74,8 @@ const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'open-panel': (action) => `🎛 open-panel ${action.panel}`,
   'open-and-focus': (action) => `📂 open-and-focus "${action.name}"`,
   'type-in-file': (action) => `⌨ type-in-file "${action.name}"`,
-  'move-cursor-to': (action) => `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`,
+  'move-cursor-to': (action) =>
+    `📍 move-cursor-to ${action.selector ?? (action.x !== undefined && action.y !== undefined ? `(${action.x},${action.y})` : '?')}`,
 };
 
 const DEFAULT_CONFIG: RecorderConfig = {
@@ -169,9 +170,7 @@ export class SceneRunner {
     // `runAction` formats the summary before its dispatch switch, so an
     // out-of-union type (typo'd script) must degrade to `▸ type` here and let
     // runAction's fail-fast default throw the actionable error.
-    const summarize = ACTION_SUMMARY[action.type] as unknown as
-      | ((a: Action) => string)
-      | undefined;
+    const summarize = ACTION_SUMMARY[action.type] as unknown as ((a: Action) => string) | undefined;
     return summarize?.(action) ?? `▸ ${(action as { type: string }).type}`;
   }
 
@@ -527,9 +526,7 @@ export class SceneRunner {
             scope: action.scope,
             offset: action.offset,
           };
-          const mcDetail = mcSpec.text
-            ? `text: "${mcSpec.text}"`
-            : `selector: ${mcSpec.selector}`;
+          const mcDetail = mcSpec.text ? `text: "${mcSpec.text}"` : `selector: ${mcSpec.selector}`;
           if (mcMovement === 'natural') {
             const target = await resolveCursorTarget(this.page, mcSpec);
             if (!target) {

@@ -93,10 +93,7 @@ type Log = (level: 'normal' | 'verbose', ...args: unknown[]) => void;
 type Encode = { crf: number; preset: string };
 
 /** --width/--height override script setup, which overrides --resolution. */
-function parseResolution(
-  opts: CliOpts,
-  setup?: ScriptSetup,
-): { width: number; height: number } {
+function parseResolution(opts: CliOpts, setup?: ScriptSetup): { width: number; height: number } {
   const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
   // Validate resolution parts only when they will actually be used
   // (--width/--height take precedence over --resolution).
@@ -120,8 +117,10 @@ function parsePadding(v: string | undefined): Padding {
   if (!v) return 40;
   const parts = v.split(',').map((s) => requireInt(s.trim(), '--padding', true));
   if (parts.length === 1) return parts[0];
-  if (parts.length === 2) return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
-  if (parts.length === 4) return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
+  if (parts.length === 2)
+    return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
+  if (parts.length === 4)
+    return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
   console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
   process.exit(1);
 }
@@ -182,11 +181,45 @@ async function computeCache(
     : opts.vault
       ? await fingerprintPath(opts.vault)
       : null;
-  const recOpts = { width, height, fps: Number(opts.fps), resolution: opts.resolution, frameDuplication: opts.frameDuplication !== false, pluginPath: opts.pluginPath || null, pluginFingerprint, vaultFingerprint, actionDelay: Number(opts.actionDelay ?? 300), sceneDelay: Number(opts.sceneDelay ?? 1000), overlay: opts.overlay !== false, showCursor: opts.cursor !== false, obsidianPath: opts.obsidianPath || null, obsidianCommand: opts.obsidianCommand || null, crf: encode.crf, preset: encode.preset };
-  const recordingPayload = caching ? JSON.stringify({ script: scriptContent, opts: recOpts }) : null;
-  const recordingHash = recordingPayload ? crypto.createHash('sha256').update(recordingPayload).digest('hex') : null;
-  const renderPayload = caching ? JSON.stringify({ script: scriptContent, opts: { ...recOpts, shadow: opts.shadow !== false, background: opts.background || null, backgroundColor: opts.backgroundColor || null, padding } }) : null;
-  const renderHash = renderPayload ? crypto.createHash('sha256').update(renderPayload).digest('hex') : null;
+  const recOpts = {
+    width,
+    height,
+    fps: Number(opts.fps),
+    resolution: opts.resolution,
+    frameDuplication: opts.frameDuplication !== false,
+    pluginPath: opts.pluginPath || null,
+    pluginFingerprint,
+    vaultFingerprint,
+    actionDelay: Number(opts.actionDelay ?? 300),
+    sceneDelay: Number(opts.sceneDelay ?? 1000),
+    overlay: opts.overlay !== false,
+    showCursor: opts.cursor !== false,
+    obsidianPath: opts.obsidianPath || null,
+    obsidianCommand: opts.obsidianCommand || null,
+    crf: encode.crf,
+    preset: encode.preset,
+  };
+  const recordingPayload = caching
+    ? JSON.stringify({ script: scriptContent, opts: recOpts })
+    : null;
+  const recordingHash = recordingPayload
+    ? crypto.createHash('sha256').update(recordingPayload).digest('hex')
+    : null;
+  const renderPayload = caching
+    ? JSON.stringify({
+        script: scriptContent,
+        opts: {
+          ...recOpts,
+          shadow: opts.shadow !== false,
+          background: opts.background || null,
+          backgroundColor: opts.backgroundColor || null,
+          padding,
+        },
+      })
+    : null;
+  const renderHash = renderPayload
+    ? crypto.createHash('sha256').update(renderPayload).digest('hex')
+    : null;
 
   return {
     recordingHash,
@@ -248,7 +281,11 @@ async function checkPartialCacheHit(
 /** Create the vault (copy / config / default) and return its directory. */
 async function prepareVault(
   opts: CliOpts,
-  ctx: { setup?: ScriptSetup; scriptSettings: Record<string, unknown>; scriptCorePlugins: Record<string, boolean> },
+  ctx: {
+    setup?: ScriptSetup;
+    scriptSettings: Record<string, unknown>;
+    scriptCorePlugins: Record<string, boolean>;
+  },
   tmpVault: string,
 ): Promise<string> {
   const { setup, scriptSettings, scriptCorePlugins } = ctx;
@@ -293,52 +330,55 @@ async function prepareVault(
  * Collapse failures are reported, not swallowed (CORR-04).
  */
 async function resetLayout(page: Page, setup: ScriptSetup | undefined, log: Log): Promise<void> {
-  const layoutIssues: string[] = await page.evaluate((s: any) => {
-    const app = (window as any).app;
-    if (!app?.workspace) return [];
-    const issues: string[] = [];
+  const layoutIssues: string[] = await page.evaluate(
+    (s: any) => {
+      const app = (window as any).app;
+      if (!app?.workspace) return [];
+      const issues: string[] = [];
 
-    // Close all open leaves (tabs)
-    const leaves = app.workspace.getLeavesOfType('markdown');
-    for (const leaf of leaves) {
-      leaf.detach();
-    }
-
-    // Collapse sidebars via Obsidian's workspace API (not display:none) so
-    // they can be re-expanded later by `focus-sidebar` / palette toggles.
-    // Collapse may legitimately fail when the split is absent — report, don't swallow.
-    if (s.hideLeftSidebar) {
-      try {
-        app.workspace.leftSplit.collapse();
-      } catch (e) {
-        issues.push(`left sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+      // Close all open leaves (tabs)
+      const leaves = app.workspace.getLeavesOfType('markdown');
+      for (const leaf of leaves) {
+        leaf.detach();
       }
-    }
 
-    if (s.hideRightSidebar) {
-      try {
-        app.workspace.rightSplit.collapse();
-      } catch (e) {
-        issues.push(`right sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+      // Collapse sidebars via Obsidian's workspace API (not display:none) so
+      // they can be re-expanded later by `focus-sidebar` / palette toggles.
+      // Collapse may legitimately fail when the split is absent — report, don't swallow.
+      if (s.hideLeftSidebar) {
+        try {
+          app.workspace.leftSplit.collapse();
+        } catch (e) {
+          issues.push(`left sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+        }
       }
-    }
 
-    // Hide ribbon and status bar per ScriptSetup config
-    if (s.hideRibbon) {
-      const el = document.querySelector('.workspace-ribbon');
-      if (el) (el as HTMLElement).style.display = 'none';
-    }
-    if (s.hideStatusBar) {
-      const el = document.querySelector('.status-bar');
-      if (el) (el as HTMLElement).style.display = 'none';
-    }
-    return issues;
-  }, {
-    hideLeftSidebar: setup?.hideLeftSidebar ?? true,
-    hideRightSidebar: setup?.hideRightSidebar ?? true,
-    hideRibbon: setup?.hideRibbon ?? true,
-    hideStatusBar: setup?.hideStatusBar ?? true,
-  });
+      if (s.hideRightSidebar) {
+        try {
+          app.workspace.rightSplit.collapse();
+        } catch (e) {
+          issues.push(`right sidebar collapse failed: ${(e as Error)?.message ?? e}`);
+        }
+      }
+
+      // Hide ribbon and status bar per ScriptSetup config
+      if (s.hideRibbon) {
+        const el = document.querySelector('.workspace-ribbon');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+      if (s.hideStatusBar) {
+        const el = document.querySelector('.status-bar');
+        if (el) (el as HTMLElement).style.display = 'none';
+      }
+      return issues;
+    },
+    {
+      hideLeftSidebar: setup?.hideLeftSidebar ?? true,
+      hideRightSidebar: setup?.hideRightSidebar ?? true,
+      hideRibbon: setup?.hideRibbon ?? true,
+      hideStatusBar: setup?.hideStatusBar ?? true,
+    },
+  );
   for (const issue of layoutIssues) {
     log('normal', `⚠ Layout: ${issue}`);
   }
@@ -446,7 +486,12 @@ async function installExtras(
   }
   if (ctx.scriptPlugins.length > 0) {
     log('normal', `📦 Installing ${ctx.scriptPlugins.length} plugin(s)...`);
-    await installPlugins(page, ctx.scriptPlugins, ctx.scriptPluginSettings, Number(opts.pluginTimeout));
+    await installPlugins(
+      page,
+      ctx.scriptPlugins,
+      ctx.scriptPluginSettings,
+      Number(opts.pluginTimeout),
+    );
   }
 }
 
@@ -504,8 +549,14 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     process.exit(1);
   }
 
-  const { setup, scriptSettings, scriptCorePlugins, scriptPlugins, scriptPluginSettings, scriptThemes } =
-    mergeScriptContext(script);
+  const {
+    setup,
+    scriptSettings,
+    scriptCorePlugins,
+    scriptPlugins,
+    scriptPluginSettings,
+    scriptThemes,
+  } = mergeScriptContext(script);
 
   if (opts.fps !== undefined) requireInt(opts.fps, '--fps');
   if (opts.cdpPort !== undefined) requireInt(opts.cdpPort, '--cdp-port');

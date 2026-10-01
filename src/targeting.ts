@@ -31,69 +31,66 @@ export async function resolveTargetBounds(
   page: Page,
   spec: TargetSpec,
 ): Promise<{ x: number; y: number } | null> {
-  return page.evaluate(
-    (s: TargetSpec) => {
-      const ox = s.offset ? s.offset.x : 0;
-      const oy = s.offset ? s.offset.y : 0;
-      const useOffset = !!s.offset;
+  return page.evaluate((s: TargetSpec) => {
+    const ox = s.offset ? s.offset.x : 0;
+    const oy = s.offset ? s.offset.y : 0;
+    const useOffset = !!s.offset;
 
-      if (s.text) {
-        const root: Element = (s.scope && document.querySelector(s.scope)) || document.body;
-        // Smallest visible element whose text contains `s.text` — most
-        // specific match wins (a task line beats the editor, a link beats its
-        // paragraph).
-        // Two-phase check (PERF-01): textContent first — no layout, cheap on
-        // every element; innerText only for candidates that already matched,
-        // preserving the rendered-text semantics (hidden text excluded).
-        let best: HTMLElement | null = null;
-        let bestArea = Infinity;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-        let node: Node | null;
-        while ((node = walker.nextNode())) {
-          const el = node as HTMLElement;
-          const raw = el.textContent ?? '';
-          if (!raw || raw.indexOf(s.text) === -1) continue;
-          const t = el.innerText ?? '';
-          if (t.indexOf(s.text) === -1) continue;
-          const r = el.getBoundingClientRect();
-          const area = r.width * r.height;
-          if (area > 0 && area < bestArea) {
-            bestArea = area;
-            best = el;
-          }
+    if (s.text) {
+      const root: Element = (s.scope && document.querySelector(s.scope)) || document.body;
+      // Smallest visible element whose text contains `s.text` — most
+      // specific match wins (a task line beats the editor, a link beats its
+      // paragraph).
+      // Two-phase check (PERF-01): textContent first — no layout, cheap on
+      // every element; innerText only for candidates that already matched,
+      // preserving the rendered-text semantics (hidden text excluded).
+      let best: HTMLElement | null = null;
+      let bestArea = Infinity;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        const el = node as HTMLElement;
+        const raw = el.textContent ?? '';
+        if (!raw || raw.indexOf(s.text) === -1) continue;
+        const t = el.innerText ?? '';
+        if (t.indexOf(s.text) === -1) continue;
+        const r = el.getBoundingClientRect();
+        const area = r.width * r.height;
+        if (area > 0 && area < bestArea) {
+          bestArea = area;
+          best = el;
         }
-        if (best) {
-          let target: Element = best;
-          if (s.selector) {
-            const desc = best.querySelector(s.selector);
-            if (desc) target = desc;
-          }
-          const rect = target.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            return {
-              x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
-              y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
-            };
-          }
-        }
-        return null;
       }
-      if (s.selector) {
-        const target = document.querySelector(s.selector);
-        if (target instanceof HTMLElement) {
-          const rect = target.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            return {
-              x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
-              y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
-            };
-          }
+      if (best) {
+        let target: Element = best;
+        if (s.selector) {
+          const desc = best.querySelector(s.selector);
+          if (desc) target = desc;
+        }
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return {
+            x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
+            y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
+          };
         }
       }
       return null;
-    },
-    spec,
-  );
+    }
+    if (s.selector) {
+      const target = document.querySelector(s.selector);
+      if (target instanceof HTMLElement) {
+        const rect = target.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return {
+            x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
+            y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
+          };
+        }
+      }
+    }
+    return null;
+  }, spec);
 }
 
 /**
