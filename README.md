@@ -39,6 +39,8 @@ export default defineScript({
       id: 'scene-1',
       name: 'Type something',
       actions: [
+        { type: 'open-file', name: 'Untitled' },
+        { type: 'wait', ms: 500 },
         { type: 'focus-editor' },
         { type: 'type', text: 'Hello from obsidian-demo-recorder!', delay: 50 },
         { type: 'wait', ms: 1000 },
