@@ -59,7 +59,9 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
 ## Repo hygiene
 
 - Never commit `dist/` or `docs/.vitepress/dist/` (gitignored since plan 001).
-- Advisor plans live in `plans/` — check `plans/README.md` for status before starting related work.
+- **`plans/` and `.impeccable/` are local-only advisor artifacts — never `git add` or commit them.** A local pre-commit hook (`.git/hooks/pre-commit`) rejects them and a `pre-push` hook blocks any push that would publish them; these hooks are deliberately not in the repo. Do not add either path to `.gitignore` — untracked-but-readable keeps them visible to every agent and tool.
+- **Work in the current project directory, never in git worktrees.** All advisor and executor changes happen on a branch of this checkout, reviewed and merged in place.
+- Advisor plans live in `plans/` — check `plans/README.md` for status before starting related work. Its status rows are updated in place (local file, never committed).
 - New CLI flags get: a row in `docs/cli/index.md`, `--help` text, and a command-table entry here if gate-relevant.
 
 ## Docs
