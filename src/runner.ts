@@ -518,7 +518,11 @@ export class SceneRunner {
 
       case 'wait-for':
         if (action.selector) {
-          await this.page.waitForSelector(action.selector, { timeout: action.timeout ?? 10_000 });
+          await this.page
+            .locator(action.selector)
+            .filter({ visible: true })
+            .first()
+            .waitFor({ state: 'visible', timeout: action.timeout ?? 10_000 });
         } else if (action.text) {
           await this.page.waitForFunction((t) => document.body.innerText.includes(t), action.text, {
             timeout: action.timeout ?? 10_000,

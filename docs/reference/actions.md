@@ -225,7 +225,7 @@ Wait for an element to appear, text to show, or a condition to be met.
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
-| `selector` | string | — | * | CSS selector to wait for |
+| `selector` | string | — | * | CSS selector to wait for. Waits for the first **visible** element matching the selector; hidden placeholders (e.g. Obsidian's unopened pane containers) don't satisfy or block the wait. |
 | `text` | string | — | * | Text content to wait for |
 | `fn` | string | — | * | JavaScript condition (must return truthy) |
 | `timeout` | number | `10000` | — | Max wait time in ms |

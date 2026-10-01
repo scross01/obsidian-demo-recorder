@@ -26,6 +26,12 @@ function mockPage() {
       }),
       evaluate: vi.fn().mockResolvedValue(null),
       dragTo: vi.fn().mockResolvedValue(undefined),
+      // plan 033: wait-for filters to visible matches before taking the first
+      filter: vi.fn().mockImplementation(() => ({
+        first: vi.fn().mockReturnValue({
+          waitFor: vi.fn().mockResolvedValue(undefined),
+        }),
+      })),
     }),
     waitForSelector: vi.fn().mockResolvedValue(null),
     waitForFunction: vi.fn().mockResolvedValue(null),
@@ -355,9 +361,32 @@ describe('SceneRunner', () => {
     expect(page.waitForTimeout).toHaveBeenCalledWith(2000);
   });
 
-  it('wait-for selector → waitForSelector', async () => {
+  it('wait-for selector → locator.filter({ visible: true }).first().waitFor', async () => {
     await runner.runAction({ type: 'wait-for', selector: '.loaded', timeout: 5000 });
-    expect(page.waitForSelector).toHaveBeenCalledWith('.loaded', { timeout: 5000 });
+    expect(page.locator).toHaveBeenCalledWith('.loaded');
+    const locator = page.locator.mock.results.at(-1).value;
+    expect(locator.filter).toHaveBeenCalledWith({ visible: true });
+    const waitFor = locator.filter.mock.results[0].value.first.mock.results[0].value.waitFor;
+    expect(waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 5000 });
+  });
+
+  it('wait-for selector defaults to a 10s visible-state timeout', async () => {
+    await runner.runAction({ type: 'wait-for', selector: '.loaded' });
+    const locator = page.locator.mock.results.at(-1).value;
+    const waitFor = locator.filter.mock.results[0].value.first.mock.results[0].value.waitFor;
+    expect(waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 10_000 });
+  });
+
+  it('wait-for selector propagates waitFor timeout rejections', async () => {
+    const locator = page.locator('.loaded'); // same mock object runAction will receive
+    locator.filter.mockImplementationOnce(() => ({
+      first: vi.fn().mockReturnValue({
+        waitFor: vi.fn().mockRejectedValue(new Error('Timeout 5000ms exceeded')),
+      }),
+    }));
+    await expect(
+      runner.runAction({ type: 'wait-for', selector: '.loaded', timeout: 5000 }),
+    ).rejects.toThrow('Timeout 5000ms exceeded');
   });
 
   it('wait-for fn → waitForFunction', async () => {
