@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { timecode } from '../timeline';
+
+const props = defineProps<{
+  playheadMs: number;
+  totalMs: number;
+  running: boolean;
+}>();
+
+const emit = defineEmits<{
+  scrub: [ms: number];
+  record: [];
+}>();
+
+const timecodeLabel = computed(() => `${timecode(props.playheadMs)} / ${timecode(props.totalMs)}`);
+</script>
+
+<template>
+  <div class="transport">
+    <button class="skip" title="To start" @click="emit('scrub', 0)">⏮</button>
+    <button
+      class="skip"
+      title="Scrub: drag on the timeline"
+      @click="emit('scrub', Math.max(0, props.playheadMs - 1000))"
+    >
+      ◀
+    </button>
+    <button class="skip" title="To end" @click="emit('scrub', props.totalMs)">⏭</button>
+    <button
+      class="btn-record"
+      :class="{ recording: props.running }"
+      :disabled="props.running"
+      @click="emit('record')"
+    >
+      <span class="dot" /> {{ props.running ? 'RECORDING' : 'RECORD' }}
+    </button>
+    <span class="timecode">{{ timecodeLabel }}</span>
+  </div>
+</template>

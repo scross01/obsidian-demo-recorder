@@ -11,6 +11,15 @@ export default [
     },
   },
   {
-    ignores: ['dist/', 'node_modules/', 'docs/', '.vitepress/', 'output/'],
+    ignores: [
+      'dist/',
+      'node_modules/',
+      'docs/',
+      '.vitepress/',
+      'output/',
+      // SFCs need eslint-plugin-vue (not installed); editor's .ts files are
+      // linted and vue-tsc covers the .vue type safety.
+      'editor/**/*.vue',
+    ],
   },
 ];
