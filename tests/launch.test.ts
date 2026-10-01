@@ -5,7 +5,7 @@ import path from 'path';
 
 // ── shared mock controls (hoisted above imports) ─────────────────────────
 const h = vi.hoisted(() => ({
-  httpMode: 'ok' as 'ok' | 'fail',
+  httpMode: 'ok' as 'ok' | 'fail' | 'hang',
   browser: { contexts: vi.fn(), close: vi.fn() } as Record<string, unknown>,
 }));
 
@@ -15,6 +15,20 @@ vi.mock('http', () => ({
       if (h.httpMode === 'ok') {
         cb?.({ statusCode: 200, resume: () => {} });
         return { on: vi.fn(), end: vi.fn() };
+      }
+      if (h.httpMode === 'hang') {
+        // Socket connects but never responds; the plan-016 req.setTimeout
+        // path must fire the error so deadline loops cannot hang.
+        return {
+          on: vi.fn((ev: string, handler: (e: Error) => void) => {
+            if (ev === 'error') queueMicrotask(() => handler(new Error('CDP probe timeout')));
+          }),
+          setTimeout: vi.fn((_ms: number, cb: () => void) => {
+            queueMicrotask(cb);
+          }),
+          destroy: vi.fn(),
+          end: vi.fn(),
+        };
       }
       return {
         on: vi.fn((ev: string, handler: (e: Error) => void) => {
@@ -47,6 +61,7 @@ type SpawnedProc = {
   kill: ReturnType<typeof vi.fn>;
   once: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
+  handlers: Record<string, (...a: unknown[]) => void>;
   stderr: { on: ReturnType<typeof vi.fn> };
   stdin: {
     write: ReturnType<typeof vi.fn>;
@@ -57,19 +72,25 @@ type SpawnedProc = {
 };
 
 function makeProc(program: string, args: string[], opts: unknown): SpawnedProc {
+  const handlers: Record<string, (...a: unknown[]) => void> = {};
   return {
     program,
     args,
     opts,
+    handlers,
     pid: 4242,
     exitCode: null,
     kill: vi.fn(),
     // 'exit' fires on registration so cleanup promises resolve without the
-    // 5s SIGKILL fallback ever arming a real wait.
+    // 5s SIGKILL fallback ever arming a real wait. Other events are stored
+    // so tests can emit them (e.g. ffmpeg 'error').
     once: vi.fn((ev: string, cb: (...a: unknown[]) => void) => {
+      handlers[ev] = cb;
       if (ev === 'exit') cb();
     }),
-    on: vi.fn(),
+    on: vi.fn((ev: string, cb: (...a: unknown[]) => void) => {
+      handlers[ev] = cb;
+    }),
     stderr: { on: vi.fn() },
     stdin: { write: vi.fn(() => true), end: vi.fn(), destroyed: false, on: vi.fn() },
   };
@@ -93,6 +114,12 @@ describe('launchObsidian (TEST-03)', () => {
   let tmp: string;
   const spawned: SpawnedProc[] = [];
   let killSpy: ReturnType<typeof vi.spyOn>;
+  let launchElapsed = 0;
+  let modalProbe!: {
+    isVisible: ReturnType<typeof vi.fn>;
+    waitFor: ReturnType<typeof vi.fn>;
+    click: ReturnType<typeof vi.fn>;
+  };
   let launchA: {
     cleanup: () => Promise<void>;
     startRecording: () => Promise<void>;
@@ -124,17 +151,19 @@ describe('launchObsidian (TEST-03)', () => {
       return proc as never;
     }) as never);
 
+    modalProbe = {
+      isVisible: vi.fn().mockResolvedValue(false),
+      waitFor: vi.fn().mockRejectedValue(new Error('hidden')),
+      click: vi.fn().mockResolvedValue(undefined),
+    };
     session = { on: vi.fn(), off: vi.fn(), send: vi.fn(async () => ({})) };
     page = {
       setViewportSize: vi.fn(async () => {}),
       evaluate: vi.fn(async () => []),
       waitForSelector: vi.fn(async () => null),
       locator: vi.fn(() => ({
-        first: () => ({
-          // no startup modals in the mock world → modal loop exits immediately
-          waitFor: vi.fn().mockRejectedValue(new Error('hidden')),
-          click: vi.fn(),
-        }),
+        // one shared element across probes/calls so tests can script visibility
+        first: () => modalProbe,
       })),
       context: vi.fn(() => ({ newCDPSession: vi.fn(async () => session) })),
     };
@@ -146,7 +175,9 @@ describe('launchObsidian (TEST-03)', () => {
       sigterm: process.listenerCount('SIGTERM'),
       sigint: process.listenerCount('SIGINT'),
     };
+    const t0 = Date.now();
     launchA = (await launchObsidian(makeConfig(tmp, 'a'))) as never;
+    launchElapsed = Date.now() - t0;
     countsAfter = {
       sigterm: process.listenerCount('SIGTERM'),
       sigint: process.listenerCount('SIGINT'),
@@ -214,6 +245,15 @@ describe('launchObsidian (TEST-03)', () => {
     // screencast listener attached on the CDP session (plan 003-A)
     expect(session.on).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
 
+    // CORR-05: ffmpeg 'error' has a listener — emitting it logs ❌ instead of
+    // becoming an uncaught exception that bypasses record's cleanup.
+    const ffmpegProc = spawned.slice(idx).find((p) => p.program === 'ffmpeg');
+    expect(ffmpegProc).toBeDefined();
+    const errSpy = vi.spyOn(console, 'log');
+    ffmpegProc!.handlers['error']?.(new Error('spawn ENOENT'));
+    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('❌ ffmpeg failed'))).toBe(true);
+    errSpy.mockRestore();
+
     await b.cleanup();
     expect(session.off).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
     const obsidian = spawned[idx]; // first spawn of this launch
@@ -224,6 +264,67 @@ describe('launchObsidian (TEST-03)', () => {
     // idempotent second cleanup must not throw or re-register
     await b.cleanup();
     expect(process.listenerCount('SIGTERM')).toBe(before.sigterm);
+  });
+
+
+  it('launch wall-time stays under 3.5s (modal probe, no 3s tax — PERF-06)', () => {
+    expect(launchElapsed).toBeGreaterThanOrEqual(0);
+    expect(launchElapsed).toBeLessThan(3500);
+  });
+
+  it('a hanging CDP endpoint cannot outlive the deadline (httpGet timeout — CORR-14)', async () => {
+    h.httpMode = 'hang';
+    const { launchObsidian } = await import('../src/harness.js');
+    const idx = spawned.length;
+    try {
+      await expect(
+        launchObsidian(makeConfig(tmp, 'hang', { cdpTimeoutMs: 50 })),
+      ).rejects.toThrow(/CDP not available/);
+      // catch path SIGKILLs the spawn it made
+      expect(spawned[idx].kill).toHaveBeenCalledWith('SIGKILL');
+    } finally {
+      h.httpMode = 'ok';
+    }
+  });
+
+  it('stopScreencast clears its 10s exit timeout (CORR-11)', async () => {
+    vi.useFakeTimers();
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      const exitListeners: Array<() => void> = [];
+      const proc = {
+        stdin: { end: vi.fn(), destroyed: false },
+        exitCode: null,
+        once: vi.fn((ev: string, cb: () => void) => {
+          if (ev === 'exit') exitListeners.push(cb);
+        }),
+      } as never;
+      const sess = { send: vi.fn().mockResolvedValue({}) } as never;
+      const { stopScreencast } = await import('../src/harness.js');
+      const pending = stopScreencast(sess, proc);
+      await vi.advanceTimersByTimeAsync(250); // cover the internal sleep(200)
+      exitListeners[0](); // exit wins over the timeout
+      await pending;
+      expect(clearTimeoutSpy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('modal appearing on the second probe is clicked (poll still catches it)', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    modalProbe.isVisible.mockReset();
+    modalProbe.isVisible.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValue(false);
+    modalProbe.click.mockClear();
+    const m = await launchObsidian(makeConfig(tmp, 'modal'));
+    try {
+      expect(modalProbe.click).toHaveBeenCalled();
+    } finally {
+      await m.cleanup(); // release this launch's signal handlers
+      modalProbe.isVisible.mockReset();
+      modalProbe.isVisible.mockResolvedValue(false);
+    }
   });
 
   it('CDP timeout rejects fast and SIGKILLs the spawn (cdpTimeoutMs seam)', async () => {
@@ -240,6 +341,23 @@ describe('launchObsidian (TEST-03)', () => {
       expect(process.listenerCount('SIGTERM')).toBe(countsAfter.sigterm);
     } finally {
       h.httpMode = 'ok';
+    }
+  });
+
+  it('signal handler exits 130 after cleanup (CORR-04)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`exit-called:${code}`);
+    }) as never);
+    try {
+      const handler = process.listeners('SIGTERM').at(-1);
+      expect(handler).toBeDefined();
+      await expect((handler as unknown as () => Promise<void>)()).rejects.toThrow('exit-called:130');
+      expect(exitSpy).toHaveBeenCalledWith(130);
+      expect(errSpy.mock.calls.some((c) => String(c[0]).includes('Interrupted'))).toBe(true);
+    } finally {
+      exitSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 });

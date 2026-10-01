@@ -225,6 +225,8 @@ export interface HarnessConfig {
   preset?: string;
   /** CDP readiness deadline in ms. Default 60_000; tests use a short value. */
   cdpTimeoutMs?: number;
+  /** Called from the signal handler after cleanup (e.g. remove temp dirs). */
+  onInterrupt?: () => Promise<void>;
   /** Desktop background image/color behind the recording. */
   background?: BackgroundConfig;
 }

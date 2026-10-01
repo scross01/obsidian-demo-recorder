@@ -456,6 +456,15 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
   const tmpVault = path.join(outputDir, `.tmp-vault-${Date.now()}`);
   const tmpUserData = path.join(outputDir, `.tmp-userdata-${Date.now()}`);
+  // Shared by the normal finally path and the harness signal handler (plan 016):
+  // an interrupted run must not leak temp dirs, and `--vault` runs must not
+  // delete the user's persistent `.obsidian-user-data`.
+  const removeTempDirs = async (): Promise<void> => {
+    if (!opts.vault) {
+      await fs.promises.rm(tmpVault, { recursive: true, force: true });
+      await fs.promises.rm(tmpUserData, { recursive: true, force: true });
+    }
+  };
 
   let script;
   try {
@@ -517,8 +526,8 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
     // Screencast starts only via startRecording() below, after setup and the
     // title card — the recording captures the demo, not the setup phase.
-    const launchResult = await launchObsidian(
-      buildLaunchConfig(opts, {
+    const launchResult = await launchObsidian({
+      ...buildLaunchConfig(opts, {
         vaultDir,
         outputDir,
         tmpUserData,
@@ -528,7 +537,8 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         logLevel,
         encode,
       }),
-    );
+      onInterrupt: removeTempDirs,
+    });
     ({ page, cleanup } = launchResult);
 
     await installExtras(page, { scriptThemes, scriptPlugins, scriptPluginSettings }, opts, log);
@@ -592,9 +602,6 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     process.exitCode = 1;
   } finally {
     await cleanup?.();
-    if (!opts.vault) {
-      await fs.promises.rm(tmpVault, { recursive: true, force: true });
-      await fs.promises.rm(tmpUserData, { recursive: true, force: true });
-    }
+    await removeTempDirs();
   }
 }

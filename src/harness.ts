@@ -16,6 +16,8 @@ function httpGet(url: string): Promise<number> {
       resolve(res.statusCode ?? 0);
       res.resume();
     });
+    // Black-holing listeners must not hang the deadline loops (plan 016).
+    req.setTimeout(2_000, () => req.destroy(new Error('CDP probe timeout')));
     req.on('error', reject);
     req.end();
   });
@@ -286,8 +288,11 @@ export async function stopScreencast(session: CDPSession, ffmpeg: ChildProcess):
       resolve();
       return;
     }
-    ffmpeg.once('exit', () => resolve());
-    setTimeout(resolve, 10_000);
+    const timeoutId = setTimeout(resolve, 10_000);
+    ffmpeg.once('exit', () => {
+      clearTimeout(timeoutId);
+      resolve();
+    });
   });
 }
 
@@ -395,14 +400,15 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     // Dismiss any startup modals: trust dialog, restricted mode, release notes, etc.
     // Obsidian may show "Trust author and enable plugins" or "Restricted mode" dialogs
     // that block community plugin access until dismissed.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const trustBtn = page.locator('.modal-button-container button, .modal button', {
-        hasText: /trust|enable|done|restricted/i,
-      });
+    // Probe with isVisible instead of a 3s waitFor timeout — the no-modal case
+    // (common) must not pay 3000ms (plan 016, PERF-06).
+    const trustBtn = page.locator('.modal-button-container button, .modal button', {
+      hasText: /trust|enable|done|restricted/i,
+    });
+    for (let attempt = 0; attempt < 6; attempt++) {
       const btnVisible = await trustBtn
         .first()
-        .waitFor({ state: 'visible', timeout: 3_000 })
-        .then(() => true)
+        .isVisible()
         .catch(() => false);
       if (btnVisible) {
         await trustBtn
@@ -410,8 +416,10 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
           .click()
           .catch(() => {});
         await sleep(500);
+      } else if (attempt >= 1) {
+        break; // confirmed absent on the second probe
       } else {
-        break;
+        await sleep(50);
       }
     }
 
@@ -438,6 +446,15 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       ffmpegProcess = startFfmpeg(config.outputPath, config.fps, config.width, config.height, {
         crf: config.crf,
         preset: config.preset,
+      });
+      // Without these listeners, ENOENT (ffmpeg missing) and mid-capture
+      // EPIPE surface as uncaught exceptions that bypass record's catch
+      // and leak Obsidian/temp dirs (plan 016, CORR-05).
+      ffmpegProcess.once('error', (e) => {
+        log('normal', `❌ ffmpeg failed: ${(e as Error).message}`);
+      });
+      ffmpegProcess.stdin?.on('error', () => {
+        // Capture pipeline died mid-write; cleanup path handles teardown.
       });
       screencast = await startScreencast(cdpSession, ffmpegProcess, config.fps, config.frameDuplication);
       log(
@@ -469,12 +486,15 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       if (obsidianProcess && obsidianProcess.exitCode === null) {
         await new Promise<void>((resolve) => {
           const proc = obsidianProcess!;
-          proc.once('exit', () => resolve());
-          proc.kill('SIGTERM');
-          setTimeout(() => {
+          const killTimer = setTimeout(() => {
             proc.kill('SIGKILL');
             resolve();
           }, 5_000);
+          proc.once('exit', () => {
+            clearTimeout(killTimer);
+            resolve();
+          });
+          proc.kill('SIGTERM');
         });
       }
       await killObsidianOnCDP(config.cdpPort);
@@ -483,8 +503,10 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     };
 
     const handleSignal = async () => {
+      console.error('⏹ Interrupted — cleaning up');
       await cleanup();
-      process.exit(0);
+      await config.onInterrupt?.();
+      process.exit(130);
     };
     process.on('SIGTERM', handleSignal);
     process.on('SIGINT', handleSignal);
