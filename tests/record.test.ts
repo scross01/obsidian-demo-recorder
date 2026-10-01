@@ -330,6 +330,135 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(launchObsidian).toHaveBeenCalledTimes(2); // fingerprint changed → miss
   });
 
+  // ── Plan 021: failure/cleanup path of record.run ─────────────────────────
+
+  it('launchObsidian failure: exit 1, no cleanup leaked, temp dirs removed', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(launchObsidian).mockRejectedValueOnce(new Error('launch boom'));
+
+    await runRecord();
+
+    expect(process.exitCode).toBe(1);
+    // launch rejected → no ScreencastHandle was ever assigned, so nothing to reap
+    expect(launchResult.cleanup).not.toHaveBeenCalled();
+    const rmTargets = rmSpy.mock.calls.map((c) => String(c[0]));
+    expect(rmTargets.some((p) => p.startsWith(path.join(outputDir, '.tmp-vault-')))).toBe(true);
+    expect(rmTargets.some((p) => p.startsWith(path.join(outputDir, '.tmp-userdata-')))).toBe(true);
+    errSpy.mockRestore();
+  });
+
+  it('runScene failure: exit 1, cleanup reaps the recording, temp dirs removed, partial message names the raw path', async () => {
+    const rmSpy = vi.spyOn(fs.promises, 'rm');
+    const logSpy = vi.spyOn(console, 'log');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runnerInstance.runScene.mockRejectedValueOnce(new Error('scene boom'));
+
+    await runRecord({ partial: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(launchResult.cleanup).toHaveBeenCalled(); // finally reaps Obsidian + screencast
+    const rmTargets = rmSpy.mock.calls.map((c) => String(c[0]));
+    expect(rmTargets.some((p) => p.startsWith(path.join(outputDir, '.tmp-vault-')))).toBe(true);
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('Partial recording may be available');
+    expect(logged).toContain(rawPath()); // the raw path the user can salvage
+    errSpy.mockRestore();
+    logSpy.mockRestore();
+  });
+
+  it('loadScript failure: ❌ Failed to load script + process.exit(1)', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockImplementation(() => {
+      throw new Error('bad export');
+    });
+
+    await expect(runRecord()).rejects.toThrow('process.exit:1');
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌ Failed to load script'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('bad export'));
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
+  });
+
+  // ── Plan 021: resetLayout's browser body, executed (not just invoked) ────
+
+  it('resetLayout body: detaches leaves, collapses sidebars, reports right-split failure, hides chrome', async () => {
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+
+    // The only page.evaluate during a run comes from resetLayout (runner is mocked)
+    const [fn, arg] = page.evaluate.mock.calls[0] as [
+      (s: unknown) => unknown,
+      Record<string, boolean>,
+    ];
+    expect(arg).toEqual({
+      hideLeftSidebar: true,
+      hideRightSidebar: true,
+      hideRibbon: true,
+      hideStatusBar: true,
+    });
+
+    const leaf = { detach: vi.fn() };
+    const collapseLeft = vi.fn();
+    const collapseRight = vi.fn(() => {
+      throw new Error('boom');
+    });
+    const ribbon = { style: {} as Record<string, string> };
+    const statusBar = { style: {} as Record<string, string> };
+    vi.stubGlobal('window', {
+      app: {
+        workspace: {
+          getLeavesOfType: vi.fn(() => [leaf, leaf]),
+          leftSplit: { collapse: collapseLeft },
+          rightSplit: { collapse: collapseRight },
+        },
+      },
+    });
+    vi.stubGlobal('document', {
+      querySelector: vi.fn((sel: string) =>
+        sel === '.workspace-ribbon' ? ribbon : statusBar,
+      ),
+    });
+    try {
+      const issues = (await fn(arg)) as string[];
+      expect(leaf.detach).toHaveBeenCalledTimes(2);
+      expect(collapseLeft).toHaveBeenCalled();
+      expect(collapseRight).toHaveBeenCalled();
+      expect(issues).toEqual(['right sidebar collapse failed: boom']); // reported, not swallowed
+      expect(ribbon.style.display).toBe('none');
+      expect(statusBar.style.display).toBe('none');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // ── Plan 021: cache-key encode/capture fields not covered by plan 013 ────
+
+  it('changing fps, crf, preset, or width each invalidates the recording cache', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const changedOpts: Array<Record<string, string>> = [
+      { fps: '60' },
+      { crf: '18' },
+      { preset: 'medium' },
+      { width: '800' },
+    ];
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    for (const changed of changedOpts) {
+      vi.mocked(launchObsidian).mockClear();
+      await runRecord();
+      expect(launchObsidian).toHaveBeenCalledTimes(1); // baseline (miss vs previous opts)
+      await runRecord(changed);
+      expect(launchObsidian).toHaveBeenCalledTimes(2); // changed field → recording hash miss
+    }
+  });
+
   it('non-numeric --resolution fails fast with ❌ before any launch', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);

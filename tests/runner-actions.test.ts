@@ -8,7 +8,7 @@ function mockPage() {
     evaluate: vi.fn().mockResolvedValue(null),
     waitForTimeout: vi.fn().mockResolvedValue(undefined),
     keyboard: { type: vi.fn(), press: vi.fn() },
-    mouse: { click: vi.fn(), move: vi.fn() },
+    mouse: { click: vi.fn(), move: vi.fn(), down: vi.fn(), up: vi.fn() },
     locator: vi.fn().mockReturnValue({
       first: vi.fn().mockReturnValue({
         click: vi.fn().mockResolvedValue(undefined),
@@ -163,12 +163,92 @@ describe('SceneRunner', () => {
     expect(page.locator).toHaveBeenCalled();
   });
 
-  it('open-file → evaluate (vault + workspace)', async () => {
-    await runner.runAction({ type: 'open-file', name: 'Note' });
-    expect(page.evaluate).toHaveBeenCalled();
-    const fn = page.evaluate.mock.calls[0][0];
-    expect(fn.toString()).toContain('getFiles');
-    expect(fn.toString()).toContain('openFile');
+  it('open-file → evaluate opens the vault file in a leaf', async () => {
+    const file = { basename: 'Note' };
+    const openLeaf = { openFile: vi.fn().mockResolvedValue(undefined) };
+    const getLeaf = vi.fn(() => openLeaf);
+    vi.stubGlobal('window', {
+      app: { vault: { getFiles: vi.fn(() => [file]) }, workspace: { getLeaf } },
+    });
+    try {
+      await runner.runAction({ type: 'open-file', name: 'Note' });
+      const [fn, arg] = page.evaluate.mock.calls[0];
+      await fn(arg); // execute the captured browser body (TEST-04 pattern)
+      expect(getLeaf).toHaveBeenCalledWith(false);
+      expect(openLeaf.openFile).toHaveBeenCalledWith(file);
+      expect(page.waitForSelector).toHaveBeenCalledWith(
+        '.workspace-leaf.mod-active .cm-editor, .workspace-leaf.mod-active .markdown-source-view',
+        { timeout: 10_000 },
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Plan 021: composite actions — assert the observable pipeline, not the body text.
+  it('open-and-focus: opens the file, settles 300ms, then clicks the active editor', async () => {
+    const file = { basename: 'Note' };
+    const openLeaf = { openFile: vi.fn().mockResolvedValue(undefined) };
+    vi.stubGlobal('window', {
+      app: {
+        vault: { getFiles: vi.fn(() => [file]) },
+        workspace: { getLeaf: vi.fn(() => openLeaf) },
+      },
+    });
+    try {
+      await runner.runAction({ type: 'open-and-focus', name: 'Note' });
+
+      // openFile: vault lookup + leaf.openFile, then wait for the editor surface
+      const [openFn, openArg] = page.evaluate.mock.calls[0];
+      await openFn(openArg);
+      expect(openLeaf.openFile).toHaveBeenCalledWith(file);
+      expect(page.waitForSelector).toHaveBeenCalledWith(
+        '.workspace-leaf.mod-active .cm-editor, .workspace-leaf.mod-active .markdown-source-view',
+        { timeout: 10_000 },
+      );
+
+      // openFile's 500ms settle precedes the composite's own 300ms settle
+      const timeouts = page.waitForTimeout.mock.calls.map((c: unknown[]) => c[0]);
+      expect(timeouts).toContain(500);
+      expect(timeouts).toContain(300);
+      expect(
+        page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(500)],
+      ).toBeLessThan(page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(300)]);
+
+      // focusActiveEditor clicks the first visible editor selector
+      expect(page.locator).toHaveBeenCalledWith('.workspace-leaf.mod-active .cm-editor');
+      const editor = page.locator('.workspace-leaf.mod-active .cm-editor').first();
+      expect(editor.isVisible).toHaveBeenCalled();
+      expect(editor.click).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('type-in-file: opens + focuses the file, then types the text with the delay', async () => {
+    const file = { basename: 'Note' };
+    const openLeaf = { openFile: vi.fn().mockResolvedValue(undefined) };
+    vi.stubGlobal('window', {
+      app: {
+        vault: { getFiles: vi.fn(() => [file]) },
+        workspace: { getLeaf: vi.fn(() => openLeaf) },
+      },
+    });
+    try {
+      await runner.runAction({ type: 'type-in-file', name: 'Note', text: 'hi', delay: 20 });
+
+      const [openFn, openArg] = page.evaluate.mock.calls[0];
+      await openFn(openArg);
+      expect(openLeaf.openFile).toHaveBeenCalledWith(file);
+      const timeouts = page.waitForTimeout.mock.calls.map((c: unknown[]) => c[0]);
+      expect(timeouts).toContain(500); // openFile settle
+      expect(timeouts).toContain(300); // composite settle
+      expect(timeouts).toContain(100); // post-focus beat
+      expect(page.locator).toHaveBeenCalledWith('.workspace-leaf.mod-active .cm-editor');
+      expect(page.keyboard.type).toHaveBeenCalledWith('hi', { delay: 20 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('fill → locator.fill', async () => {
@@ -282,6 +362,59 @@ describe('SceneRunner', () => {
     expect(moves.at(-1)![0]).toBe(100);
   });
 
+  // Plan 021: the movement state machine — move-cursor-to consumes and
+  // advances cursorX/cursorY, so a second path starts where the first ended.
+  it('move-cursor-to (coords) → shared pts start at the current cursor origin, end at the target', async () => {
+    await runner.runAction({ type: 'move-cursor-to', x: 320, y: 240 });
+    const lastMove = page.mouse.move.mock.calls.at(-1);
+    expect(lastMove[0]).toBe(320); // the real mouse ends on the target coords
+    expect(lastMove[1]).toBe(240);
+
+    let ptsCall = page.evaluate.mock.calls.find(
+      (c: unknown[]) => c[1] && typeof c[1] === 'object' && 'pts' in (c[1] as object),
+    );
+    expect(ptsCall).toBeDefined();
+    let pts = (ptsCall![1] as { pts: Array<{ x: number; y: number }> }).pts;
+    expect(pts[0]).toEqual({ x: 0, y: 0 }); // cursorX/cursorY start invariant
+    expect(pts.at(-1)).toEqual({ x: 320, y: 240 });
+
+    // Second move continues from the previous target, not from (0,0).
+    await runner.runAction({ type: 'move-cursor-to', x: 400, y: 100 });
+    ptsCall = page.evaluate.mock.calls.findLast(
+      (c: unknown[]) => c[1] && typeof c[1] === 'object' && 'pts' in (c[1] as object),
+    );
+    pts = (ptsCall![1] as { pts: Array<{ x: number; y: number }> }).pts;
+    expect(pts[0]).toEqual({ x: 320, y: 240 });
+    expect(pts.at(-1)).toEqual({ x: 400, y: 100 });
+  });
+
+  // Plan 021: mouse-click happy path — highlight annotated with the button,
+  // then the real mouse clicks the same coords.
+  it('mouse-click (coords) → click highlight at the coords, then mouse.click with the button', async () => {
+    await runner.runAction({ type: 'mouse-click', x: 55, y: 66 });
+    const highlight = page.evaluate.mock.calls.find(
+      (c: unknown[]) => (c[1] as { clickPrefix?: string })?.clickPrefix === 'odr-click',
+    );
+    expect(highlight).toBeDefined();
+    expect(highlight![1]).toEqual({ x: 55, y: 66, button: 'left', clickPrefix: 'odr-click' });
+    expect(page.mouse.click).toHaveBeenCalledWith(55, 66, { button: 'left' });
+  });
+
+  it('mouse-click button right → green highlight button and right mouse.click', async () => {
+    await runner.runAction({ type: 'mouse-click', x: 10, y: 20, button: 'right' });
+    const highlight = page.evaluate.mock.calls.find(
+      (c: unknown[]) => (c[1] as { clickPrefix?: string })?.clickPrefix === 'odr-click',
+    );
+    expect(highlight![1]).toMatchObject({ button: 'right' });
+    expect(page.mouse.click).toHaveBeenCalledWith(10, 20, { button: 'right' });
+  });
+
+  it('mouse-move with selector that resolves null throws (plan 014 fail fast)', async () => {
+    await expect(
+      runner.runAction({ type: 'mouse-move', selector: '.ghost' } as unknown as Action),
+    ).rejects.toThrow(/mouse-move target not found or not visible/);
+  });
+
   it('dblclick → click with clickCount 2', async () => {
     await runner.runAction({ type: 'dblclick', selector: '.btn' });
     expect(page.locator).toHaveBeenCalled();
@@ -312,6 +445,20 @@ describe('SceneRunner', () => {
     expect(page.locator).toHaveBeenCalledWith('.a');
   });
 
+  // Plan 021: coordinate drag — the mouse pipeline in order.
+  it('drag with coordinate endpoints → mouse down, path move, up in order', async () => {
+    await runner.runAction({ type: 'drag', from: { x: 10, y: 20 }, to: { x: 200, y: 80 } });
+    expect(page.mouse.move).toHaveBeenCalledWith(10, 20, { steps: 1 });
+    expect(page.mouse.move).toHaveBeenCalledWith(200, 80, { steps: 10 });
+    expect(page.mouse.down).toHaveBeenCalledTimes(1);
+    expect(page.mouse.up).toHaveBeenCalledTimes(1);
+    const downAt = page.mouse.down.mock.invocationCallOrder[0];
+    const lastMoveAt = page.mouse.move.mock.invocationCallOrder.at(-1)!;
+    const upAt = page.mouse.up.mock.invocationCallOrder[0];
+    expect(downAt).toBeLessThan(lastMoveAt); // grab before dragging
+    expect(upAt).toBeGreaterThan(lastMoveAt); // release after arriving
+  });
+
   it('cursor-show → evaluate', async () => {
     await runner.runAction({ type: 'cursor-show' });
     expect(page.evaluate).toHaveBeenCalled();
@@ -319,11 +466,45 @@ describe('SceneRunner', () => {
 
   // --- Title/end card tests ---
 
-  it('displayTitleCard injects DOM overlay', async () => {
-    await runner.displayTitleCard({ text: 'Hello', subtitle: 'World', duration: 2 });
-    expect(page.evaluate).toHaveBeenCalled();
-    const fn = page.evaluate.mock.calls[0][0];
-    expect(fn.toString()).toContain('odr-title-card');
+  it('displayTitleCard injects the title-card DOM overlay', async () => {
+    type StubEl = {
+      id: string;
+      style: { setProperty: ReturnType<typeof vi.fn>; cssText: string };
+      children: StubEl[];
+      textContent: string;
+      appendChild: (c: StubEl) => void;
+    };
+    const appended: StubEl[] = [];
+    const createElement = vi.fn(() => {
+      const el: StubEl = {
+        id: '',
+        style: { setProperty: vi.fn(), cssText: '' },
+        children: [],
+        textContent: '',
+        appendChild: (c: StubEl) => el.children.push(c),
+      };
+      return el;
+    });
+    vi.stubGlobal('document', {
+      createElement,
+      body: { appendChild: (el: StubEl) => appended.push(el) },
+    });
+    try {
+      await runner.displayTitleCard({ text: 'Hello', subtitle: 'World', duration: 2 });
+      const [fn, arg] = page.evaluate.mock.calls[0];
+      await fn(arg); // execute the captured browser body (TEST-04 pattern)
+
+      expect(appended).toHaveLength(1);
+      const card = appended[0];
+      expect(card.id).toBe('odr-title-card');
+      const [h1, p] = card.children;
+      expect(h1.textContent).toBe('Hello');
+      expect(p.textContent).toBe('World');
+      // accent color goes through CSSOM setProperty (DESIGN.md: CSS vars first)
+      expect(h1.style.setProperty).toHaveBeenCalledWith('color', expect.stringContaining('text-accent'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('displayTitleCard does not wait', async () => {

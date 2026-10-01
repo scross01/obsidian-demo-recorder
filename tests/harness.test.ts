@@ -366,4 +366,81 @@ describe('harness', () => {
     proc2.listeners.exit(0);
     await p2;
   });
+
+  // Plan 021: stopScreencast — the moov finalize handshake. A regression here
+  // truncates every MP4 and would only surface in the opt-in E2E run.
+  describe('stopScreencast', () => {
+    function makeStopProc(overrides: Partial<{ exitCode: number | null; destroyed: boolean }> = {}) {
+      const exitCbs: Array<() => void> = [];
+      const proc = {
+        stdin: { end: vi.fn(), destroyed: overrides.destroyed ?? false },
+        exitCode: overrides.exitCode ?? null,
+        once: vi.fn((ev: string, cb: () => void) => {
+          if (ev === 'exit') exitCbs.push(cb);
+        }),
+      } as unknown as ChildProcess;
+      return { proc, exitCbs };
+    }
+
+    it('ends stdin and waits out a hung ffmpeg until the 10s cap resolves the promise', async () => {
+      const { stopScreencast } = await import('../src/harness.js');
+      const session = { send: vi.fn().mockResolvedValue(undefined) };
+      const { proc } = makeStopProc();
+
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const p = stopScreencast(session as unknown as CDPSession, proc).then(() => {
+          settled = true;
+        });
+        // Drain the 200ms post-stop wait, then run the 10s cap to expiry.
+        await vi.advanceTimersByTimeAsync(200);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await p; // would hang (test timeout) if the cap never fired
+
+        expect(session.send).toHaveBeenCalledWith('Page.stopScreencast');
+        expect(proc.stdin.end).toHaveBeenCalled();
+        expect(settled).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('ffmpeg exit resolves before the 10s cap (no timeout wait)', async () => {
+      const { stopScreencast } = await import('../src/harness.js');
+      const session = { send: vi.fn().mockResolvedValue(undefined) };
+      const { proc, exitCbs } = makeStopProc();
+
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const p = stopScreencast(session as unknown as CDPSession, proc).then(() => {
+          settled = true;
+        });
+        // Advance only past the 200ms post-stop drain — nowhere near 10s…
+        await vi.advanceTimersByTimeAsync(500);
+        // …then the process exits and the promise must settle on that alone.
+        exitCbs.forEach((cb) => cb());
+        await p;
+
+        expect(settled).toBe(true);
+        expect(proc.stdin.end).toHaveBeenCalled();
+        expect(proc.once).toHaveBeenCalledWith('exit', expect.any(Function));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('already-exited ffmpeg (exitCode set) resolves without registering an exit wait', async () => {
+      const { stopScreencast } = await import('../src/harness.js');
+      const session = { send: vi.fn().mockResolvedValue(undefined) };
+      const { proc } = makeStopProc({ exitCode: 0, destroyed: true });
+
+      await stopScreencast(session as unknown as CDPSession, proc);
+
+      expect(session.send).toHaveBeenCalledWith('Page.stopScreencast');
+      expect(proc.stdin.end).not.toHaveBeenCalled(); // stdin already destroyed
+      expect(proc.once).not.toHaveBeenCalled(); // nothing to wait for
+    });
+  });
 });
