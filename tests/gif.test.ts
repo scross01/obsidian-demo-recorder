@@ -17,9 +17,9 @@ describe('gif (CORR-07: never overwrite the input)', () => {
     process.exitCode = undefined;
   });
 
-  async function runGif(input: string) {
+  async function runGif(input: string, opts: Record<string, unknown> = {}) {
     const { run } = await import('../src/commands/gif.js');
-    await run(input, {});
+    await run(input, opts);
   }
 
   function lastCall() {
@@ -59,6 +59,25 @@ describe('gif (CORR-07: never overwrite the input)', () => {
     expect(vi.mocked(execFileSync)).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Refusing to overwrite'));
+    errSpy.mockRestore();
+  });
+
+  it('clip.GIF → refuses to overwrite (case-insensitive guard), ffmpeg not called', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runGif('clip.GIF');
+    expect(vi.mocked(execFileSync)).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Refusing to overwrite'));
+    errSpy.mockRestore();
+  });
+
+  it('non-numeric fps → refused with ❌ before ffmpeg runs', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runGif('x.mp4', { fps: 'abc' });
+    expect(vi.mocked(execFileSync)).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('positive integer'));
     errSpy.mockRestore();
   });
 });

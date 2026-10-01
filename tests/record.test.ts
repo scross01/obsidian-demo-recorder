@@ -288,4 +288,21 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord({ vaultConfig: cfg });
     expect(launchObsidian).toHaveBeenCalledTimes(2); // fingerprint changed → miss
   });
+
+  it('non-numeric --resolution fails fast with ❌ before any launch', async () => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // width/height absent → resW (NaN from "abcx640") is what parseResolution uses
+    await expect(runRecord({ resolution: 'abcx640' })).rejects.toThrow('process.exit:1');
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('--resolution'));
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled();
+
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
+  });
 });

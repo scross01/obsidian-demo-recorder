@@ -1,17 +1,31 @@
 import path from 'path';
 import { execFileSync } from 'child_process';
 
+/** Local fail-fast for gif numeric flags (commands stay independent files). */
+function requirePositiveInt(value: unknown, flag: string): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+    console.error(`❌ ${flag} must be a positive integer`);
+    process.exitCode = 1;
+    return null;
+  }
+  return n;
+}
+
 export async function run(input: string, opts: Record<string, any>): Promise<void> {
   const resolvedInput = path.resolve(input);
   const parsed = path.parse(resolvedInput);
   const output = path.join(parsed.dir, `${parsed.name}.gif`);
-  if (path.resolve(output) === resolvedInput) {
+  // Case-insensitive: `clip.GIF` would otherwise resolve to `clip.gif` and
+  // -y would overwrite the source on macOS/Windows (case-insensitive FS).
+  if (output.toLowerCase() === resolvedInput.toLowerCase()) {
     console.error(`❌ Refusing to overwrite input file: ${input}`);
     process.exitCode = 1;
     return;
   }
-  const fps = opts.fps || 12;
-  const width = opts.width || 800;
+  const fps = requirePositiveInt(opts.fps ?? 12, 'gif fps');
+  const width = requirePositiveInt(opts.width ?? 800, 'gif width');
+  if (fps === null || width === null) return;
 
   execFileSync(
     'ffmpeg',

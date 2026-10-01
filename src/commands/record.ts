@@ -98,6 +98,10 @@ function parseResolution(
   setup?: ScriptSetup,
 ): { width: number; height: number } {
   const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
+  // Validate resolution parts only when they will actually be used
+  // (--width/--height take precedence over --resolution).
+  if (!opts.width) requireInt(resW, '--resolution width');
+  if (!opts.height) requireInt(resH, '--resolution height');
   const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
   const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
   if (opts.width && isNaN(width)) {
@@ -114,12 +118,27 @@ function parseResolution(
 /** Parse --padding into a number (uniform) or {top,bottom,left,right} object. */
 function parsePadding(v: string | undefined): Padding {
   if (!v) return 40;
-  const parts = v.split(',').map((s) => Number(s.trim()));
+  const parts = v.split(',').map((s) => requireInt(s.trim(), '--padding', true));
   if (parts.length === 1) return parts[0];
   if (parts.length === 2) return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
   if (parts.length === 4) return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
   console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
   process.exit(1);
+}
+
+/**
+ * Fail fast on non-integer CLI numerics before they reach ffmpeg filters or
+ * the CDP port (Invariant 6). `allowZero` is for flags where 0 is meaningful
+ * (--crf 0 lossless, --padding 0 flush crop — BackgroundConfig accepts 0).
+ */
+function requireInt(value: unknown, flag: string, allowZero = false): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < (allowZero ? 0 : 1)) {
+    const rule = allowZero ? 'must be a non-negative integer' : 'must be a positive integer';
+    console.error(`❌ ${flag} ${rule}`);
+    process.exit(1);
+  }
+  return n;
 }
 
 /** Build background config from CLI flags. */
@@ -477,11 +496,13 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   const { setup, scriptSettings, scriptCorePlugins, scriptPlugins, scriptPluginSettings, scriptThemes } =
     mergeScriptContext(script);
 
+  if (opts.fps !== undefined) requireInt(opts.fps, '--fps');
+  if (opts.cdpPort !== undefined) requireInt(opts.cdpPort, '--cdp-port');
   const { width, height } = parseResolution(opts, setup);
   const padding = parsePadding(opts.padding);
   // PERF-04 encode settings (defaults preserve historical output)
   const encode: Encode = {
-    crf: opts.crf !== undefined ? Number(opts.crf) : 23,
+    crf: opts.crf !== undefined ? requireInt(opts.crf, '--crf', true) : 23,
     preset: opts.preset ?? 'ultrafast',
   };
   const background = buildBackground(opts, padding);
@@ -597,7 +618,8 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);
     if (opts.partial) {
-      console.log(`📁 Partial video may be available: ${relPath(outputPath)}`);
+      console.log(`📁 Partial recording may be available: ${relPath(state.rawPath)}`);
+      console.log(`   (the final .mp4 is produced only after a successful run)`);
     }
     process.exitCode = 1;
   } finally {
