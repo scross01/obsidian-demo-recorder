@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, type MockInstance } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -113,7 +113,7 @@ function makeConfig(tmp: string, tag: string, extra: Record<string, unknown> = {
 describe('launchObsidian (TEST-03)', () => {
   let tmp: string;
   const spawned: SpawnedProc[] = [];
-  let killSpy: ReturnType<typeof vi.spyOn>;
+  let killSpy: MockInstance<(pid: number, signal?: string | number | undefined) => true>;
   let launchElapsed = 0;
   let modalProbe!: {
     isVisible: ReturnType<typeof vi.fn>;
@@ -266,7 +266,6 @@ describe('launchObsidian (TEST-03)', () => {
     expect(process.listenerCount('SIGTERM')).toBe(before.sigterm);
   });
 
-
   it('launch wall-time stays under 3.5s (modal probe, no 3s tax — PERF-06)', () => {
     expect(launchElapsed).toBeGreaterThanOrEqual(0);
     expect(launchElapsed).toBeLessThan(3500);
@@ -277,9 +276,9 @@ describe('launchObsidian (TEST-03)', () => {
     const { launchObsidian } = await import('../src/harness.js');
     const idx = spawned.length;
     try {
-      await expect(
-        launchObsidian(makeConfig(tmp, 'hang', { cdpTimeoutMs: 50 })),
-      ).rejects.toThrow(/CDP not available/);
+      await expect(launchObsidian(makeConfig(tmp, 'hang', { cdpTimeoutMs: 50 }))).rejects.toThrow(
+        /CDP not available/,
+      );
       // catch path SIGKILLs the spawn it made
       expect(spawned[idx].kill).toHaveBeenCalledWith('SIGKILL');
     } finally {
@@ -315,7 +314,10 @@ describe('launchObsidian (TEST-03)', () => {
   it('modal appearing on the second probe is clicked (poll still catches it)', async () => {
     const { launchObsidian } = await import('../src/harness.js');
     modalProbe.isVisible.mockReset();
-    modalProbe.isVisible.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValue(false);
+    modalProbe.isVisible
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
     modalProbe.click.mockClear();
     const m = await launchObsidian(makeConfig(tmp, 'modal'));
     try {
@@ -352,7 +354,9 @@ describe('launchObsidian (TEST-03)', () => {
     try {
       const handler = process.listeners('SIGTERM').at(-1);
       expect(handler).toBeDefined();
-      await expect((handler as unknown as () => Promise<void>)()).rejects.toThrow('exit-called:130');
+      await expect((handler as unknown as () => Promise<void>)()).rejects.toThrow(
+        'exit-called:130',
+      );
       expect(exitSpy).toHaveBeenCalledWith(130);
       expect(errSpy.mock.calls.some((c) => String(c[0]).includes('Interrupted'))).toBe(true);
     } finally {

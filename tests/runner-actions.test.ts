@@ -124,7 +124,12 @@ describe('SceneRunner', () => {
     const expand = vi.fn();
     const collapse = vi.fn();
     vi.stubGlobal('window', {
-      app: { workspace: { leftSplit: { collapsed: true, expand, collapse }, rightSplit: { collapsed: true, expand, collapse } } },
+      app: {
+        workspace: {
+          leftSplit: { collapsed: true, expand, collapse },
+          rightSplit: { collapsed: true, expand, collapse },
+        },
+      },
     });
     try {
       await fn(arg);
@@ -132,7 +137,9 @@ describe('SceneRunner', () => {
       expand.mockClear();
 
       // Second run against an expanded split: collapse instead
-      (window as unknown as { app: { workspace: { rightSplit: { collapsed: boolean } } } }).app.workspace.rightSplit.collapsed = false;
+      (
+        window as unknown as { app: { workspace: { rightSplit: { collapsed: boolean } } } }
+      ).app.workspace.rightSplit.collapsed = false;
       await fn(arg);
       expect(collapse).toHaveBeenCalled();
       expect(expand).not.toHaveBeenCalled();
@@ -211,9 +218,9 @@ describe('SceneRunner', () => {
       const timeouts = page.waitForTimeout.mock.calls.map((c: unknown[]) => c[0]);
       expect(timeouts).toContain(500);
       expect(timeouts).toContain(300);
-      expect(
-        page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(500)],
-      ).toBeLessThan(page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(300)]);
+      expect(page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(500)]).toBeLessThan(
+        page.waitForTimeout.mock.invocationCallOrder[timeouts.indexOf(300)],
+      );
 
       // focusActiveEditor clicks the first visible editor selector
       expect(page.locator).toHaveBeenCalledWith('.workspace-leaf.mod-active .cm-editor');
@@ -501,7 +508,10 @@ describe('SceneRunner', () => {
       expect(h1.textContent).toBe('Hello');
       expect(p.textContent).toBe('World');
       // accent color goes through CSSOM setProperty (DESIGN.md: CSS vars first)
-      expect(h1.style.setProperty).toHaveBeenCalledWith('color', expect.stringContaining('text-accent'));
+      expect(h1.style.setProperty).toHaveBeenCalledWith(
+        'color',
+        expect.stringContaining('text-accent'),
+      );
     } finally {
       vi.unstubAllGlobals();
     }
@@ -555,9 +565,9 @@ describe('SceneRunner', () => {
   });
 
   it('mouse-click without coordinates throws', async () => {
-    await expect(
-      runner.runAction({ type: 'mouse-click' } as unknown as Action),
-    ).rejects.toThrow(/mouse-click requires x and y/);
+    await expect(runner.runAction({ type: 'mouse-click' } as unknown as Action)).rejects.toThrow(
+      /mouse-click requires x and y/,
+    );
   });
 
   // CORR-01: --no-cursor gates cursor injection in init()
@@ -582,15 +592,15 @@ describe('SceneRunner', () => {
   // (default mock page returns null from evaluate → resolution fails)
 
   it('click with text target not found throws', async () => {
-    await expect(runner.runAction({ type: 'click', text: 'Ghost' } as unknown as Action)).rejects.toThrow(
-      /click target not found or not visible/,
-    );
+    await expect(
+      runner.runAction({ type: 'click', text: 'Ghost' } as unknown as Action),
+    ).rejects.toThrow(/click target not found or not visible/);
   });
 
   it('hover target not found throws', async () => {
-    await expect(runner.runAction({ type: 'hover', text: 'Ghost' } as unknown as Action)).rejects.toThrow(
-      /hover target not found or not visible/,
-    );
+    await expect(
+      runner.runAction({ type: 'hover', text: 'Ghost' } as unknown as Action),
+    ).rejects.toThrow(/hover target not found or not visible/);
   });
 
   it('drag with unresolvable endpoint throws', async () => {
@@ -613,7 +623,12 @@ describe('SceneRunner', () => {
 
   // CORR-07: scroll honors amount (200px × amount) — scrolls via locator.evaluate
   it('scroll passes amount into the evaluate', async () => {
-    await runner.runAction({ type: 'scroll', selector: '.el', direction: 'down', amount: 3 } as unknown as Action);
+    await runner.runAction({
+      type: 'scroll',
+      selector: '.el',
+      direction: 'down',
+      amount: 3,
+    } as unknown as Action);
     const firstEl = page.locator.mock.results.at(-1).value.first.mock.results.at(-1).value;
     expect(firstEl.evaluate.mock.calls.at(-1)[1]).toEqual({ dir: 'down', amount: 3 });
   });

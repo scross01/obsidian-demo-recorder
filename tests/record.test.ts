@@ -171,9 +171,7 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(launchObsidian).toHaveBeenCalledTimes(1);
     const launchConfig = vi.mocked(launchObsidian).mock.calls[0][0] as { vaultDir: string };
     expect(path.basename(launchConfig.vaultDir)).toMatch(/^\.tmp-vault-/); // ran against a temp copy
-    const copied = fs
-      .readdirSync(outputDir)
-      .filter((n) => n.startsWith('.tmp-vault-'));
+    const copied = fs.readdirSync(outputDir).filter((n) => n.startsWith('.tmp-vault-'));
     expect(copied).toHaveLength(0); // finally DID rm it — the temp copy never outlives the run
   });
 
@@ -421,9 +419,7 @@ describe('record.run orchestration (TEST-02)', () => {
       },
     });
     vi.stubGlobal('document', {
-      querySelector: vi.fn((sel: string) =>
-        sel === '.workspace-ribbon' ? ribbon : statusBar,
-      ),
+      querySelector: vi.fn((sel: string) => (sel === '.workspace-ribbon' ? ribbon : statusBar)),
     });
     try {
       const issues = (await fn(arg)) as string[];

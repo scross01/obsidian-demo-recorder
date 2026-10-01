@@ -22,8 +22,14 @@ function makeMockProc(events: Record<string, (cb: any) => void> = {}) {
   const listeners: Record<string, (...args: any[]) => void> = {};
   return {
     stdin: { destroy: false },
-    stderr: { on: vi.fn((_ev: string, cb: any) => { listeners[_ev] = cb; }) },
-    on: vi.fn((ev: string, cb: any) => { listeners[ev] = cb; }),
+    stderr: {
+      on: vi.fn((_ev: string, cb: any) => {
+        listeners[_ev] = cb;
+      }),
+    },
+    on: vi.fn((ev: string, cb: any) => {
+      listeners[ev] = cb;
+    }),
     listeners,
   };
 }
@@ -216,7 +222,10 @@ describe('harness', () => {
 
   // PERF-05: bounded frame duplication + backpressure + ack-per-frame
   function makeFrameSession() {
-    const listeners: Record<string, Array<(p: { data: string; sessionId: number }) => unknown>> = {};
+    const listeners: Record<
+      string,
+      Array<(p: { data: string; sessionId: number }) => unknown>
+    > = {};
     const session = {
       on: vi.fn((ev: string, cb: (p: { data: string; sessionId: number }) => unknown) => {
         (listeners[ev] ??= []).push(cb);
@@ -370,7 +379,9 @@ describe('harness', () => {
   // Plan 021: stopScreencast — the moov finalize handshake. A regression here
   // truncates every MP4 and would only surface in the opt-in E2E run.
   describe('stopScreencast', () => {
-    function makeStopProc(overrides: Partial<{ exitCode: number | null; destroyed: boolean }> = {}) {
+    function makeStopProc(
+      overrides: Partial<{ exitCode: number | null; destroyed: boolean }> = {},
+    ) {
       const exitCbs: Array<() => void> = [];
       const proc = {
         stdin: { end: vi.fn(), destroyed: overrides.destroyed ?? false },
@@ -399,7 +410,7 @@ describe('harness', () => {
         await p; // would hang (test timeout) if the cap never fired
 
         expect(session.send).toHaveBeenCalledWith('Page.stopScreencast');
-        expect(proc.stdin.end).toHaveBeenCalled();
+        expect(proc.stdin!.end).toHaveBeenCalled();
         expect(settled).toBe(true);
       } finally {
         vi.useRealTimers();
@@ -424,7 +435,7 @@ describe('harness', () => {
         await p;
 
         expect(settled).toBe(true);
-        expect(proc.stdin.end).toHaveBeenCalled();
+        expect(proc.stdin!.end).toHaveBeenCalled();
         expect(proc.once).toHaveBeenCalledWith('exit', expect.any(Function));
       } finally {
         vi.useRealTimers();
@@ -439,7 +450,7 @@ describe('harness', () => {
       await stopScreencast(session as unknown as CDPSession, proc);
 
       expect(session.send).toHaveBeenCalledWith('Page.stopScreencast');
-      expect(proc.stdin.end).not.toHaveBeenCalled(); // stdin already destroyed
+      expect(proc.stdin!.end).not.toHaveBeenCalled(); // stdin already destroyed
       expect(proc.once).not.toHaveBeenCalled(); // nothing to wait for
     });
   });

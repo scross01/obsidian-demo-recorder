@@ -43,11 +43,11 @@ describe('install-plugin', () => {
   };
 
   function escapePage(pressRejects: boolean) {
-    const press = vi.fn().mockImplementation(() =>
-      pressRejects
-        ? Promise.reject(new Error('press failed'))
-        : Promise.resolve(undefined),
-    );
+    const press = vi
+      .fn()
+      .mockImplementation(() =>
+        pressRejects ? Promise.reject(new Error('press failed')) : Promise.resolve(undefined),
+      );
     const page = {
       evaluate: vi.fn().mockResolvedValue(null),
       waitForSelector: vi.fn().mockResolvedValue(null),
@@ -108,7 +108,9 @@ describe('install-plugin', () => {
       keyboard: { press: vi.fn().mockResolvedValue(undefined) },
       locator: vi.fn((sel: unknown, locatorOpts?: { hasText?: string }) => {
         const selector = String(sel);
-        calls.push(`locator:${selector}${locatorOpts?.hasText ? ` [hasText=${locatorOpts.hasText}]` : ''}`);
+        calls.push(
+          `locator:${selector}${locatorOpts?.hasText ? ` [hasText=${locatorOpts.hasText}]` : ''}`,
+        );
         const el = {
           isVisible: vi.fn().mockResolvedValue(selector !== '.community-item' || itemVisible),
           click: vi.fn().mockImplementation(async () => {

@@ -19,8 +19,7 @@ function referencePath(
   const arc = Math.min(dist * 0.15, 40);
   const midX = (fromX + toX) / 2 + (-dy / (dist || 1)) * arc;
   const midY = (fromY + toY) / 2 + (dx / (dist || 1)) * arc;
-  const ease = (t: number): number =>
-    t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const out: Array<{ x: number; y: number }> = [];
   for (let i = 0; i <= numSteps; i++) {
     const t = ease(i / numSteps);

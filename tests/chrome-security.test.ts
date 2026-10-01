@@ -49,12 +49,8 @@ describe('title card (SEC-02/03)', () => {
     expect(card).not.toBeNull();
     expect(card!.querySelector('img')).toBeNull();
     expect(card!.querySelector('svg')).toBeNull();
-    expect(card!.querySelector('h1')!.textContent).toBe(
-      '<img src=x onerror="window.__pwned=1">',
-    );
-    expect(card!.querySelector('p')!.textContent).toBe(
-      '<svg onload="window.__pwned=2"></svg>',
-    );
+    expect(card!.querySelector('h1')!.textContent).toBe('<img src=x onerror="window.__pwned=1">');
+    expect(card!.querySelector('p')!.textContent).toBe('<svg onload="window.__pwned=2"></svg>');
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     card!.remove();
   });

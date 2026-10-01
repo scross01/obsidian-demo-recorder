@@ -44,9 +44,7 @@ describe('doctor (SEC-01)', () => {
     const { run } = await import('../src/commands/doctor.js');
     await run();
 
-    const obsidianCalls = vi
-      .mocked(execFileSync)
-      .mock.calls.filter((c) => c[0] === tmp);
+    const obsidianCalls = vi.mocked(execFileSync).mock.calls.filter((c) => c[0] === tmp);
     expect(obsidianCalls.length).toBeGreaterThanOrEqual(1);
     expect(obsidianCalls[0][1]).toEqual(['--version']);
     expect(obsidianCalls[0][2]).toEqual(expect.objectContaining({ timeout: 5000 }));
