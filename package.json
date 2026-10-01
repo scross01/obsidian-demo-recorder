@@ -9,7 +9,7 @@
     "obsidian-demo-recorder": "bin/obsidian-demo-recorder"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && npm run build:editor",
     "build:docs": "vitepress build docs",
     "build:editor": "vite build editor",
     "dev:editor": "vite editor",

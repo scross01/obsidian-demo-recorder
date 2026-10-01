@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -11,7 +12,7 @@ import { verifyManifest } from './verify.js';
 import { findObsidian, findFfmpegVersion } from './doctor.js';
 import { readOdrVersion } from './record.js';
 import { generateScriptSource } from '../codegen.js';
-import { canonicalJson, validateScriptModel } from '../editor-schema.js';
+import { canonicalJson, validateScriptModel, STILL_ID_RE } from '../editor-schema.js';
 import type { VideoScript } from '../types.js';
 
 /**
@@ -28,10 +29,16 @@ import type { VideoScript } from '../types.js';
  * writes after BOTH the lossy-import self-check and the semantic round-trip
  * (temp-write → loadScript → canonical-JSON compare) pass — a saved script
  * must load to exactly the model the user saw on screen.
+ *
+ * Plan 037 makes the editor usable without a script argument: `GET /api/browse`
+ * lists one directory level (read-only), `POST /api/open` and `POST /api/new`
+ * load scripts through the same loader as the CLI argument, and the last ten
+ * opened scripts persist as recents in `~/.obsidian-demo-recorder/editor.json`.
  */
 
 const DEFAULT_PORT = 9345;
 const JSON_BODY_LIMIT = 1024 * 1024; // 1 MB
+const RECENTS_LIMIT = 10;
 
 export interface EditorScriptInfo {
   model: VideoScript;
@@ -43,11 +50,19 @@ export interface EditorScriptInfo {
   hash: string;
 }
 
+export interface RecentEntry {
+  path: string;
+  /** ISO-8601 timestamp of when the script was last opened. */
+  openedAt: string;
+}
+
 export interface EditorState {
   odrVersion: string;
   script: EditorScriptInfo | null;
   scriptError?: string;
   outputDir: string;
+  /** Most-recent-first opened scripts (plan 037); always present. */
+  recents: RecentEntry[];
 }
 
 interface RunInfo {
@@ -73,6 +88,8 @@ export interface EditorServerOptions {
   recordCommand?: (args: string[], cwd: string) => ChildProcess;
   /** Static SPA root override (tests point this at a fixture dir). */
   editorDistDir?: string;
+  /** Recents store location override (tests inject a temp file). */
+  recentsPath?: string;
 }
 
 export interface EditorServer {
@@ -148,42 +165,53 @@ function collectArtifacts(dir: string): string[] {
   }
 }
 
+/**
+ * Load a script file into an EditorScriptInfo with the plan-034 semantics:
+ * purity analysis, macro-shaped-model detection, source hash. Shared by the
+ * CLI-argument load (buildState) and the open/new endpoints (plan 037) so the
+ * lossy handling is inherited, not reimplemented. Throws with the loader's
+ * message; callers decide fatal vs scriptError.
+ */
+function loadScriptInfo(resolvedPath: string, options: EditorServerOptions): EditorScriptInfo {
+  const source = fs.readFileSync(resolvedPath, 'utf8');
+  const analyze = analyzeScript(source);
+  const load = options.loadScriptFn ?? loadScript;
+  const model = load(resolvedPath);
+  // Design decision 3: macros on the loaded model are code-shaped — the
+  // editor cannot round-trip them even if the source literal looks pure.
+  const modelMacros = (model as { macros?: unknown }).macros;
+  const info: EditorScriptInfo = {
+    model,
+    lossy: analyze.lossy,
+    lossyReason: analyze.reason,
+    lossyLine: analyze.line,
+    scriptPath: resolvedPath,
+    hash: scriptHash(source),
+  };
+  if (!analyze.lossy && modelMacros) {
+    return {
+      ...info,
+      lossy: true,
+      lossyReason: 'script uses macros — macro-generated actions cannot be edited',
+    };
+  }
+  return info;
+}
+
 /** Build the editor state: resolve + load the script when a path is given. */
-function buildState(options: EditorServerOptions): EditorState {
+function buildState(options: EditorServerOptions, recentsPath: string): EditorState {
   const cwd = options.cwd ?? process.cwd();
   const state: EditorState = {
     odrVersion: readOdrVersion(),
     script: null,
     outputDir: path.join(cwd, 'output'),
+    recents: readRecents(recentsPath),
   };
 
   if (options.scriptPath) {
     const resolvedPath = path.resolve(options.scriptPath);
     try {
-      const source = fs.readFileSync(resolvedPath, 'utf8');
-      const analyze = analyzeScript(source);
-      const load = options.loadScriptFn ?? loadScript;
-      const model = load(resolvedPath);
-      // Design decision 3: macros on the loaded model are code-shaped — the
-      // editor cannot round-trip them even if the source literal looks pure.
-      const modelMacros = (model as { macros?: unknown }).macros;
-      const info: EditorScriptInfo = {
-        model,
-        lossy: analyze.lossy,
-        lossyReason: analyze.reason,
-        lossyLine: analyze.line,
-        scriptPath: resolvedPath,
-        hash: scriptHash(source),
-      };
-      if (!analyze.lossy && modelMacros) {
-        state.script = {
-          ...info,
-          lossy: true,
-          lossyReason: 'script uses macros — macro-generated actions cannot be edited',
-        };
-        return state;
-      }
-      state.script = info;
+      state.script = loadScriptInfo(resolvedPath, options);
       state.outputDir = path.join(
         cwd,
         'output',
@@ -196,6 +224,52 @@ function buildState(options: EditorServerOptions): EditorState {
   return state;
 }
 
+// ── Recents store (plan 037) ─────────────────────────────────────────────
+// The editor's first persisted state: { version: 1, recents: [...] }, most
+// recent first, deduped by path, capped at RECENTS_LIMIT. Read/write
+// failures are non-fatal (the editor still starts; recents are just empty).
+
+export function defaultRecentsPath(): string {
+  return path.join(os.homedir(), '.obsidian-demo-recorder', 'editor.json');
+}
+
+function readRecents(recentsPath: string): RecentEntry[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(recentsPath, 'utf8')) as {
+      recents?: RecentEntry[];
+    };
+    if (!Array.isArray(raw.recents)) return [];
+    return raw.recents.filter(
+      (r) => r && typeof r.path === 'string' && typeof r.openedAt === 'string',
+    );
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.error(`⚠️ editor recents unavailable (${(err as Error).message}) — starting empty`);
+    }
+    return [];
+  }
+}
+
+function writeRecents(recentsPath: string, recents: RecentEntry[]): void {
+  try {
+    fs.mkdirSync(path.dirname(recentsPath), { recursive: true });
+    fs.writeFileSync(recentsPath, JSON.stringify({ version: 1, recents }, null, 2));
+  } catch (err: unknown) {
+    console.error(`⚠️ editor recents could not be saved (${(err as Error).message})`);
+  }
+}
+
+/** Move (or add) scriptPath to the front of the recents list and persist it. */
+function recordRecent(recentsPath: string, scriptPath: string): RecentEntry[] {
+  const rest = readRecents(recentsPath).filter((r) => r.path !== scriptPath);
+  const next = [{ path: scriptPath, openedAt: new Date().toISOString() }, ...rest].slice(
+    0,
+    RECENTS_LIMIT,
+  );
+  writeRecents(recentsPath, next);
+  return next;
+}
+
 /** sha256 of raw file content — the same recipe as the record manifest's script hash. */
 function scriptHash(content: string): string {
   return crypto.createHash('sha256').update(content).digest('hex');
@@ -204,7 +278,8 @@ function scriptHash(content: string): string {
 /** Routes that need the mutable run registry; created once per server. */
 export async function startEditorServer(options: EditorServerOptions = {}): Promise<EditorServer> {
   const cwd = options.cwd ?? process.cwd();
-  const state = buildState(options);
+  const recentsPath = options.recentsPath ?? defaultRecentsPath();
+  const state = buildState(options, recentsPath);
   const editorDistDir = options.editorDistDir ?? path.join(TOOL_ROOT, 'dist', 'editor');
 
   let activeRun: RunInfo | null = null;
@@ -273,6 +348,42 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     return run;
   };
 
+  /**
+   * Shared tail of POST /api/open and POST /api/new (plan 037): load a `.ts`
+   * file through the same loader as the CLI argument (lossy scripts open
+   * read-only, exactly as plan 034 handles them), swap it into state, record
+   * the recency. Answers 400 with the loader's message on failure and returns
+   * false so the caller knows not to touch anything further.
+   */
+  const openScript = (res: http.ServerResponse, rawPath: string): boolean => {
+    const resolvedPath = path.resolve(rawPath);
+    if (!resolvedPath.endsWith('.ts')) {
+      sendJson(res, 400, { error: `not a demo script (must end .ts): ${resolvedPath}` });
+      return false;
+    }
+    if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      sendJson(res, 400, { error: `script not found: ${resolvedPath}` });
+      return false;
+    }
+    let info: EditorScriptInfo;
+    try {
+      info = loadScriptInfo(resolvedPath, options);
+    } catch (err: unknown) {
+      sendJson(res, 400, { error: (err as Error).message });
+      return false;
+    }
+    state.script = info;
+    delete state.scriptError;
+    state.outputDir = path.join(
+      cwd,
+      'output',
+      path.basename(resolvedPath, path.extname(resolvedPath)),
+    );
+    state.recents = recordRecent(recentsPath, resolvedPath);
+    sendJson(res, 200, { ok: true, script: info });
+    return true;
+  };
+
   const server = http.createServer((req, res) => {
     void handle(req, res).catch((err: unknown) => {
       sendJson(res, 500, { error: (err as Error).message });
@@ -288,7 +399,11 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     }
 
     // ── Static SPA (dist/editor) ──────────────────────────────────────────
-    if (!fs.existsSync(editorDistDir)) {
+    // Plan 037: the guard is index.html-aware. tsup's `clean: true` wipes
+    // dist/editor on every rebuild, leaving an empty directory — a
+    // directory-only check would fall through to the SPA fallback's opaque
+    // {"error":"not found"}. Missing shell → remediation, never a bare 404.
+    if (!fs.existsSync(editorDistDir) || !fs.existsSync(path.join(editorDistDir, 'index.html'))) {
       sendJson(res, 500, {
         error: 'Editor UI not built — run: npm run build:editor',
       });
@@ -425,6 +540,98 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     // ── PUT /api/model { model, hash } — validate + codegen + atomic save ──
     if (req.method === 'PUT' && url.pathname === '/api/model') {
       await handleSave(req, res);
+      return;
+    }
+
+    // ── GET /api/browse?dir=<absolutePath> (plan 037) ─────────────────────
+    // Read-only, one directory level; dir omitted → the server's cwd.
+    if (req.method === 'GET' && url.pathname === '/api/browse') {
+      const raw = url.searchParams.get('dir');
+      const dir = raw ? path.resolve(raw) : cwd;
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(dir);
+      } catch {
+        sendJson(res, 400, { error: `directory not found: ${dir}` });
+        return;
+      }
+      if (!stat.isDirectory()) {
+        sendJson(res, 400, { error: `not a directory: ${dir}` });
+        return;
+      }
+      let dirents: fs.Dirent[];
+      try {
+        dirents = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (err: unknown) {
+        sendJson(res, 400, { error: `cannot list ${dir}: ${(err as Error).message}` });
+        return;
+      }
+      const entries = dirents
+        .filter((e) => !e.name.startsWith('.'))
+        .map((e) => {
+          const isDir = e.isDirectory();
+          return {
+            name: e.name,
+            path: path.join(dir, e.name),
+            isDir,
+            isScript: !isDir && e.name.endsWith('.ts'),
+          };
+        })
+        .sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
+      const parent = path.dirname(dir) === dir ? null : path.dirname(dir);
+      sendJson(res, 200, { dir, parent, entries });
+      return;
+    }
+
+    // ── POST /api/open { path } (plan 037) ────────────────────────────────
+    if (req.method === 'POST' && url.pathname === '/api/open') {
+      const body = await readJsonBody(req, res);
+      if (body === undefined) return;
+      const target = typeof body.path === 'string' ? body.path : undefined;
+      if (!target) {
+        sendJson(res, 400, { error: 'body must be { path }' });
+        return;
+      }
+      openScript(res, target);
+      return;
+    }
+
+    // ── POST /api/new { dir, id } (plan 037) ──────────────────────────────
+    // Writes <dir>/<id>.demo.ts from the starter template, then loads it like
+    // /api/open. Refuses to overwrite (409); id obeys the plan-030 kebab rule.
+    if (req.method === 'POST' && url.pathname === '/api/new') {
+      const body = await readJsonBody(req, res);
+      if (body === undefined) return;
+      const dir = typeof body.dir === 'string' ? path.resolve(body.dir) : undefined;
+      const id = typeof body.id === 'string' ? body.id : undefined;
+      if (!dir || !id) {
+        sendJson(res, 400, { error: 'body must be { dir, id }' });
+        return;
+      }
+      if (!STILL_ID_RE.test(id)) {
+        sendJson(res, 400, {
+          error: `invalid script id "${id}" — use kebab-case: lowercase letters, digits, single dashes`,
+        });
+        return;
+      }
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(dir);
+      } catch {
+        sendJson(res, 400, { error: `directory not found: ${dir}` });
+        return;
+      }
+      if (!stat.isDirectory()) {
+        sendJson(res, 400, { error: `not a directory: ${dir}` });
+        return;
+      }
+      const filePath = path.join(dir, `${id}.demo.ts`);
+      if (fs.existsSync(filePath)) {
+        sendJson(res, 409, { error: `file already exists: ${filePath}` });
+        return;
+      }
+      fs.writeFileSync(filePath, newScriptSource(id));
+      openScript(res, filePath);
       return;
     }
 
@@ -654,6 +861,42 @@ function readManifest(dir: string): unknown {
   }
 }
 
+/**
+ * Starter template for POST /api/new (plan 037) — the README quick-start
+ * shape: a pure-data `defineScript` with id/title, one scene, and
+ * open-file + type + wait actions.
+ */
+function newScriptSource(id: string): string {
+  const title = id
+    .split('-')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+  return `import { defineScript } from 'obsidian-demo-recorder';
+
+export default defineScript({
+  id: '${id}',
+  title: '${title}',
+  format: 'mp4',
+  width: 1024,
+  height: 640,
+  fps: 30,
+  scenes: [
+    {
+      id: 'scene-1',
+      name: 'First scene',
+      actions: [
+        { type: 'open-file', name: 'Untitled' },
+        { type: 'wait', ms: 500 },
+        { type: 'focus-editor' },
+        { type: 'type', text: 'Hello from obsidian-demo-recorder!', delay: 50 },
+        { type: 'wait', ms: 1000 },
+      ],
+    },
+  ],
+});
+`;
+}
+
 /** Best-effort platform browser open; the URL is always printed regardless. */
 function openBrowser(url: string): void {
   const cmd =
@@ -686,6 +929,8 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
   console.log(`🖥 Editor: ${url}`);
   if (editor.state.script) {
     console.log(`   Script: ${editor.state.script.scriptPath}`);
+  } else {
+    console.log('Open or create a script in the browser.');
   }
   openBrowser(url);
   // The listening server keeps the process alive; nothing else to do here.

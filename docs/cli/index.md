@@ -65,10 +65,10 @@ obsidian-demo-recorder doctor
 Open the [visual script editor](/editor) — a localhost web app with the cutting-room timeline, stills review, and run control.
 
 ```bash
-obsidian-demo-recorder editor <script>
+obsidian-demo-recorder editor [script]
 ```
 
-Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
+Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The script argument is optional: with no script, the browser opens on the open screen where you can pick a recent script, browse the filesystem, or create a new starter script (see [Visual editor](/editor)). If the editor UI bundle is missing, the command fails fast with `❌ Editor UI not built — run: npm run build:editor` before printing a URL. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
 
 Full action list: [Actions reference](/reference/actions).
 

@@ -17,6 +17,7 @@ import StillsTab from './components/StillsTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import Inspector from './components/Inspector.vue';
 import Transport from './components/Transport.vue';
+import OpenScreen from './components/OpenScreen.vue';
 
 const state = ref<EditorState | null>(null);
 const loadError = ref<string | null>(null);
@@ -205,6 +206,17 @@ async function stopRecord(): Promise<void> {
 function onScrub(ms: number): void {
   playheadMs.value = ms;
 }
+
+/**
+ * Open screen hand-off (plan 037): a script was opened/created server-side;
+ * re-fetch state and rebuild the authoring store from it (the same refresh
+ * flow the "Discard my edits" path uses).
+ */
+async function onOpened(): Promise<void> {
+  state.value = await api.state();
+  await refreshRuns();
+  loadStore();
+}
 </script>
 
 <template>
@@ -257,6 +269,8 @@ function onScrub(ms: number): void {
             Script failed to load: {{ state.scriptError }}
           </div>
 
+          <OpenScreen v-else-if="!state.script" :recents="state.recents" @opened="onOpened" />
+
           <div v-else-if="state.script?.lossy" class="lossy-banner">
             <h2>Read-only preview</h2>
             <p>{{ state.script.lossyReason ?? 'this script is not editable' }}</p>
@@ -291,11 +305,6 @@ function onScrub(ms: number): void {
               @stop="stopRecord"
             />
           </template>
-
-          <div v-else class="placeholder">
-            No script loaded — launch with
-            <span class="mono">obsidian-demo-recorder editor &lt;script&gt;</span>
-          </div>
         </template>
 
         <Transport

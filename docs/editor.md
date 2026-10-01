@@ -8,6 +8,26 @@ obsidian-demo-recorder editor examples/hello-world.ts
 
 This starts a localhost-only web server (default `http://127.0.0.1:9345`) and opens it in your browser. The server owns the recording pipeline; the browser page is a static app with no server-side rendering.
 
+## Launching without a script
+
+`obsidian-demo-recorder editor` works with no script argument. The browser opens on the **open screen** with three ways forward:
+
+- **Recents** — the last ten scripts you opened, most recent first (persisted in `~/.obsidian-demo-recorder/editor.json`, deduped by path).
+- **Browse** — a read-only, one-directory-at-a-time filesystem listing starting at the server's working directory. Directories are clickable (breadcrumb and ↑ up to navigate), `.ts` files get an **Open** button, other files are inert.
+- **New script** — pick a directory, type a kebab-case id, and **CREATE** writes `<id>.demo.ts` from the quick-start template and opens it. Existing files are never overwritten.
+
+All three land on the same timeline UI as a CLI-launched script, and opened scripts go through the same loader — a lossy (macro-using) script opens as a read-only preview exactly as it would otherwise.
+
+## Build wiring
+
+The editor UI is bundled into `dist/editor/`. `npm run build` chains both builds (`tsup && npm run build:editor`), so the documented install flow (`npm install` → `npm run build` → `npm link`) always produces a working editor. If the UI bundle is ever missing, the `editor` command refuses to start before printing any URL:
+
+```
+❌ Editor UI not built — run: npm run build:editor
+```
+
+(the HTTP route answers `500` with the same message). Run `npm run build:editor` to restore it.
+
 ## The tabs
 
 ### Timeline

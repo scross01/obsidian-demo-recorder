@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
 import { startEditorServer, type EditorServer } from '../src/commands/editor.js';
 import type { VideoScript } from '../src/types.js';
 
@@ -302,6 +303,40 @@ describe('editor server (plan 034)', () => {
     expect(((await res2.json()) as { error: string }).error).toContain('build:editor');
   });
 
+  it('static SPA (plan 037): wiped dist/editor (dir without index.html) → 500, never a bare 404', async () => {
+    const fx = makeFixture();
+    // What tsup's clean:true leaves behind after `npm run build`: the
+    // directory exists (or not) but index.html is gone.
+    const wiped = path.join(fx.root, 'wiped-editor');
+    fs.mkdirSync(wiped, { recursive: true });
+    const s = await start({ cwd: fx.root, editorDistDir: wiped });
+    const res = await fetch(base(s));
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toContain('build:editor');
+
+    // Deep link to the SPA fallback with the shell missing: same remediation,
+    // not {"error":"not found"}.
+    const deepLink = await fetch(`${base(s)}/timeline`);
+    expect(deepLink.status).toBe(500);
+    expect(((await deepLink.json()) as { error: string }).error).toContain('build:editor');
+
+    // And with the shell present, both the root and the fallback serve it.
+    fs.writeFileSync(path.join(wiped, 'index.html'), '<!doctype html><title>editor</title>');
+    const ok = await fetch(`${base(s)}/timeline`);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toContain('editor');
+  });
+
+  it('build wiring (plan 037): npm run build chains the editor build', () => {
+    const pkg = JSON.parse(
+      fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+    ) as {
+      scripts: Record<string, string>;
+    };
+    expect(pkg.scripts.build).toContain('build:editor');
+    expect(pkg.scripts.build).toContain('tsup');
+  });
+
   it('unknown API route → 404 JSON; oversized JSON body → 413', async () => {
     const fx = makeFixture();
     const s = await start({ cwd: fx.root, editorDistDir: fx.root });
@@ -498,5 +533,287 @@ describe('editor server save endpoint (plan 035)', () => {
     const s = await start({ cwd: fx.root, editorDistDir: fx.root });
     const { status } = await save(s, model(), 'x');
     expect(status).toBe(400);
+  });
+});
+
+/**
+ * Open-screen endpoints (plan 037 Step 2): browse / open / new / recents.
+ * Every server in this block injects a recentsPath inside the fixture root —
+ * the real `~/.obsidian-demo-recorder/editor.json` must never be touched by
+ * the suite.
+ */
+describe('editor server open screen (plan 037)', () => {
+  const servers: EditorServer[] = [];
+
+  afterEach(async () => {
+    while (servers.length) {
+      await servers.pop()?.close();
+    }
+  });
+
+  async function start(opts: Parameters<typeof startEditorServer>[0]): Promise<EditorServer> {
+    const server = await startEditorServer({ port: 0, ...opts });
+    servers.push(server);
+    return server;
+  }
+
+  const base = (s: EditorServer) => `http://127.0.0.1:${s.port}`;
+
+  const postJson = (s: EditorServer, route: string, body: unknown): Promise<Response> =>
+    fetch(`${base(s)}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('GET /api/browse: dirs first, .ts flagged, dotfiles skipped, default dir = cwd', async () => {
+    const fx = makeFixture();
+    fs.mkdirSync(path.join(fx.root, 'sub'));
+    fs.mkdirSync(path.join(fx.root, 'another-dir'));
+    fs.writeFileSync(path.join(fx.root, 'zed.ts'), PURE_SCRIPT);
+    fs.writeFileSync(path.join(fx.root, 'notes.md'), '# notes');
+    fs.writeFileSync(path.join(fx.root, '.hidden.ts'), PURE_SCRIPT);
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+    });
+    const body = (await (await fetch(`${base(s)}/api/browse`)).json()) as {
+      dir: string;
+      parent: string | null;
+      entries: Array<{ name: string; path: string; isDir: boolean; isScript: boolean }>;
+    };
+    // dir omitted → the server's cwd (options.cwd here).
+    expect(body.dir).toBe(fx.root);
+    expect(body.parent).toBe(path.dirname(fx.root));
+    expect(body.entries.map((e) => e.name)).toEqual([
+      'another-dir',
+      'output',
+      'sub',
+      'demo.ts',
+      'notes.md',
+      'zed.ts',
+    ]);
+    expect(body.entries[0]).toMatchObject({ isDir: true, isScript: false });
+    expect(body.entries[3]).toMatchObject({
+      name: 'demo.ts',
+      isDir: false,
+      isScript: true,
+      path: fx.scriptPath,
+    });
+
+    // Explicit dir navigates; parent walks up.
+    const sub = (await (
+      await fetch(`${base(s)}/api/browse?dir=${encodeURIComponent(path.join(fx.root, 'sub'))}`)
+    ).json()) as { dir: string; parent: string };
+    expect(sub.dir).toBe(path.join(fx.root, 'sub'));
+    expect(sub.parent).toBe(fx.root);
+
+    // Nonexistent dir and a plain file → 400.
+    const bad = await fetch(
+      `${base(s)}/api/browse?dir=${encodeURIComponent(path.join(fx.root, 'nope'))}`,
+    );
+    expect(bad.status).toBe(400);
+    const notDir = await fetch(`${base(s)}/api/browse?dir=${encodeURIComponent(fx.scriptPath)}`);
+    expect(notDir.status).toBe(400);
+  });
+
+  it('POST /api/open: loads through the standard path; state carries the model', async () => {
+    const fx = makeFixture();
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => model(),
+    });
+    const res = await postJson(s, '/api/open', { path: fx.scriptPath });
+    expect(res.status).toBe(200);
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: { scriptPath: string; model: VideoScript; lossy: boolean };
+      outputDir: string;
+    };
+    expect(state.script.scriptPath).toBe(fx.scriptPath);
+    expect(state.script.model).toEqual(model());
+    expect(state.script.lossy).toBe(false);
+    expect(state.outputDir).toBe(path.join(fx.root, 'output', 'demo'));
+  });
+
+  it('POST /api/open: a lossy script opens read-only (034 flow inherited)', async () => {
+    const fx = makeFixture(MACRO_SCRIPT);
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => model(),
+    });
+    const res = await postJson(s, '/api/open', { path: fx.scriptPath });
+    expect(res.status).toBe(200);
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: { lossy: boolean; lossyReason?: string };
+    };
+    expect(state.script.lossy).toBe(true);
+    expect(state.script.lossyReason).toContain('macros');
+  });
+
+  it('POST /api/open errors: 400 missing file, 400 non-.ts, 400 loader failure surfaced', async () => {
+    const fx = makeFixture();
+    fs.writeFileSync(path.join(fx.root, 'notes.md'), '# notes');
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => {
+        throw new Error('loader exploded');
+      },
+    });
+    const missing = await postJson(s, '/api/open', { path: path.join(fx.root, 'nope.ts') });
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toContain('script not found');
+
+    const notScript = await postJson(s, '/api/open', { path: path.join(fx.root, 'notes.md') });
+    expect(notScript.status).toBe(400);
+    expect(((await notScript.json()) as { error: string }).error).toContain('must end .ts');
+
+    const loaderFail = await postJson(s, '/api/open', { path: fx.scriptPath });
+    expect(loaderFail.status).toBe(400);
+    expect(((await loaderFail.json()) as { error: string }).error).toBe('loader exploded');
+
+    // A failed open leaves the previous state untouched (still no script).
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as { script: unknown };
+    expect(state.script).toBeNull();
+  });
+
+  it('POST /api/new: writes the starter template, loads it, refuses overwrite and bad ids', async () => {
+    const fx = makeFixture();
+    const dir = path.join(fx.root, 'scripts');
+    fs.mkdirSync(dir);
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => model(),
+    });
+    const created = await postJson(s, '/api/new', { dir, id: 'my-first-demo' });
+    expect(created.status).toBe(200);
+
+    const file = path.join(dir, 'my-first-demo.demo.ts');
+    const source = fs.readFileSync(file, 'utf8');
+    expect(source).toContain("id: 'my-first-demo'");
+    expect(source).toContain("import { defineScript } from 'obsidian-demo-recorder';");
+    expect(source).toContain("type: 'open-file'");
+    expect(source).toContain("type: 'type'");
+    expect(source).toContain("type: 'wait'");
+
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: { scriptPath: string };
+    };
+    expect(state.script.scriptPath).toBe(file);
+
+    // 409: refusing to overwrite leaves the existing file untouched.
+    fs.writeFileSync(file, '// hand-written\n');
+    const conflict = await postJson(s, '/api/new', { dir, id: 'my-first-demo' });
+    expect(conflict.status).toBe(409);
+    expect(fs.readFileSync(file, 'utf8')).toBe('// hand-written\n');
+
+    // 400: id must satisfy the plan-030 kebab rule.
+    const badId = await postJson(s, '/api/new', { dir, id: 'My_Demo' });
+    expect(badId.status).toBe(400);
+    expect(((await badId.json()) as { error: string }).error).toContain('kebab-case');
+
+    // 400: dir must exist.
+    const badDir = await postJson(s, '/api/new', { dir: path.join(fx.root, 'nope'), id: 'ok' });
+    expect(badDir.status).toBe(400);
+  });
+
+  it('recents: recorded on open, deduped, capped at 10, persisted across restarts', async () => {
+    const fx = makeFixture();
+    const recentsPath = path.join(fx.root, 'recents.json');
+    const paths: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const p = path.join(fx.root, `script-${i}.ts`);
+      fs.writeFileSync(p, PURE_SCRIPT);
+      paths.push(p);
+    }
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath,
+      loadScriptFn: () => model(),
+    });
+    for (const p of paths) {
+      expect((await postJson(s, '/api/open', { path: p })).status).toBe(200);
+    }
+    const state = () =>
+      fetch(`${base(s)}/api/state`).then((r) => r.json()) as Promise<{
+        recents: Array<{ path: string; openedAt: string }>;
+      }>;
+    let body = await state();
+    expect(body.recents).toHaveLength(10); // capped
+    expect(body.recents.map((r) => r.path)).toEqual(paths.slice(2).reverse()); // most recent first
+    expect(typeof body.recents[0].openedAt).toBe('string');
+
+    // Dedupe: re-opening an older entry moves it to the front.
+    expect((await postJson(s, '/api/open', { path: paths[3] })).status).toBe(200);
+    body = await state();
+    expect(body.recents[0].path).toBe(paths[3]);
+    expect(body.recents.filter((r) => r.path === paths[3])).toHaveLength(1);
+
+    // Persisted store shape, then a restart on the same injected path.
+    const stored = JSON.parse(fs.readFileSync(recentsPath, 'utf8')) as {
+      version: number;
+      recents: unknown[];
+    };
+    expect(stored.version).toBe(1);
+    expect(stored.recents).toHaveLength(10);
+
+    await s.close();
+    servers.splice(servers.indexOf(s), 1);
+    const s2 = await start({ cwd: fx.root, editorDistDir: fx.root, recentsPath });
+    const restarted = (await (await fetch(`${base(s2)}/api/state`)).json()) as {
+      recents: Array<{ path: string }>;
+    };
+    expect(restarted.recents[0].path).toBe(paths[3]);
+    expect(restarted.recents).toHaveLength(10);
+  });
+
+  it('recents read/write failures are non-fatal (store path is a directory)', async () => {
+    const fx = makeFixture();
+    const recentsPath = path.join(fx.root, 'recents-dir');
+    fs.mkdirSync(recentsPath);
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath,
+      loadScriptFn: () => model(),
+    });
+    const body = (await (await fetch(`${base(s)}/api/state`)).json()) as { recents: unknown[] };
+    expect(body.recents).toEqual([]);
+    // Open still succeeds even though the recency write fails.
+    expect((await postJson(s, '/api/open', { path: fx.scriptPath })).status).toBe(200);
+    const after = (await (await fetch(`${base(s)}/api/state`)).json()) as { script: unknown };
+    expect(after.script).not.toBeNull();
+  });
+
+  it('GET /api/state includes recents with and without a loaded script', async () => {
+    const fx = makeFixture();
+    const recentsPath = path.join(fx.root, 'recents.json');
+    const withScript = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recentsPath,
+    });
+    const loaded = (await (await fetch(`${base(withScript)}/api/state`)).json()) as {
+      recents: unknown[];
+    };
+    expect(Array.isArray(loaded.recents)).toBe(true);
+    expect(loaded.recents).toEqual([]);
+
+    const bare = await start({ cwd: fx.root, editorDistDir: fx.root, recentsPath });
+    const scriptLess = (await (await fetch(`${base(bare)}/api/state`)).json()) as {
+      recents: unknown[];
+    };
+    expect(Array.isArray(scriptLess.recents)).toBe(true);
   });
 });

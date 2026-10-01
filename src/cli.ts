@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -101,6 +101,14 @@ program
   .argument('[script]', 'Path to the demo script')
   .option('--port <n>', 'HTTP port (default 9345; busy ports fall back to a free one)', '9345')
   .action(async (script, opts) => {
+    // Plan 037: fail fast BEFORE printing a URL that would render
+    // {"error":"not found"} — tsup's clean step wipes dist/editor on every
+    // rebuild, so the UI must be (re)built for the editor to serve anything.
+    const editorIndex = path.join(__dirname, '..', 'dist', 'editor', 'index.html');
+    if (!existsSync(editorIndex)) {
+      console.error('❌ Editor UI not built — run: npm run build:editor');
+      process.exit(1);
+    }
     const { run } = await import('./commands/editor.js');
     await run(script, opts);
   });

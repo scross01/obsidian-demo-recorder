@@ -20,6 +20,28 @@ export interface EditorState {
   script: EditorScriptInfo | null;
   scriptError?: string;
   outputDir: string;
+  /** Most-recent-first opened scripts (plan 037); always present. */
+  recents: RecentEntry[];
+}
+
+/** One entry of the recents store (plan 037). */
+export interface RecentEntry {
+  path: string;
+  openedAt: string;
+}
+
+/** One child of a browsed directory (plan 037). */
+export interface BrowseEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isScript: boolean;
+}
+
+export interface BrowseResult {
+  dir: string;
+  parent: string | null;
+  entries: BrowseEntry[];
 }
 
 export interface Summary {
@@ -78,6 +100,32 @@ export const api = {
   runs: (): Promise<{ runs: RunEntry[] }> => getJson<{ runs: RunEntry[] }>('/api/runs'),
   verify: (run: string): Promise<{ entries: VerifyEntry[] }> =>
     getJson<{ entries: VerifyEntry[] }>(`/api/verify?run=${encodeURIComponent(run)}`),
+
+  /** GET /api/browse (plan 037): one directory level; dir omitted → server cwd. */
+  browse: (dir?: string): Promise<BrowseResult> =>
+    getJson<BrowseResult>(`/api/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ''}`),
+
+  /** POST /api/open (plan 037): load a script file into the editor. */
+  open: async (path: string): Promise<void> => {
+    const res = await fetch('/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) throw new ApiError(String(body.error ?? res.status), res.status);
+  },
+
+  /** POST /api/new (plan 037): create <id>.demo.ts from the starter template and load it. */
+  newScript: async (dir: string, id: string): Promise<void> => {
+    const res = await fetch('/api/new', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir, id }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) throw new ApiError(String(body.error ?? res.status), res.status);
+  },
 
   stillsUrl: (run: string, file: string): string =>
     `/api/stills?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`,
