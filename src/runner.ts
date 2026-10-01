@@ -370,8 +370,10 @@ export class SceneRunner {
           const points = naturalPath(this.cursorX, this.cursorY, targetX, targetY, {
             steps: action.steps,
           });
-          await moveCursorNatural(this.page, points, action.duration);
-          await this.moveMouseAlongPath(points, action.duration ?? 300);
+          await Promise.all([
+            moveCursorNatural(this.page, points, action.duration),
+            this.moveMouseAlongPath(points, action.duration ?? 300),
+          ]);
         } else {
           await moveCursor(this.page, targetX, targetY);
           await this.page.mouse.move(targetX, targetY, { steps: action.steps ?? 10 });
@@ -388,8 +390,10 @@ export class SceneRunner {
         const clickMovement = this.resolveMovement(action.movement);
         if (clickMovement === 'natural') {
           const points = naturalPath(this.cursorX, this.cursorY, action.x, action.y);
-          await moveCursorNatural(this.page, points, action.duration);
-          await this.moveMouseAlongPath(points, action.duration ?? 300);
+          await Promise.all([
+            moveCursorNatural(this.page, points, action.duration),
+            this.moveMouseAlongPath(points, action.duration ?? 300),
+          ]);
         } else {
           await moveCursor(this.page, action.x, action.y);
         }
@@ -584,8 +588,10 @@ export class SceneRunner {
               throw new Error(`move-cursor-to target not found or not visible (${mcDetail})`);
             }
             const points = naturalPath(this.cursorX, this.cursorY, target.x, target.y);
-            await moveCursorNatural(this.page, points, action.duration);
-            await this.moveMouseAlongPath(points, action.duration ?? 300);
+            await Promise.all([
+              moveCursorNatural(this.page, points, action.duration),
+              this.moveMouseAlongPath(points, action.duration ?? 300),
+            ]);
             this.cursorX = target.x;
             this.cursorY = target.y;
           } else {
@@ -599,8 +605,10 @@ export class SceneRunner {
         } else if (action.x !== undefined && action.y !== undefined) {
           if (mcMovement === 'natural') {
             const points = naturalPath(this.cursorX, this.cursorY, action.x, action.y);
-            await moveCursorNatural(this.page, points, action.duration);
-            await this.moveMouseAlongPath(points, action.duration ?? 300);
+            await Promise.all([
+              moveCursorNatural(this.page, points, action.duration),
+              this.moveMouseAlongPath(points, action.duration ?? 300),
+            ]);
           } else {
             await moveCursor(this.page, action.x, action.y);
           }

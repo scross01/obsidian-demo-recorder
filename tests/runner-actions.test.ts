@@ -263,6 +263,25 @@ describe('SceneRunner', () => {
     expect(lastMove[1]).toBe(200);
   });
 
+  // PERF-07 (plan 017): cursor animation and real mouse run concurrently
+  // over ONE points array — count parity proves neither recomputes the path.
+  it('natural move: cursor pts and mouse moves share the same path', async () => {
+    await runner.runAction({ type: 'mouse-move', x: 100, y: 200 });
+    const ptsCall = page.evaluate.mock.calls.find(
+      (c: unknown[]) => c[1] && typeof c[1] === 'object' && 'pts' in (c[1] as object),
+    );
+    expect(ptsCall).toBeDefined();
+    const pts = (ptsCall![1] as { pts: Array<{ x: number; y: number }> }).pts;
+    expect(pts.length).toBeGreaterThanOrEqual(2);
+    expect(pts.at(-1)).toEqual({ x: 100, y: 200 });
+    // mouse paced once per point
+    expect(page.mouse.move).toHaveBeenCalledTimes(pts.length);
+    const moves = page.mouse.move.mock.calls;
+    expect(moves[0][0]).toBe(pts[0].x);
+    expect(moves[0][1]).toBe(pts[0].y);
+    expect(moves.at(-1)![0]).toBe(100);
+  });
+
   it('dblclick → click with clickCount 2', async () => {
     await runner.runAction({ type: 'dblclick', selector: '.btn' });
     expect(page.locator).toHaveBeenCalled();
