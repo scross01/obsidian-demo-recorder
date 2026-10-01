@@ -718,6 +718,46 @@ async function installExtras(
   }
 }
 
+/**
+ * Plugin verification pass (plan 036): staging a plugin into the vault is not
+ * enough on Obsidian 1.13+ — a localStorage gate (`enable-plugin-<appId>`)
+ * decides whether `loadPlugin` actually loads, and with the gate unset
+ * `loadPlugin` is a silent no-op. For every expected plugin: verify it is in
+ * `app.plugins.plugins`; if not, set the gate at runtime and load it, then
+ * verify again — failing with the plugin id if it still did not load.
+ * Runs post-launch, before the title card, so it behaves identically in video
+ * and stills mode and never appears in the recording.
+ */
+async function verifyPluginsLoaded(page: Page, ids: string[], log: Log): Promise<void> {
+  for (const id of ids) {
+    const loaded = await page.evaluate((pid) => !!(window as any).app?.plugins?.plugins?.[pid], id);
+    if (loaded) continue;
+    // Obsidian 1.13+ gate: community-plugins.json alone no longer loads plugins.
+    // localStorage lives in the user-data leveldb, so it can only be set here,
+    // at runtime. loadPlugin (not enablePluginAndSave, which resolves without
+    // loading on the affected builds) is the path proven working in-app.
+    await page.evaluate(async (pid) => {
+      const app = (window as any).app;
+      localStorage.setItem('enable-plugin-' + app.appId, 'true');
+      // Await but do NOT return the loadPlugin result: it resolves to the
+      // plugin instance, which Playwright cannot serialize.
+      await app.plugins.loadPlugin(pid);
+    }, id);
+    const nowLoaded = await page.evaluate(
+      (pid) => !!(window as any).app?.plugins?.plugins?.[pid],
+      id,
+    );
+    if (!nowLoaded) {
+      throw new Error(
+        `Plugin "${id}" was staged but did not load. ` +
+          `Verify the build contains manifest.json + main.js and that Obsidian is 1.13+ compatible ` +
+          `(the enable-plugin gate is set at runtime; see docs/troubleshooting.md).`,
+      );
+    }
+    log('normal', `✅ Plugin loaded: ${id}`);
+  }
+}
+
 /** Print the post-recording summary block. */
 function logSummary(script: VideoScript, elapsed: number, log: Log): void {
   const stats = computeStats(script);
@@ -842,10 +882,6 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
     vaultDir = await prepareVault(opts, { setup, scriptSettings, scriptCorePlugins }, tmpVault);
 
-    if (opts.pluginPath) {
-      log('normal', `✅ Plugin loaded: ${path.basename(opts.pluginPath)}`);
-    }
-
     // Screencast starts only via startRecording() below, after setup and the
     // title card — the recording captures the demo, not the setup phase.
     const launchResult = await launchObsidian({
@@ -864,6 +900,17 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     ({ page, cleanup } = launchResult);
 
     await installExtras(page, { scriptThemes, scriptPlugins, scriptPluginSettings }, opts, log);
+
+    // Plan 036: verify every expected plugin actually loaded (post-launch, pre-
+    // title-card — same setup phase as installExtras). The expected list is
+    // derived from the flags + script, never hardcoded.
+    const expectedPlugins = [
+      ...(opts.pluginPath ? [path.basename(opts.pluginPath)] : []),
+      ...scriptPlugins,
+    ];
+    if (expectedPlugins.length > 0) {
+      await verifyPluginsLoaded(page, expectedPlugins, log);
+    }
 
     await resetLayout(page, setup, log);
 

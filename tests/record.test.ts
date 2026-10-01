@@ -329,6 +329,105 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(launchObsidian).toHaveBeenCalledTimes(2);
   });
 
+  // Plan 036: the plugin verification pass — the `✅ Plugin loaded` message is
+  // owned by real verification after launch, never printed merely because
+  // --plugin-path was passed.
+  it('plugin gate: absent plugin → gate set + loadPlugin evaluate ran, then ✅ logged once', async () => {
+    const logSpy = vi.spyOn(console, 'log');
+    const pluginDir = path.join(tmpDir, 'my-plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), 'console.log(1)');
+    // check (absent) → gate bootstrap + loadPlugin → recheck (loaded)
+    page.evaluate
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(true);
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord({ pluginPath: pluginDir });
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged.match(/✅ Plugin loaded: my-plugin/g)?.length).toBe(1);
+    // First evaluate is the loaded-check, naming the plugin id.
+    expect(page.evaluate.mock.calls[0][1]).toBe('my-plugin');
+    // Second evaluate is the gate bootstrap: executing it sets the
+    // enable-plugin localStorage gate and calls loadPlugin with the id.
+    const [gateFn, gateArg] = page.evaluate.mock.calls[1];
+    const loadPlugin = vi.fn().mockResolvedValue(undefined);
+    const setItem = vi.fn();
+    vi.stubGlobal('window', { app: { appId: 'gate-test-app', plugins: { loadPlugin } } });
+    vi.stubGlobal('localStorage', { setItem });
+    try {
+      await gateFn(gateArg);
+      expect(setItem).toHaveBeenCalledWith('enable-plugin-gate-test-app', 'true');
+      expect(loadPlugin).toHaveBeenCalledWith('my-plugin');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Third evaluate is the post-load recheck.
+    expect(page.evaluate.mock.calls[2][1]).toBe('my-plugin');
+    logSpy.mockRestore();
+  });
+
+  it('plugin gate: plugin never loads → exit 1 with the remediation error naming the id', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pluginDir = path.join(tmpDir, 'my-plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), 'console.log(1)');
+    page.evaluate.mockResolvedValue(false); // absent before AND after the load attempt
+
+    await runRecord({ pluginPath: pluginDir });
+
+    expect(process.exitCode).toBe(1);
+    expect(errSpy.mock.calls.map((c) => String(c.join(' '))).join('\n')).toContain(
+      'Plugin "my-plugin" was staged but did not load',
+    );
+    errSpy.mockRestore();
+  });
+
+  it('plugin gate: community-catalog plugin already loaded → fast path, no gate evaluate, no extra log', async () => {
+    const logSpy = vi.spyOn(console, 'log');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { plugins: ['obsidian-charts'] },
+    } as never);
+    // Default evaluate mock resolves truthy ([] → truthy) → already-loaded
+    // fast path for every check.
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).not.toContain('✅ Plugin loaded');
+    // The loaded-check evaluate runs once with the id, but the gate-bootstrap
+    // evaluate (localStorage + loadPlugin) never does.
+    const idChecks = page.evaluate.mock.calls.filter((c) => c[1] === 'obsidian-charts');
+    expect(idChecks.length).toBe(1);
+    expect(page.evaluate.mock.calls.some((c) => String(c[0]).includes('enable-plugin'))).toBe(
+      false,
+    );
+    logSpy.mockRestore();
+  });
+
+  it('plugin gate: stills mode (--stills --plugin-path) runs the verification pass too', async () => {
+    const logSpy = vi.spyOn(console, 'log');
+    const pluginDir = path.join(tmpDir, 'my-plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), 'console.log(1)');
+    page.evaluate
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(true);
+
+    await runRecord({ stills: true, pluginPath: pluginDir });
+
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged.match(/✅ Plugin loaded: my-plugin/g)?.length).toBe(1);
+    expect(page.evaluate.mock.calls[0][1]).toBe('my-plugin');
+    logSpy.mockRestore();
+  });
+
   it('changing actionDelay invalidates the recording cache (OBS capture inputs)', async () => {
     const { launchObsidian } = await import('../src/harness.js');
     fs.writeFileSync(rawPath(), 'raw-bytes');

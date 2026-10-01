@@ -87,10 +87,27 @@ describe('SceneRunner', () => {
     await runner.runAction({ type: 'command', id: 'app:reload' });
     const { fn, arg } = await lastEvaluate();
     const executeCommandById = vi.fn();
-    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    vi.stubGlobal('window', {
+      app: { commands: { executeCommandById, commands: { 'app:reload': {} } } },
+    });
     try {
       await fn(arg);
       expect(executeCommandById).toHaveBeenCalledWith('app:reload');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Plan 036: unknown command ids fail the run naming the id (fail fast) —
+  // a command from a plugin that never loaded used to be silently invisible.
+  it('command with unknown id → rejects naming the id', async () => {
+    await runner.runAction({ type: 'command', id: 'ghost-plugin:missing' });
+    const { fn, arg } = await lastEvaluate();
+    vi.stubGlobal('window', {
+      app: { commands: { executeCommandById: vi.fn(), commands: { 'other:cmd': {} } } },
+    });
+    try {
+      await expect(fn(arg)).rejects.toThrow('Unknown command id "ghost-plugin:missing"');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -389,9 +406,42 @@ describe('SceneRunner', () => {
     ).rejects.toThrow('Timeout 5000ms exceeded');
   });
 
-  it('wait-for fn → waitForFunction', async () => {
+  // Plan 036: the fn string is normalized (definitions wrapped into an
+  // invocation) and the timeout lands in the OPTIONS slot (third arg) — the
+  // old call passed `{ timeout }` in the arg slot, so every wait used
+  // Playwright's 30s default.
+  it('wait-for fn → waitForFunction(fn, undefined, { timeout })', async () => {
     await runner.runAction({ type: 'wait-for', fn: '() => true', timeout: 5000 });
-    expect(page.waitForFunction).toHaveBeenCalled();
+    expect(page.waitForFunction).toHaveBeenCalledWith('(() => true)()', undefined, {
+      timeout: 5000,
+    });
+  });
+
+  it('wait-for fn: definition-style fn string is wrapped into an invocation', async () => {
+    await runner.runAction({
+      type: 'wait-for',
+      fn: '() => { return document.body.dataset.ready === "1"; }',
+    });
+    // The old code passed the definition string through: Playwright evaluated
+    // it to a Function object (always truthy) and the wait passed instantly.
+    expect(page.waitForFunction).toHaveBeenCalledWith(
+      '(() => { return document.body.dataset.ready === "1"; })()',
+      undefined,
+      { timeout: 10_000 },
+    );
+  });
+
+  it('wait-for fn: default timeout 10_000 lands in the options slot', async () => {
+    await runner.runAction({ type: 'wait-for', fn: 'window.app' });
+    expect(page.waitForFunction).toHaveBeenCalledWith('window.app', undefined, {
+      timeout: 10_000,
+    });
+  });
+
+  it('wait-for fn: IIFE strings pass through unchanged', async () => {
+    const iife = '(async () => { if (!window.ok) throw new Error("not ready"); })()';
+    await runner.runAction({ type: 'wait-for', fn: iife, timeout: 2500 });
+    expect(page.waitForFunction).toHaveBeenCalledWith(iife, undefined, { timeout: 2500 });
   });
 
   // --- Additional action tests ---
@@ -530,9 +580,22 @@ describe('SceneRunner', () => {
     expect(page.locator).toHaveBeenCalledWith('.el');
   });
 
-  it('evaluate → page.evaluate', async () => {
+  it('evaluate → page.evaluate (plain expression passed through)', async () => {
+    await runner.runAction({ type: 'evaluate', fn: 'document.title' });
+    expect(page.evaluate).toHaveBeenCalledWith('document.title');
+  });
+
+  // Plan 036: definition-style evaluate strings are invoked (the body actually
+  // runs) instead of evaluating to a truthy Function object.
+  it('evaluate: definition-style fn is wrapped into an invocation', async () => {
     await runner.runAction({ type: 'evaluate', fn: '() => 42' });
-    expect(page.evaluate).toHaveBeenCalledWith('() => 42');
+    expect(page.evaluate).toHaveBeenCalledWith('(() => 42)()');
+  });
+
+  it('evaluate: IIFE strings pass through unchanged', async () => {
+    const iife = '(async () => { window.touched = true; })()';
+    await runner.runAction({ type: 'evaluate', fn: iife });
+    expect(page.evaluate).toHaveBeenCalledWith(iife);
   });
 
   it('drag → locator.dragTo', async () => {

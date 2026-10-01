@@ -233,6 +233,15 @@ Wait for an element to appear, text to show, or a condition to be met.
 
 *One of `selector`, `text`, or `fn` is required.*
 
+::: tip How `fn` strings are invoked
+A function **definition** (`() => document.title.length > 0`, `async () => { … }`,
+`function check() { … }`) is automatically wrapped and **invoked** until it
+returns truthy — the body actually runs. An already-invoked expression
+(`(async () => { … })()`) and plain expressions (`window.app.workspace…`) are
+evaluated as-is. The `timeout` is honored (default 10 s); the wait fails the
+run when it expires.
+:::
+
 ---
 
 ### `scroll-to`
@@ -258,6 +267,13 @@ Execute an Obsidian command by ID.
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
 | `id` | string | — | ✅ | Command ID (e.g. `my-plugin:show-task-list`) |
+
+::: warning
+Unknown command IDs **fail the run** with the offending id named — a command
+from a plugin that didn't load is never silently swallowed. Find IDs with the
+[Command palette](https://help.obsidian.md/Plugins/Command+palette) or
+`app.commands.commands` via an `evaluate` action.
+:::
 
 ---
 
@@ -322,6 +338,14 @@ Run arbitrary JavaScript in the page context.
 
 ::: warning
 The `fn` parameter is **raw JavaScript**, not TypeScript. Do not use `as` casts, type annotations, or interfaces.
+:::
+
+::: tip How `fn` strings are invoked
+Like `wait-for` `fn`, a function **definition** is automatically wrapped and
+**invoked**, so its body runs and errors inside it fail the run. The return
+value is logged when recording with `--verbose` (truncated to 200 chars), e.g.
+`↳ evaluate → ["todoseq"]` — handy for probing app state like
+`Object.keys(app.plugins.plugins)`.
 :::
 
 ---

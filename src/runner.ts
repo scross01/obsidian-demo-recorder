@@ -22,6 +22,7 @@ import {
   showCursor,
 } from './cursor.js';
 import { formatActionSummary as formatSummary } from './action-summary.js';
+import { normalizeFnString } from './fn-eval.js';
 
 // Plan 034: the summary table moved to src/action-summary.ts (shared with the
 // editor's timeline clip labels). Re-exported so existing consumers keep
@@ -482,15 +483,28 @@ export class SceneRunner {
             timeout: action.timeout ?? 10_000,
           });
         } else if (action.fn) {
-          await this.page.waitForFunction(action.fn, { timeout: action.timeout ?? 10_000 });
+          // Plan 036: normalize definition-style fn strings to invoked
+          // predicates, and put the timeout in the OPTIONS slot (third arg) —
+          // the second slot is the evaluate arg, so the old call silently used
+          // Playwright's 30s default.
+          await this.page.waitForFunction(normalizeFnString(action.fn), undefined, {
+            timeout: action.timeout ?? 10_000,
+          });
         } else {
           throw new Error('wait-for requires selector, text, or fn');
         }
         break;
 
-      case 'evaluate':
-        await this.page.evaluate(action.fn);
+      case 'evaluate': {
+        // Plan 036: same string trap as wait-for fn — a definition-style string
+        // used to evaluate to a Function object without running its body.
+        const result = await this.page.evaluate(normalizeFnString(action.fn));
+        this.log(
+          'verbose',
+          `    ↳ evaluate → ${JSON.stringify(result)?.slice(0, 200) ?? 'undefined'}`,
+        );
         break;
+      }
 
       case 'command':
         await this.runCommand(action.id);
@@ -684,8 +698,11 @@ export class SceneRunner {
 
   /** Run an Obsidian command by ID. */
   private async runCommand(commandId: string): Promise<void> {
+    // Plan 036: fail fast on unknown ids — executing a command from a plugin
+    // that never loaded used to be invisible (fail fast, explain plainly).
     await this.page.evaluate(async (id) => {
       const app = (window as any).app;
+      if (!app.commands.commands?.[id]) throw new Error(`Unknown command id "${id}"`);
       app.commands.executeCommandById(id);
     }, commandId);
     await this.page.waitForTimeout(300);

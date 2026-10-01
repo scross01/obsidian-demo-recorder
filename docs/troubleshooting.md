@@ -79,6 +79,36 @@ The plugin you're trying to demo hasn't loaded in time.
 }
 ```
 
+### Plugin staged but not loaded (Obsidian 1.13+)
+
+**Symptom:** Your `--plugin-path` plugin (or a community-catalog plugin) was
+staged into the vault — `community-plugins.json` lists it, the manifest and
+`main.js` are in place — but its features are absent from the demo: code fences
+render raw, its commands are missing, its views never appear. Before plan 036,
+ODR even printed `✅ Plugin loaded` without checking anything.
+
+**Cause:** Obsidian 1.13+ added a localStorage gate (`enable-plugin-<appId>`)
+that decides whether `loadPlugin` actually loads. Staging the files and
+enabling the plugin in `community-plugins.json` is no longer sufficient; with
+the gate unset, `loadPlugin` is a silent no-op.
+
+**What ODR does now:** After launch (and before the title card, so it never
+appears in the recording), ODR verifies every expected plugin (`--plugin-path`
+plus the script's community plugins) is present in `app.plugins.plugins`. If
+one isn't, it sets the gate at runtime and calls `loadPlugin`, then verifies
+again. A plugin that still didn't load fails the run with its id:
+
+```
+❌ Script failed: Plugin "my-plugin" was staged but did not load. Verify the
+build contains manifest.json + main.js and that Obsidian is 1.13+ compatible
+(the enable-plugin gate is set at runtime; see docs/troubleshooting.md).
+```
+
+**If you see that error, check:**
+- The staged directory contains a built `manifest.json` + `main.js` (ODR uses the directory's basename as the plugin id — it must match the manifest `id`).
+- The plugin builds and loads on your Obsidian version (`minAppVersion` in its manifest).
+- `window.app.plugins.plugins` in the app (e.g. via an `evaluate` action run with `--verbose`) to see what actually loaded.
+
 ### Cursor doesn't appear
 
 The DOM cursor is hidden or not injected.
