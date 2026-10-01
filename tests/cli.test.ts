@@ -57,9 +57,10 @@ describe('CLI', () => {
     expect(opts).toContain('--no-loop');
   });
 
-  it('has validate and doctor', async () => {
+  it('has validate, verify and doctor', async () => {
     const program = await buildProgram();
     expect(program.commands.find((c: any) => c.name() === 'validate')).toBeDefined();
+    expect(program.commands.find((c: any) => c.name() === 'verify')).toBeDefined();
     expect(program.commands.find((c: any) => c.name() === 'doctor')).toBeDefined();
   });
 

@@ -11,6 +11,17 @@ import { defineScript } from 'obsidian-demo-recorder';
  * `stills.scale: 2` requests 2× density (the docs convention). If the
  * Obsidian/Electron build ignores the device-metrics override, the run falls
  * back to 1× with a loud warning — never a silently wrong-density file.
+ *
+ * The manifest story (plan 032): every run that captures stills also writes
+ * `manifest.json` next to them — per still the stable id, file name, format,
+ * pixel dimensions, density, clip selector, and a sha256 of the file bytes.
+ * A docs pipeline treats that file as the contract: read it, re-hash each
+ * still, and compare against the recorded `sha256` to detect stale assets
+ * before publishing (or just run `verify`):
+ *
+ *   obsidian-demo-recorder verify examples/stills-showcase.ts --output-dir output/stills
+ *
+ * Exit code 0 means every still is FRESH; any STALE/MISSING exits 1.
  */
 export default defineScript({
   id: 'stills-showcase',

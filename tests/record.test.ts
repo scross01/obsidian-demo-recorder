@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 
 vi.mock('../src/harness.js', () => ({
   launchObsidian: vi.fn(),
@@ -26,6 +28,18 @@ const runnerInstance = {
   waitForTitleCard: vi.fn(),
   runScene: vi.fn(),
   showEndCard: vi.fn(),
+  // Plan 032: record.run reads runner.captures after a successful run — the
+  // mock world starts with nothing captured (video-only runs write no manifest).
+  captures: [] as Array<{
+    id: string | null;
+    name: string;
+    file: string;
+    format: 'png' | 'webp' | 'jpeg';
+    width: number;
+    height: number;
+    density: number;
+    clipSelector: string | null;
+  }>,
 };
 
 // Plan 030: stills tests flip this flag so record.run drives the REAL
@@ -85,6 +99,7 @@ describe('record.run orchestration (TEST-02)', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     runnerControl.useRealRunner = false;
+    runnerInstance.captures = [];
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-record-'));
     scriptPath = path.join(tmpDir, 'demo.ts');
     fs.writeFileSync(scriptPath, '// v1 content that the real fs will hash\n');
@@ -682,5 +697,126 @@ describe('record.run orchestration (TEST-02)', () => {
     const { SceneRunner } = await import('../src/runner.js');
     const config = vi.mocked(SceneRunner).mock.calls[0][1] as { stillsScale?: number };
     expect(config.stillsScale).toBe(1);
+  });
+
+  // ── Plan 032: stills manifest ────────────────────────────────────────────
+
+  const manifestPath = () => path.join(outputDir, 'manifest.json');
+  const toolPkg = JSON.parse(
+    fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
+  ) as { version: string };
+  const sha256 = (content: string | Buffer) =>
+    crypto.createHash('sha256').update(content).digest('hex');
+
+  it('--stills run writes manifest.json with capture metadata and correct content hashes', async () => {
+    runnerControl.useRealRunner = true;
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    makePageWriteScreenshots();
+    const logSpy = vi.spyOn(console, 'log');
+
+    await runRecord({ stills: true });
+
+    expect(fs.existsSync(manifestPath())).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath(), 'utf8'));
+    expect(manifest.odrVersion).toBe(toolPkg.version);
+    expect(new Date(manifest.generatedAt).toISOString()).toBe(manifest.generatedAt);
+    expect(manifest.script).toEqual({
+      id: 'rec-test',
+      file: 'demo.ts',
+      hash: sha256(fs.readFileSync(scriptPath, 'utf8')),
+    });
+    expect(manifest.stills).toEqual([
+      {
+        id: 'dashboard-view',
+        name: 'dashboard',
+        file: 'dashboard-view.png',
+        format: 'png',
+        width: 1024, // full-viewport clip from the mocked 1024x640 viewport
+        height: 640,
+        density: 1,
+        clipSelector: null,
+        sha256: sha256('png-bytes'), // equals a locally computed hash of the file
+      },
+    ]);
+    const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('📋 Manifest:');
+    expect(logged).toContain('manifest.json (1 stills)');
+    logSpy.mockRestore();
+  });
+
+  it('video-only run (no captures) writes no manifest', async () => {
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    expect(fs.existsSync(manifestPath())).toBe(false);
+  });
+
+  it('combined video run with captures writes the manifest too', async () => {
+    runnerInstance.captures = [
+      {
+        id: null,
+        name: 'numbered shot',
+        file: '001-numbered-shot.png',
+        format: 'png',
+        width: 800,
+        height: 400,
+        density: 2,
+        clipSelector: '.some-panel',
+      },
+    ];
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    fs.writeFileSync(path.join(outputDir, '001-numbered-shot.png'), 'numbered-bytes');
+
+    await runRecord();
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath(), 'utf8'));
+    expect(manifest.stills[0]).toMatchObject({
+      id: null,
+      name: 'numbered shot',
+      file: '001-numbered-shot.png',
+      density: 2,
+      clipSelector: '.some-panel',
+      sha256: sha256('numbered-bytes'),
+    });
+  });
+
+  it('stills cache hit skips relaunch AND does not rewrite the manifest', async () => {
+    runnerControl.useRealRunner = true;
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    makePageWriteScreenshots();
+
+    await runRecord({ stills: true }); // miss → manifest written
+    const before = fs.readFileSync(manifestPath(), 'utf8');
+    const mtimeBefore = fs.statSync(manifestPath(), { bigint: true }).mtimeNs;
+
+    await runRecord({ stills: true }); // cache hit → manifest untouched
+
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(fs.readFileSync(manifestPath(), 'utf8')).toBe(before);
+    expect(fs.statSync(manifestPath(), { bigint: true }).mtimeNs).toBe(mtimeBefore);
+  });
+
+  it('captured still vanishing before manifest write fails the run with a plain error', async () => {
+    runnerControl.useRealRunner = true;
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue(stillsScriptObj() as never);
+    makePageWriteScreenshots();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // cleanup runs after the scene loop but before the manifest write — use it
+    // to delete the captured file mid-run.
+    launchResult.cleanup.mockImplementation(async () => {
+      fs.rmSync(path.join(outputDir, 'dashboard-view.png'), { force: true });
+    });
+
+    await runRecord({ stills: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('vanished'));
+    expect(fs.existsSync(manifestPath())).toBe(false);
+    errSpy.mockRestore();
   });
 });

@@ -78,6 +78,16 @@ program
   });
 
 program
+  .command('verify')
+  .description('Check stills manifest freshness (FRESH/STALE/MISSING per still)')
+  .argument('<script>', 'Path to the demo script')
+  .option('--output-dir <dir>', 'Output directory containing manifest.json')
+  .action(async (script, opts) => {
+    const { run } = await import('./commands/verify.js');
+    await run(script, opts);
+  });
+
+program
   .command('doctor')
   .description('Check prerequisites')
   .action(async () => {

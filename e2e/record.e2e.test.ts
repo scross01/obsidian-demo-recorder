@@ -10,6 +10,7 @@
 // (non-default) so it never reaps a developer's real debugging session.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, execSync } from 'child_process';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -254,5 +255,36 @@ export default defineScript({
       expect(editorWidth).toBeLessThanOrEqual(fullWidth);
       console.log(`e2e stills: full=${fullWidth}px clipped=${editorWidth}px at 2×`);
     }
+
+    // Plan 032: the run must leave a parseable manifest describing the stills —
+    // id → file → content hash, the machine-readable contract consumers build
+    // staleness checks on.
+    const manifestPath = path.join(outDir, 'manifest.json');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    expect(manifest.odrVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.script.id).toBe('e2e-stills');
+    expect(manifest.script.file).toBe('e2e-stills.ts');
+    expect(manifest.script.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.stills).toHaveLength(2);
+    const byId = new Map<string, { file: string; format: string; sha256: string }>(
+      (manifest.stills as Array<{ id: string; file: string; format: string; sha256: string }>).map(
+        (s) => [s.id, s],
+      ),
+    );
+    for (const id of ['e2e-full', 'e2e-editor']) {
+      const still = byId.get(id);
+      expect(still).toBeDefined();
+      expect(still!.file).toBe(`${id}.png`);
+      expect(still!.format).toBe('png');
+      expect(still!.sha256).toMatch(/^[0-9a-f]{64}$/);
+      // The recorded hash must equal a locally computed hash of the file bytes.
+      const actual = crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(path.join(outDir, still!.file)))
+        .digest('hex');
+      expect(still!.sha256).toBe(actual);
+    }
+    console.log(`e2e manifest: ${manifest.stills.length} stills verified against local hashes`);
   });
 });

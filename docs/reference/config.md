@@ -71,6 +71,61 @@ override, the run logs `⚠️ 2× density unavailable on this build — falling
 and captures every remaining still in that run at 1× — consistency beats density, and a
 wrong-density file is never emitted silently.
 
+## Stills manifest
+
+Every successful run that captured stills (stills-only, or a video run whose script has
+`screenshot` actions) also writes `manifest.json` into the output directory — a
+machine-readable contract of *what was captured, where, in what state*. A video run with
+no screenshot actions writes nothing.
+
+```json
+{
+  "odrVersion": "0.2.0",
+  "generatedAt": "2026-10-01T12:34:56.789Z",
+  "script": {
+    "id": "stills-showcase",
+    "file": "stills-showcase.ts",
+    "hash": "<sha256 of the script file content>"
+  },
+  "stills": [
+    {
+      "id": "note-editor",
+      "name": "note editor",
+      "file": "note-editor.webp",
+      "format": "webp",
+      "width": 640,
+      "height": 480,
+      "density": 2,
+      "clipSelector": ".cm-editor",
+      "sha256": "<sha256 of the image file bytes>"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `odrVersion` | Version of obsidian-demo-recorder that produced the run (from `package.json`) |
+| `generatedAt` | ISO-8601 timestamp of the manifest write |
+| `script.id` / `script.file` / `script.hash` | The script's `id`, its file's basename, and a sha256 of its content at run time |
+| `stills[].id` | The `screenshot` action's stable `id`, or `null` for sequence-numbered captures |
+| `stills[].name` | The action's human-readable `name` (always present) |
+| `stills[].file` | Bare filename relative to the manifest's directory (e.g. `dashboard.webp` — never a nested path) |
+| `stills[].format` | `png`, `webp`, or `jpeg` |
+| `stills[].width` / `height` | Captured pixel dimensions (already include the density factor) |
+| `stills[].density` | Effective device scale factor (`1` after a loud 2× fallback) |
+| `stills[].clipSelector` | The selector the still was clipped to, or `null` for a full-viewport capture |
+| `stills[].sha256` | Hash of the image file bytes, computed when the manifest was written |
+
+**Cache interaction:** on a stills-cache hit the run skips re-capture *and* skips
+rewriting the manifest — the existing manifest remains the live record. Use
+`--no-cache` to force a fresh run (and a fresh manifest).
+
+**Consumer staleness check (recommended):** the hashes are the contract. To detect stale
+assets before publishing, re-hash each file listed in `manifest.json` and compare with the
+recorded `sha256` — identical means FRESH, different means STALE, missing file means
+MISSING. The `verify` command does exactly this for you; see [CLI reference](/cli/index).
+
 ## CardConfig
 
 ```typescript

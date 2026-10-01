@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
 import { launchObsidian, renderWithBackground } from '../harness.js';
@@ -295,6 +296,91 @@ async function writeStillsCache(state: StillsCacheState): Promise<void> {
   if (!state.stillsHash) return;
   await fs.promises.mkdir(path.dirname(state.stillsCachePath), { recursive: true });
   await fs.promises.writeFile(state.stillsCachePath, state.stillsHash, 'utf8');
+}
+
+/** Shape of one entry in SceneRunner.captures (plan 031 capture metadata). */
+type CaptureMeta = SceneRunner['captures'][number];
+
+/**
+ * ODR version for the stills manifest. Walks up to the tool root (same recipe
+ * as findToolRoot in load-script.ts) because the command modules execute both
+ * bundled (dist/cli.js) and under tsx (src/commands/), so a fixed relative
+ * depth to package.json cannot work for both.
+ */
+function readOdrVersion(): string {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    const pkgPath = path.join(dir, 'package.json');
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+          name?: string;
+          version?: string;
+        };
+        if (pkg.name === 'obsidian-demo-recorder' && pkg.version) return pkg.version;
+      } catch {
+        // Unparseable package.json in an ancestor dir — keep walking rather
+        // than fail the run over a best-effort version string.
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return 'unknown';
+}
+
+/**
+ * Stills manifest (R7.1, plan 032): a machine-readable contract for the stills
+ * a run produced — `id → file → sha256` plus the capture metadata. Pure
+ * post-run output: called only after the scene loop completes successfully;
+ * cache-hit short-circuits return long before this, so the existing manifest
+ * remains the live record (Design decision 5). A captured file that vanished
+ * mid-run fails the run — never a manifest with missing hashes (Invariant 6).
+ */
+async function writeStillsManifest(
+  script: VideoScript,
+  resolvedPath: string,
+  outputDir: string,
+  captures: readonly CaptureMeta[],
+  log: Log,
+): Promise<void> {
+  const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
+  const stills: Array<Record<string, unknown>> = [];
+  for (const capture of captures) {
+    let bytes: Buffer;
+    try {
+      bytes = await fs.promises.readFile(path.join(outputDir, capture.file));
+    } catch {
+      throw new Error(
+        `captured still "${capture.file}" vanished before the manifest was written — re-run the script`,
+      );
+    }
+    stills.push({
+      id: capture.id,
+      name: capture.name,
+      file: capture.file,
+      format: capture.format,
+      width: capture.width,
+      height: capture.height,
+      density: capture.density,
+      clipSelector: capture.clipSelector,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    });
+  }
+  const manifest = {
+    odrVersion: readOdrVersion(),
+    generatedAt: new Date().toISOString(),
+    script: {
+      id: script.id,
+      file: path.basename(resolvedPath),
+      hash: crypto.createHash('sha256').update(scriptContent).digest('hex'),
+    },
+    stills,
+  };
+  const manifestPath = path.join(outputDir, 'manifest.json');
+  await fs.promises.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  log('normal', `📋 Manifest: ${relPath(manifestPath)} (${stills.length} stills)`);
 }
 
 /**
@@ -853,6 +939,15 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         log,
       );
       await writeCache(state);
+    }
+
+    // Stills manifest (plan 032): written for both stills-only and combined
+    // (video + screenshot) runs whenever the runner captured anything. A video
+    // run with no screenshot actions writes nothing, and cache-hit
+    // short-circuits above never reach this line — the existing manifest
+    // remains the live record.
+    if (runner.captures.length > 0) {
+      await writeStillsManifest(script, resolvedPath, outputDir, runner.captures, log);
     }
   } catch (err: any) {
     console.error(`\n❌ Script failed: ${err.message}`);

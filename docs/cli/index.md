@@ -36,6 +36,22 @@ obsidian-demo-recorder validate <script>
 
 Loads the script through the real loader (surfacing TypeScript compilation errors) and checks its basic shape — a script `id` and at least one scene. Action-level errors (unknown action types, unresolvable targets) surface at record time.
 
+### verify
+
+Check stills manifest freshness.
+
+```bash
+obsidian-demo-recorder verify <script> [options]
+```
+
+Reads the [stills manifest](/reference/config) in the output directory, re-hashes every recorded still against the files on disk, and reports one line per still:
+
+- `✅ FRESH <id> (<file>)` — file exists, hash matches
+- `⚠️  STALE <id> (<file>)` — file exists, hash differs
+- `❌ MISSING <id> (<file>)` — file is gone
+
+followed by a `N fresh, M stale, K missing` summary. Exit code is `0` when every still is fresh and `1` when anything is stale or missing (CI-usable). A missing or unparseable manifest reports `❌ No manifest found in <outputDir> — run the script first` and exits `1`. A changed script prints a `⚠️ script changed since manifest was written` header but does not change per-still statuses or the exit code — the per-still hashes are the contract.
+
 ### doctor
 
 Check prerequisites and environment.
@@ -93,6 +109,12 @@ For smaller files prefer `--preset medium` (encode time up, size often 3–5× d
 | `--width <n>` | number | `800` | GIF width (height auto-scaled) |
 | `--no-loop` | boolean | `false` | Disable looping |
 
+### verify options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `--output-dir <path>` | string | `./output/<script-name>/` | Directory containing `manifest.json` |
+
 ## Examples
 
 ```bash
@@ -110,6 +132,9 @@ obsidian-demo-recorder gif output/demo/demo.mp4
 
 # Validate without recording
 obsidian-demo-recorder validate examples/demos/01-text-input.ts
+
+# Check stills manifest freshness (exit 1 if anything is stale or missing)
+obsidian-demo-recorder verify examples/stills-showcase.ts --output-dir output/stills
 
 # Check environment
 obsidian-demo-recorder doctor
@@ -148,7 +173,8 @@ switch background modes without re-recording from Obsidian.
   content plus stills settings and capture inputs (vault/plugin fingerprints, Obsidian
   identity, pacing, overlay flags). Stored in `.cache-stills-hash`; a hit requires every
   stable-id still's file to exist. Video runs never read or write it, and stills runs never
-  touch the video hashes.
+  touch the video hashes. A stills-cache hit also skips rewriting `manifest.json` — the
+  existing manifest remains the live record.
 
 With `--stills`, screenshot actions that declare a stable `id` must resolve to existing
 files for a cache hit — scripts whose screenshots have no `id` are never served from the
@@ -175,6 +201,7 @@ output/
     ├── .cache-recording-hash    # Recording hash (script + settings)
     ├── .cache-render-hash       # Render hash (recording hash + render settings)
     ├── .cache-stills-hash       # Stills hash (stills-only runs; never touched by video runs)
+    ├── manifest.json            # Stills manifest (written by any run that captured stills)
     ├── 001-open-file.png        # Screenshots (if --screenshots)
     ├── 002-type-tasks.png
     ├── 003-sidebar.png
