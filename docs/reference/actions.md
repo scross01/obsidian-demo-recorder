@@ -83,7 +83,7 @@ Click on an element. Cursor glides to element, then clicks. In stills mode (`--s
 
 ### `right-click`
 
-Right-click on an element. Shows green click highlight.
+Right-click on an element. Shows green click highlight (suppressed in stills mode, like `click`).
 
 ```typescript
 { type: 'right-click', selector: string, offset?: { x: number, y: number } }
