@@ -545,6 +545,45 @@ describe('SceneRunner', () => {
     expect(page.mouse.click).toHaveBeenCalledWith(55, 66, { button: 'left' });
   });
 
+  // The ripple and dot must render CENTERED on the click point even when the
+  // cursor stylesheet (with the keyframes) was never injected — stills mode and
+  // --no-cursor skip injectCursor, so the centering has to be inline.
+  it('click-highlight elements are centered on the click point without the cursor stylesheet', async () => {
+    const elements: Array<{ style: Record<string, string> }> = [];
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => {
+        const el = { style: {} as Record<string, string> };
+        elements.push(el);
+        return el;
+      }),
+      body: { appendChild: vi.fn() },
+      head: { appendChild: vi.fn() },
+    });
+    vi.stubGlobal('setTimeout', vi.fn());
+    try {
+      await runner.runAction({ type: 'mouse-click', x: 55, y: 66 });
+      const highlight = page.evaluate.mock.calls.find(
+        (c: unknown[]) => (c[1] as { clickPrefix?: string })?.clickPrefix === 'odr-click',
+      );
+      const [fn, arg] = highlight!;
+      await (fn as (a: unknown) => unknown)(arg); // execute the captured body
+      const [ripple, dot] = elements;
+      expect(highlight).toBeDefined();
+      // A plain-object style stub keeps cssText unparsed — assert the inline
+      // declarations that center the elements on the click point.
+      expect(ripple.style.cssText).toContain('left: 55px');
+      expect(ripple.style.cssText).toContain('top: 66px');
+      expect(ripple.style.cssText).toContain('transform: translate(-50%, -50%)');
+      expect(ripple.style.cssText).toContain('width: 40px');
+      expect(dot.style.cssText).toContain('left: 55px');
+      expect(dot.style.cssText).toContain('top: 66px');
+      expect(dot.style.cssText).toContain('transform: translate(-50%, -50%)');
+      expect(dot.style.cssText).toContain('width: 8px');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('mouse-click button right → green highlight button and right mouse.click', async () => {
     await runner.runAction({ type: 'mouse-click', x: 10, y: 20, button: 'right' });
     const highlight = page.evaluate.mock.calls.find(

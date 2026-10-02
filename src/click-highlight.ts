@@ -14,6 +14,7 @@ export async function showClickHighlight(
       ripple.style.cssText = `
         position: fixed;
         left: ${x}px; top: ${y}px;
+        transform: translate(-50%, -50%);
         width: 40px; height: 40px;
         border-radius: 50%;
         border: 2px solid ${color};
@@ -27,6 +28,7 @@ export async function showClickHighlight(
       dot.style.cssText = `
         position: fixed;
         left: ${x}px; top: ${y}px;
+        transform: translate(-50%, -50%);
         width: 8px; height: 8px;
         border-radius: 50%;
         background: ${color};
