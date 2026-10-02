@@ -285,7 +285,7 @@ export class SceneRunner {
       this.cursorY = pos.y;
     }
     await this.page.waitForTimeout(200);
-    if (pos) {
+    if (pos && !this.config.stillsOnly) {
       await showClickHighlight(this.page, pos.x, pos.y, opts.button === 'right' ? 'right' : 'left');
       await this.page.waitForTimeout(200);
     }
@@ -435,8 +435,10 @@ export class SceneRunner {
         this.cursorX = action.x;
         this.cursorY = action.y;
         await this.page.waitForTimeout(150);
-        await showClickHighlight(this.page, action.x, action.y, action.button ?? 'left');
-        await this.page.waitForTimeout(200);
+        if (!this.config.stillsOnly) {
+          await showClickHighlight(this.page, action.x, action.y, action.button ?? 'left');
+          await this.page.waitForTimeout(200);
+        }
         await this.page.mouse.click(action.x, action.y, {
           button: action.button ?? 'left',
         });

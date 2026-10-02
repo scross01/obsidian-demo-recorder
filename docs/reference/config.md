@@ -59,6 +59,9 @@ defineScript({
 
 ## Stills
 
+Stills capture the UI state only: no cursor, click ripple, or keyboard annotation chrome is
+rendered (R6.1 of the stills requirements).
+
 `stills.scale` sets the device scale factor for `screenshot` captures (default `1`).
 `2` is the docs convention — screenshots come out at twice the pixel dimensions of the
 viewport (a 1024×640 viewport yields 2048-wide stills). The `--stills-scale` CLI flag

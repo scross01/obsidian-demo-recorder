@@ -68,7 +68,7 @@ Double-click on an element. Useful for entering edit mode, renaming files, or se
 
 ### `click`
 
-Click on an element. Cursor glides to element, then clicks.
+Click on an element. Cursor glides to element, then clicks. In stills mode (`--stills` / `stills.mode: 'only'`) no click ripple is rendered.
 
 ```typescript
 { type: 'click', selector: string, offset?: { x: number, y: number } }
@@ -137,7 +137,7 @@ Move cursor to absolute viewport coordinates or to an element by selector.
 
 ### `mouse-click`
 
-Click at absolute coordinates.
+Click at absolute coordinates. In stills mode (`--stills` / `stills.mode: 'only'`) no click ripple is rendered.
 
 ```typescript
 { type: 'mouse-click', x: 500, y: 300, button: 'left' }

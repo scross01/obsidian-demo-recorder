@@ -593,6 +593,57 @@ describe('SceneRunner', () => {
     expect(page.mouse.click).toHaveBeenCalledWith(10, 20, { button: 'right' });
   });
 
+  // Plan 038: stills mode suppresses the click ripple (R6.1 of the stills
+  // requirements) — the ripple is transient recorder feedback that would bake
+  // into a still depending on capture latency. The real click still executes;
+  // only the chrome is gated off. The non-stills tests above are the
+  // counter-case and run unedited.
+  describe('stills mode (stillsOnly: true)', () => {
+    function stillsRunner(p: unknown) {
+      // lazy import in beforeEach already cached the module
+      return import('../src/runner.js').then(
+        ({ SceneRunner }) =>
+          new SceneRunner(p as unknown as Page, { showOverlays: false, stillsOnly: true }),
+      );
+    }
+
+    function findHighlight(calls: unknown[][]) {
+      return calls.find((c) => (c[1] as { clickPrefix?: string })?.clickPrefix === 'odr-click');
+    }
+
+    it('click (text) → no highlight evaluate, real mouse.click still happens', async () => {
+      const p = mockPage();
+      p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+      const r = await stillsRunner(p);
+      await r.runAction({
+        type: 'click',
+        text: 'Review pull request',
+        selector: '.task-list-item-checkbox',
+      });
+      expect(findHighlight(p.evaluate.mock.calls)).toBeUndefined();
+      expect(p.mouse.click).toHaveBeenCalledWith(42, 88);
+    });
+
+    it('right-click (selector) → no highlight evaluate, locator.click still happens', async () => {
+      const p = mockPage();
+      p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+      const r = await stillsRunner(p);
+      await r.runAction({ type: 'right-click', selector: '.btn' });
+      expect(findHighlight(p.evaluate.mock.calls)).toBeUndefined();
+      expect(p.locator('.btn').first().click).toHaveBeenCalledWith(
+        expect.objectContaining({ button: 'right' }),
+      );
+    });
+
+    it('mouse-click → no highlight evaluate, mouse.click still called with coords and button', async () => {
+      const p = mockPage();
+      const r = await stillsRunner(p);
+      await r.runAction({ type: 'mouse-click', x: 55, y: 66, button: 'right' });
+      expect(findHighlight(p.evaluate.mock.calls)).toBeUndefined();
+      expect(p.mouse.click).toHaveBeenCalledWith(55, 66, { button: 'right' });
+    });
+  });
+
   it('mouse-move with selector that resolves null throws (plan 014 fail fast)', async () => {
     await expect(
       runner.runAction({ type: 'mouse-move', selector: '.ghost' } as unknown as Action),
