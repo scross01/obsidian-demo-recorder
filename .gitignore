@@ -9,3 +9,8 @@ output/
 *.mp4
 *.gif
 .hermes
+
+# Finder cruft. brand/ and docs/public/ hold committed assets, and a .DS_Store
+# riding along with them is noise in the diff. (Covered by many people's global
+# gitignore, but that is not a guarantee for anyone cloning this repo.)
+.DS_Store
