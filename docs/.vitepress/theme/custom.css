@@ -131,6 +131,18 @@
   box-shadow: 0 0 20px var(--odr-card-glow);
 }
 
+/* Feature icon: Lucide SVG (docs/index.md frontmatter) on the badge's
+   brand-soft tile — same recipe as Badges (brand-soft ground, brand-1 ink). */
+.VPFeature .icon {
+  background-color: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+
+.VPFeature .icon svg {
+  width: 24px;
+  height: 24px;
+}
+
 /* Sidebar — clean minimal */
 .VPSidebar {
   border-right: 1px solid var(--vp-c-divider);
@@ -246,4 +258,72 @@ a:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--vp-c-brand-1);
   outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ *
+ * Brand lockup — The Pane + wordmark
+ *
+ * The default theme's .VPNavBarTitle is hidden because the lockup above
+ * replaces it; `siteTitle` stays in the config as the <title> fallback.
+ * Wordmark type: Inter 600 at -0.015em, the lockup carried over from the
+ * Wikilink direction. It inherits --vp-font-family-base, so it picks up
+ * Inter if the stack is ever actually loaded (see docs/DESIGN.md).
+ * ------------------------------------------------------------------ */
+
+.VPNavBarTitle {
+  display: none;
+}
+
+.odr-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  white-space: nowrap;
+  font-family: var(--vp-font-family-base);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  color: var(--vp-c-text-1);
+}
+
+.odr-mark {
+  display: block;
+  flex: none;
+  /* The mark carries the same accent as "Demo Recorder". Inlined SVG, so it
+     takes the site's token rather than the OS colour scheme. */
+  color: var(--vp-c-brand-1);
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+.odr-lockup__brand {
+  color: var(--vp-c-brand-1);
+}
+
+/* Hover: the plain half dims slightly, so the lockup still responds without
+   ever introducing a second hue.
+
+   The stock convention here would be to step the accent to brand-2, but
+   brand/README.md section 4 classifies that dark-mode value (3.94:1 on the
+   docs ground) as graphics-only, and stepping only the wordmark while the
+   mark holds brand-1 makes the lockup read as two colours at once. So the
+   accent half is deliberately NOT touched on hover.
+
+   The plain half is what moves: text-1 at rest, text-2 on hover. Both tokens
+   exist in the light and dark schemes and both clear AA on the nav ground
+   (16.7:1 / 8.2:1 light, 14.2:1 / 9.4:1 dark). Previously this rule set
+   text-1 on hover when the base was already text-1 — a no-op, so the lockup
+   had no hover response at all outside the accent shift. */
+.odr-lockup:hover {
+  color: var(--vp-c-text-2);
+}
+
+/* Narrow viewports: keep the mark, drop the wordmark. The nav items are
+   hidden below this width anyway, so the bar would otherwise be empty. */
+@media (max-width: 640px) {
+  .odr-lockup__word {
+    display: none;
+  }
 }

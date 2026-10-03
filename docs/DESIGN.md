@@ -225,7 +225,10 @@ Borders are `1px` throughout; callouts carry no edge accent — identity comes f
 ### Navigation
 
 - **Style:** fixed top bar `64px`, backdrop over `bg-alt` (`rgba(10, 10, 10, 0.85)` intent — matches the incumbent translucent nav), `1px` bottom divider.
-- **Type:** nav links 14px `label` weight 500–600 in `text-secondary`, hover/active to `text-primary`; logo left, GitHub icon right.
+- **Type:** nav links 14px `label` weight 500–600 in `text-secondary`, hover/active to `text-primary`; GitHub icon right.
+- **Lockup:** brand mark + wordmark on the left, rendered by `theme/index.ts` (`nav-bar-content-before` slot) rather than the stock `themeConfig.logo` + `siteTitle` pair, which is hidden via CSS. Mark is inlined, not an `<img>`: the standalone asset follows `prefers-color-scheme` while the site follows its own toggle, so an `<img>` would put the dark violet on a dark bar (2.93:1) for anyone whose OS scheme and site theme disagree. Inlined, it inherits `--vp-c-brand-1`.
+- **Wordmark:** "Obsidian" in `text-1`, "Demo Recorder" in `brand-1`, Inter 600 at `-0.015em`, 15px, 9px gap to the mark. The colour split is not decoration — a lockup where "Obsidian" carries the accent reads as an official Obsidian project, and it is not one. Under 640px the wordmark drops and the mark stays.
+- **Icon:** the favicon is the badge (filled violet tile), not the mark — a tile survives a tab strip where the mark's hairlines do not. But the badge's own floor is **20px**, not 16: at 16px its 1.9-unit divider and 1.8-unit list rows land under a pixel and antialias to a tint (measured knockout core 57% / 47%), leaving a violet lozenge. The 16px slot therefore ships a separate simplified mark, `favicon-16` (divider widened to 4.0 units, rows dropped), verified to hold a true knockout core at 16px. Declared as a separate `<link sizes="16x16">` in `config.ts`; the SVG favicon stays the badge and remains the scheme-aware source of truth. See `brand/README.md`.
 - **Mobile:** hamburger + full-screen drawer (VitePress stock).
 
 ### Sidebar
@@ -243,7 +246,11 @@ Borders are `1px` throughout; callouts carry no edge accent — identity comes f
 
 - **Corner style:** `12px`, ground `bg`, `1px` divider border.
 - **Hover:** border → `brand-1`, glow `0 0 20px brand-glow` (`0.2s` transition).
-- **Content:** emoji/icon, 600 title, `text-secondary` description.
+- **Content:** Lucide icon on the badge's tint (`brand-soft` ground, `brand-1` ink), 600 title, `text-secondary` description.
+
+### Iconography
+
+Icons are **Lucide** (`lucide.dev`, ISC license) — 24-grid, `2px` stroke, round caps and joins, `currentColor`. No emoji anywhere on the site: emoji are platform-dependent bitmaps and read as noise, while a drawn icon set keeps one stroke and weight. Feature-card icons inline as raw SVG strings in the `docs/index.md` frontmatter (VitePress renders the string with `v-html`) and inherit `--vp-c-brand-1`; the tint tile is the badge's `brand-soft` ground. Icon choice is semantic (a clapperboard for recording, an hourglass for waiting) — never decorative sparkle.
 
 ### Code Blocks & Inline Code
 
@@ -276,6 +283,7 @@ The docs site's Obsidian echo: custom blocks keep the Obsidian callout silhouett
 - **Do** keep callouts on the tinted-ground model: 10% same-hue tint + matching label (tip violet, warning amber, danger red, info blue) — it mirrors Obsidian's default callouts.
 - **Don't** put a colored accent bar on a card or callout's left edge — Obsidian's default `--callout-border-width` is `0px`, and a lone colored edge is the generic AI side-tab tell.
 - **Do** keep Inter + JetBrains Mono, hero at 700 with `-0.02em`, sidebar group titles at 600 sentence-case.
+- **Do** draw every icon from Lucide — one stroke, one weight, `currentColor`. Emoji are not icons.
 - **Do** load the root [`DESIGN.md`](../DESIGN.md) before any change that touches recording chrome or shared tokens.
 
 ### Don't:

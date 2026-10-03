@@ -32,12 +32,28 @@ export default defineConfig({
   },
 
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/obsidian-demo-recorder/logo.svg' }],
+    // Brand: the badge is the icon form, not the mark — a filled violet tile
+    // survives a tab strip where the mark's hairlines do not. The SVG follows
+    // prefers-color-scheme, which is correct for a favicon (it follows the
+    // browser, not this site), with PNG fallbacks for older clients.
+    //
+    // The 16px PNG is NOT the badge. The badge's divider and list rows are
+    // 1.9 and 1.8 grid units, which at 16px are 0.95px and 0.90px and
+    // antialias to a tint — measured knockout core 57% and 47% — so the badge
+    // reads as a violet lozenge at that size. favicon-16 widens the divider to
+    // 4.0 units and drops the rows; it holds a true hole at 16px. See
+    // brand/README.md. A <link sizes> has no media query, so this one bakes
+    // the light ground; the SVG above remains the scheme-aware source of truth.
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/obsidian-demo-recorder/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/obsidian-demo-recorder/favicon-32.png' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/obsidian-demo-recorder/favicon-16.png' }],
+    ['link', { rel: 'apple-touch-icon', sizes: '180x180', href: '/obsidian-demo-recorder/favicon-180.png' }],
   ],
 
   themeConfig: {
-    logo: '/logo.svg',
-    siteTitle: 'Demo Recorder',
+    // The nav lockup is rendered by theme/index.ts, so the stock logo/siteTitle
+    // pair is unused. siteTitle is kept as the <title> fallback.
+    siteTitle: 'Demo Recorder for Obsidian',
 
     nav: [
       { text: 'Guide', link: '/getting-started' },
