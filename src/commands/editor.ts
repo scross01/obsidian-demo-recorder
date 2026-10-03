@@ -166,6 +166,26 @@ function collectArtifacts(dir: string): string[] {
 }
 
 /**
+ * Cheap demo-script probe (plan 043): an import from the package specifier
+ * within the first 4 KB. The full loader remains the authority at open time
+ * — this only decides whether the browse listing offers OPEN, so a random
+ * TypeScript file never presents itself as a demo script.
+ */
+const SCRIPT_IMPORT_RE = /from\s+['"]obsidian-demo-recorder['"]/;
+function looksLikeDemoScript(filePath: string): boolean {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(4096);
+    const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+    return SCRIPT_IMPORT_RE.test(buf.toString('utf8', 0, bytes));
+  } catch {
+    return false;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
  * Load a script file into an EditorScriptInfo with the plan-034 semantics:
  * purity analysis, macro-shaped-model detection, source hash. Shared by the
  * CLI-argument load (buildState) and the open/new endpoints (plan 037) so the
@@ -295,7 +315,7 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     }
   };
 
-  const startRecord = (stills: boolean): RunInfo => {
+  const startRecord = (opts: { stills?: boolean; preview?: boolean } = {}): RunInfo => {
     const scriptPath = state.script?.scriptPath;
     if (!scriptPath) throw new Error('no script loaded');
     const run: RunInfo = {
@@ -308,7 +328,8 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       subscribers: new Set(),
     };
     const args = ['record', scriptPath];
-    if (stills) args.push('--stills');
+    if (opts.preview) args.push('--preview');
+    else if (opts.stills) args.push('--stills');
     const spawnFn = options.recordCommand ?? defaultRecordCommand;
     run.child = spawnFn(args, cwd);
     activeRun = run;
@@ -532,7 +553,7 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
         sendJson(res, 400, { error: 'no script loaded' });
         return;
       }
-      const run = startRecord(body?.stills === true);
+      const run = startRecord({ stills: body?.stills === true, preview: body?.preview === true });
       sendJson(res, 200, { run: run.id, events: `/api/events?run=${run.id}` });
       return;
     }
@@ -574,7 +595,9 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
             name: e.name,
             path: path.join(dir, e.name),
             isDir,
-            isScript: !isDir && e.name.endsWith('.ts'),
+            // Plan 043: OPEN is offered only for .ts files that import from
+            // the package — a demo-script header probe, not a full load.
+            isScript: !isDir && e.name.endsWith('.ts') && looksLikeDemoScript(path.join(dir, e.name)),
           };
         })
         .sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
@@ -642,6 +665,28 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
         return;
       }
       activeRun.child.kill('SIGTERM');
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // ── POST /api/close (plan 044): clear the loaded script, keep the
+    // server running — the UI returns to the open screen. Refuses while a
+    // run is active (close never kills a run); recents are preserved.
+    if (req.method === 'POST' && url.pathname === '/api/close') {
+      if (activeRun && !activeRun.done) {
+        sendJson(res, 409, { error: 'a run is in progress — stop it first' });
+        return;
+      }
+      if (!state.script) {
+        sendJson(res, 400, { error: 'no script loaded' });
+        return;
+      }
+      state.script = null;
+      delete state.scriptError;
+      // Restore the default output root: stills serving falls back to
+      // state.outputDir when no script is loaded, so a stale per-script
+      // root would leak the closed project's stills into the next one.
+      state.outputDir = path.join(cwd, 'output');
       sendJson(res, 200, { ok: true });
       return;
     }

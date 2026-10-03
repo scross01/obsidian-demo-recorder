@@ -130,11 +130,13 @@ export const api = {
   stillsUrl: (run: string, file: string): string =>
     `/api/stills?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`,
 
-  record: async (stills: boolean): Promise<{ run: string; events: string }> => {
+  /** POST /api/record — spawn the record CLI; `stills` and `preview` are
+   *  mutually exclusive reduced modes (preview beats stills server-side). */
+  record: async (opts: { stills?: boolean; preview?: boolean } = {}): Promise<{ run: string; events: string }> => {
     const res = await fetch('/api/record', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stills }),
+      body: JSON.stringify(opts),
     });
     const body = (await res.json()) as Record<string, unknown>;
     if (!res.ok) throw new Error(String(body.error ?? res.status));
@@ -143,6 +145,16 @@ export const api = {
 
   stop: async (): Promise<void> => {
     const res = await fetch('/api/stop', { method: 'POST' });
+    if (!res.ok) {
+      const body = (await res.json()) as Record<string, unknown>;
+      throw new Error(String(body.error ?? res.status));
+    }
+  },
+
+  /** POST /api/close (plan 044): clear the loaded script; the server keeps
+   *  running so the open screen can load a different project. */
+  close: async (): Promise<void> => {
+    const res = await fetch('/api/close', { method: 'POST' });
     if (!res.ok) {
       const body = (await res.json()) as Record<string, unknown>;
       throw new Error(String(body.error ?? res.status));

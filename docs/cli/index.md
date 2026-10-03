@@ -106,6 +106,7 @@ Full action list: [Actions reference](/reference/actions).
 | `--screenshots` | boolean | `false` | Capture per-scene screenshots |
 | `--stills` | boolean | `false` | Stills-only mode: capture screenshots without video (no ffmpeg) |
 | `--stills-scale <n>` | number | `1` | Device scale factor for stills (overrides script `stills.scale`) |
+| `--preview` | boolean | `false` | Preview mode: run the script against real Obsidian with cursor, overlays, and title cards at real pacing — but no capture (no video, no stills, no cache writes, no output artifacts). Beats `--stills` when both are passed. |
 | `--verbose` | boolean | `false` | Show detailed logging |
 | `--quiet` | boolean | `false` | Quiet mode (errors only) |
 | `--plugin-timeout` | number | `30000` | Max wait for plugin load (ms) — see [Plugin demo guide](/guides/plugin-demo) |

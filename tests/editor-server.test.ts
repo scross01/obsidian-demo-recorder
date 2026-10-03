@@ -618,6 +618,31 @@ describe('editor server open screen (plan 037)', () => {
     expect(notDir.status).toBe(400);
   });
 
+  it('GET /api/browse: isScript requires a demo-script import header (plan 043)', async () => {
+    const fx = makeFixture();
+    // A plain TypeScript file with no package import → inert.
+    fs.writeFileSync(path.join(fx.root, 'plain.ts'), 'export const x = 1;\n');
+    // The specifier only after the 4 KB probe window → inert ('// pad\n' × 1000 ≈ 7 KB).
+    fs.writeFileSync(
+      path.join(fx.root, 'late.ts'),
+      `${'// pad\n'.repeat(1000)}import { defineScript } from 'obsidian-demo-recorder';\n`,
+    );
+    fs.writeFileSync(path.join(fx.root, 'notes.md'), '# notes');
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+    });
+    const body = (await (await fetch(`${base(s)}/api/browse`)).json()) as {
+      entries: Array<{ name: string; isScript: boolean }>;
+    };
+    const byName = Object.fromEntries(body.entries.map((e) => [e.name, e]));
+    expect(byName['demo.ts']?.isScript).toBe(true); // real import header
+    expect(byName['plain.ts']?.isScript).toBe(false);
+    expect(byName['late.ts']?.isScript).toBe(false);
+    expect(byName['notes.md']?.isScript).toBe(false);
+  });
+
   it('POST /api/open: loads through the standard path; state carries the model', async () => {
     const fx = makeFixture();
     const s = await start({
@@ -723,6 +748,116 @@ describe('editor server open screen (plan 037)', () => {
     // 400: dir must exist.
     const badDir = await postJson(s, '/api/new', { dir: path.join(fx.root, 'nope'), id: 'ok' });
     expect(badDir.status).toBe(400);
+  });
+
+  it('POST /api/close: clears the script, resets outputDir, preserves recents (plan 044)', async () => {
+    const fx = makeFixture();
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => model(),
+    });
+    expect((await postJson(s, '/api/open', { path: fx.scriptPath })).status).toBe(200);
+
+    const res = await postJson(s, '/api/close', {});
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { ok: boolean }).ok).toBe(true);
+
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: unknown;
+      scriptError?: string;
+      outputDir: string;
+      recents: Array<{ path: string }>;
+    };
+    expect(state.script).toBeNull();
+    expect(state.scriptError).toBeUndefined();
+    // outputDir is back to the default root, not the closed project's dir —
+    // stills serving falls back to it when no script is loaded.
+    expect(state.outputDir).toBe(path.join(fx.root, 'output'));
+    expect(state.recents.map((r) => r.path)).toEqual([fx.scriptPath]);
+
+    // Re-open after close works (the whole point: a different project next).
+    expect((await postJson(s, '/api/open', { path: fx.scriptPath })).status).toBe(200);
+  });
+
+  it('POST /api/close: 400 with no script loaded; a lossy script closes fine (plan 044)', async () => {
+    const fx = makeFixture(MACRO_SCRIPT);
+    const s = await start({
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      loadScriptFn: () => model(),
+    });
+    const bare = await postJson(s, '/api/close', {});
+    expect(bare.status).toBe(400);
+    expect(((await bare.json()) as { error: string }).error).toContain('no script loaded');
+
+    // A lossy (read-only) script loads and closes — its only exit before
+    // plan 044 was killing the CLI.
+    expect((await postJson(s, '/api/open', { path: fx.scriptPath })).status).toBe(200);
+    const lossyState = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: { lossy: boolean } | null;
+    };
+    expect(lossyState.script?.lossy).toBe(true);
+    expect((await postJson(s, '/api/close', {})).status).toBe(200);
+  });
+
+  it('POST /api/record { preview } spawns --preview, never --stills (plan 047)', async () => {
+    const fx = makeFixture();
+    const argsSeen: string[][] = [];
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recordCommand: (args, cwd) => {
+        argsSeen.push([...args]);
+        return spawn(process.execPath, ['-e', ''], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      },
+    });
+    const res = await postJson(s, '/api/record', { preview: true });
+    expect(res.status).toBe(200);
+    expect(argsSeen[0]).toContain('--preview');
+    expect(argsSeen[0]).not.toContain('--stills');
+
+    // Let the first fake run's exit land before requesting another — the
+    // server enforces one run at a time.
+    await new Promise((r) => setTimeout(r, 500));
+
+    // Preview beats stills when both are requested (most reduced mode wins).
+    const both = await postJson(s, '/api/record', { preview: true, stills: true });
+    expect(both.status).toBe(200);
+    expect(argsSeen[1]).toContain('--preview');
+    expect(argsSeen[1]).not.toContain('--stills');
+  });
+
+  it('POST /api/close while a run is active → 409, run untouched (plan 044)', async () => {    const fx = makeFixture();
+    // A recorder that runs until killed (same fake as the /api/stop test).
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recordCommand: (_args, cwd) =>
+        spawn(process.execPath, ['-e', 'console.log("started"); setInterval(() => {}, 100);'], {
+          cwd,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+    });
+    const first = await fetch(`${base(s)}/api/record`, { method: 'POST', body: '{}' });
+    expect(first.status).toBe(200);
+
+    const close = await postJson(s, '/api/close', {});
+    expect(close.status).toBe(409);
+    expect(((await close.json()) as { error: string }).error).toContain('run is in progress');
+
+    // The script survives the refused close; stopping the run clears the way.
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: unknown;
+    };
+    expect(state.script).not.toBeNull();
+    expect((await fetch(`${base(s)}/api/stop`, { method: 'POST' })).status).toBe(200);
   });
 
   it('recents: recorded on open, deduped, capped at 10, persisted across restarts', async () => {

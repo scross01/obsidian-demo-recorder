@@ -39,6 +39,7 @@ const saveBanner = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const saveErrors = ref<string[] | null>(null);
 const reloadDialog = ref(false);
+const closeDialog = ref(false);
 
 const loadedModelJson = ref<string>('null');
 const scriptHash = ref<string | null>(null);
@@ -163,11 +164,11 @@ function discardLocalEdits(): void {
   })();
 }
 
-async function startRecord(stills = false): Promise<void> {
+async function startRecord(stills = false, preview = false): Promise<void> {
   if (!state.value?.script || running.value) return;
   runError.value = null;
   try {
-    const { run } = await api.record(stills);
+    const { run } = await api.record({ stills, preview });
     running.value = true;
     logLines.value = [];
     tab.value = 'runs';
@@ -217,6 +218,39 @@ async function onOpened(): Promise<void> {
   await refreshRuns();
   loadStore();
 }
+
+/**
+ * Close the loaded script and return to the open screen (plan 044) — the
+ * server keeps running, so a different project can load without restarting
+ * the CLI. Unsaved changes prompt first; the server refuses while a run is
+ * active, so stay quiet while `running`.
+ */
+function closeScript(): void {
+  if (!state.value?.script || running.value) return;
+  if (dirty.value) {
+    closeDialog.value = true;
+    return;
+  }
+  void doClose();
+}
+
+async function doClose(): Promise<void> {
+  closeDialog.value = false;
+  saveBanner.value = null;
+  saveError.value = null;
+  saveErrors.value = null;
+  try {
+    await api.close();
+    selection.value = null;
+    playheadMs.value = 0;
+    tab.value = 'timeline';
+    state.value = await api.state();
+    await refreshRuns();
+    loadStore(); // script is now null — OpenScreen renders
+  } catch (e) {
+    saveError.value = (e as Error).message;
+  }
+}
 </script>
 
 <template>
@@ -231,6 +265,8 @@ async function onOpened(): Promise<void> {
       :saving="saving"
       @record="startRecord(false)"
       @save="save"
+      @close="closeScript"
+      @preview="startRecord(false, true)"
     />
 
     <nav class="tabs">
@@ -314,6 +350,7 @@ async function onOpened(): Promise<void> {
           :running="running"
           @scrub="onScrub"
           @record="startRecord(false)"
+          @preview="startRecord(false, true)"
         />
       </main>
 
@@ -331,6 +368,16 @@ async function onOpened(): Promise<void> {
           <button class="btn" @click="reloadDialog = false">Keep editing</button>
           <button class="btn primary" @click="reloadFromDisk">Reload from disk</button>
           <button class="btn" @click="discardLocalEdits">Discard my edits</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="closeDialog" class="dialog-backdrop">
+      <div class="dialog">
+        <h3>Close without saving?</h3>
+        <p>This script has unsaved changes.</p>
+        <div class="dialog-actions">
+          <button class="btn" @click="closeDialog = false">Keep editing</button>
+          <button class="btn primary" @click="doClose">Discard and close</button>
         </div>
       </div>
     </div>

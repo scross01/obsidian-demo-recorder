@@ -664,6 +664,48 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(fs.existsSync(stillsCache())).toBe(false); // video runs never touch it
   });
 
+  // ── Plan 047: preview mode — the full rehearsal, zero capture ────────────
+
+  it('--preview: launch + scenes + cards run, but no screencast, no render, no files (plan 047)', async () => {
+    const { launchObsidian, renderWithBackground } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...stillsScriptObj(),
+      titleCard: { text: 'Preview', duration: 2 },
+    } as never);
+    makePageWriteScreenshots(); // even a screenshot-capable page must not capture in preview
+
+    await runRecord({ preview: true, screenshots: true });
+
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(runnerInstance.runScene).toHaveBeenCalledTimes(1);
+    expect(launchResult.startRecording).not.toHaveBeenCalled();
+    expect(renderWithBackground).not.toHaveBeenCalled();
+    // No output artifacts and no cache tiers touched by a preview run.
+    expect(fs.existsSync(outPath())).toBe(false);
+    expect(fs.existsSync(rawPath())).toBe(false);
+    expect(fs.existsSync(recCache())).toBe(false);
+    expect(fs.existsSync(renderCache())).toBe(false);
+    expect(fs.existsSync(stillsCache())).toBe(false);
+    // The rehearsal keeps cursor and overlays visible, and cannot capture —
+    // even with --screenshots passed (preview wins over capture flags).
+    const { SceneRunner } = await import('../src/runner.js');
+    const config = vi.mocked(SceneRunner).mock.calls.at(-1)![1] as {
+      showOverlays: boolean;
+      showCursor: boolean;
+      screenshots: boolean;
+      stillsOnly: boolean;
+    };
+    expect(config.showOverlays).toBe(true);
+    expect(config.showCursor).toBe(true);
+    expect(config.screenshots).toBe(false);
+    expect(config.stillsOnly).toBe(false);
+    // The rehearsal includes the cards: title card displayed and held.
+    expect(runnerInstance.displayTitleCard).toHaveBeenCalledTimes(1);
+    expect(runnerInstance.waitForTitleCard).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.join(outputDir, 'dashboard-view.png'))).toBe(false);
+  });
+
   it('duplicate screenshot ids fail fast with exit 1 naming the id', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);

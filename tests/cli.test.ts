@@ -26,6 +26,7 @@ describe('CLI', () => {
     expect(opts).toContain('--screenshots');
     expect(opts).toContain('--stills');
     expect(opts).toContain('--stills-scale');
+    expect(opts).toContain('--preview');
     expect(opts).toContain('--verbose');
     expect(opts).toContain('--plugin-timeout');
     expect(opts).toContain('--no-frame-duplication');

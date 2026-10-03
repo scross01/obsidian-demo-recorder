@@ -827,7 +827,11 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
   // Stills mode resolution (plan 030, Design decision 1): --stills wins over
   // script stills.mode (precedent: parseResolution — CLI beats script).
-  const stillsOnly = opts.stills === true || script.stills?.mode === 'only';
+  // Plan 047: --preview beats both — the most reduced capture mode wins.
+  // Preview runs the real pipeline (launch, actions, cursor/overlays, cards,
+  // real pacing) without any capture: no screencast, no stills, no encode.
+  const previewMode = opts.preview === true;
+  const stillsOnly = !previewMode && (opts.stills === true || script.stills?.mode === 'only');
   validateStills(script);
   const stillsScale = opts.stillsScale ? Number(opts.stillsScale) : (script.stills?.scale ?? 1);
 
@@ -840,24 +844,31 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   };
   const background = buildBackground(opts, padding);
 
-  const state = await computeCache(resolvedPath, scriptName, outputDir, opts, {
-    width,
-    height,
-    padding,
-    encode,
-  });
+  // Preview never reads or writes cache tiers and never short-circuits on a
+  // cache hit — a preview always runs.
+  let state: CacheState | null = null;
+  if (!previewMode) {
+    state = await computeCache(resolvedPath, scriptName, outputDir, opts, {
+      width,
+      height,
+      padding,
+      encode,
+    });
+  }
 
   let stillsState: StillsCacheState | null = null;
-  if (stillsOnly) {
+  if (previewMode) {
+    log('normal', '▶ Preview: no capture — video, stills, and caches are skipped');
+  } else if (stillsOnly) {
     // Stills-only runs use their own cache tier and never read the video
     // cache files (no cross-poisoning, plan 030 Design decision 6).
     stillsState = await computeStillsCache(resolvedPath, outputDir, opts, stillsOnly, stillsScale);
     if (await checkStillsCacheHit(stillsState, script, outputDir, log)) return;
   } else {
-    if (await checkFullCacheHit(state, outputPath, log)) return;
+    if (await checkFullCacheHit(state!, outputPath, log)) return;
     if (
       await checkPartialCacheHit(
-        state,
+        state!,
         Number(opts.fps),
         width,
         height,
@@ -891,7 +902,10 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         tmpUserData,
         width,
         height,
-        rawPath: state.rawPath,
+        // Same recipe as computeCache's rawPath (plan 047: preview never runs
+        // computeCache, but the launch config wants the path — it is never
+        // written because startRecording() is never called).
+        rawPath: state?.rawPath ?? path.join(outputDir, `${scriptName}.raw.mp4`),
         logLevel,
         encode,
       }),
@@ -920,9 +934,10 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       // cursor, ripple, or keyboard annotation is injected, so no still can
       // bake them in. (Note: an explicit `cursor-show`/`overlay-show` in the
       // script cannot surface here either — the DOM is never injected.)
+      // Preview keeps cursor and overlays — watching them is the point.
       showOverlays: stillsOnly ? false : opts.overlay !== false,
       showCursor: stillsOnly ? false : opts.cursor !== false,
-      screenshots: opts.screenshots || false,
+      screenshots: previewMode ? false : opts.screenshots || false,
       logLevel,
       actionDelay: Number(opts.actionDelay ?? 300),
       sceneDelay: Number(opts.sceneDelay ?? 1000),
@@ -937,22 +952,29 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     await runner.init();
 
     if (!stillsOnly) {
-      // If the script has a title card, inject it into the DOM and wait for
-      // the browser to paint it before starting the screencast.
+      // If the script has a title card, inject it into the DOM. Video mode
+      // waits for the browser to paint it before starting the screencast
+      // (the recording captures the demo, not the paint); preview holds the
+      // card below without any capture.
       if (script.titleCard) {
         await runner.displayTitleCard(script.titleCard);
-        await page.waitForTimeout(200);
+        if (!previewMode) {
+          await page.waitForTimeout(200);
+          // Start the screencast
+          await launchResult.startRecording();
+        }
+      } else if (!previewMode) {
+        // Start the screencast
+        await launchResult.startRecording();
       }
-
-      // Start the screencast
-      await launchResult.startRecording();
     }
 
     const startTime = Date.now();
 
     if (!stillsOnly && script.titleCard) {
       // Hold the title card for its configured duration (removal happens here —
-      // the element was painted before the screencast started).
+      // in video mode the element was painted before the screencast started;
+      // in preview there is no capture, the hold is the rehearsal).
       await runner.waitForTitleCard(script.titleCard);
     }
 
@@ -972,11 +994,13 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     await cleanup?.();
     cleanup = undefined;
 
-    if (stillsOnly && stillsState) {
+    if (previewMode) {
+      // Nothing to write: no raw capture to render, no caches to record.
+    } else if (stillsOnly && stillsState) {
       await writeStillsCache(stillsState);
     } else if (!stillsOnly) {
       await renderOutput(
-        state,
+        state!,
         background,
         encode,
         Number(opts.fps),
@@ -985,14 +1009,15 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         outputPath,
         log,
       );
-      await writeCache(state);
+      await writeCache(state!);
     }
 
     // Stills manifest (plan 032): written for both stills-only and combined
     // (video + screenshot) runs whenever the runner captured anything. A video
     // run with no screenshot actions writes nothing, and cache-hit
     // short-circuits above never reach this line — the existing manifest
-    // remains the live record.
+    // remains the live record. (Preview never captures: screenshots are
+    // forced off, so no manifest.)
     if (runner.captures.length > 0) {
       await writeStillsManifest(script, resolvedPath, outputDir, runner.captures, log);
     }
@@ -1001,8 +1026,9 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     // --partial is a video concept (the raw.mp4 salvage path); stills-only
     // mode has no raw capture, so it is ignored there (plan 030 Design
     // decision 4) rather than pointing at a file that will never exist.
-    if (opts.partial && !stillsOnly) {
-      console.log(`📁 Partial recording may be available: ${relPath(state.rawPath)}`);
+    // Preview has no raw capture either (plan 047).
+    if (opts.partial && !stillsOnly && !previewMode) {
+      console.log(`📁 Partial recording may be available: ${relPath(state!.rawPath)}`);
       console.log(`   (the final .mp4 is produced only after a successful run)`);
     }
     process.exitCode = 1;

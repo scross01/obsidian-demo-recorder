@@ -33,6 +33,10 @@ program
   .option('--screenshots', 'Save scene screenshots')
   .option('--stills', 'Stills-only mode: capture screenshots without video (no ffmpeg)')
   .option(
+    '--preview',
+    'Preview mode: run the script against real Obsidian with cursor and overlays, but no capture (no video, no stills)',
+  )
+  .option(
     '--stills-scale <n>',
     'Device scale factor for stills (overrides script stills.scale; default 1)',
   )

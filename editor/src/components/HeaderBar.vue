@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { X } from 'lucide-vue-next';
 import type { EditorState } from '../api';
 import { secondsLabel } from '../timeline';
 
@@ -13,7 +14,7 @@ const props = defineProps<{
   saving: boolean;
 }>();
 
-const emit = defineEmits<{ record: []; save: [] }>();
+const emit = defineEmits<{ record: []; save: []; close: []; preview: [] }>();
 
 const scriptName = computed(() =>
   props.state?.script ? props.state.script.scriptPath.split('/').pop() : null,
@@ -39,6 +40,15 @@ const modeLabel = computed(() => {
       {{ scriptName }}<span class="sep">·</span>{{ modeLabel }}
       <span v-if="editable && dirty" class="dirty-dot" title="Unsaved changes" />
     </span>
+    <button
+      v-if="state?.script"
+      class="btn-close"
+      :disabled="running"
+      title="Close this script — back to the open screen"
+      @click="emit('close')"
+    >
+      <X :size="12" :stroke-width="2" />
+    </button>
     <span class="header-spacer" />
     <span v-if="state?.script" class="totals">
       <b>TOTAL</b> {{ secondsLabel(totalMs) }} <span v-if="dims">· {{ dims }}</span>
@@ -51,6 +61,14 @@ const modeLabel = computed(() => {
       @click="emit('save')"
     >
       {{ saving ? 'SAVING…' : 'SAVE' }}
+    </button>
+    <button
+      class="btn-preview"
+      :disabled="!state?.script || running"
+      title="Preview this script — runs against real Obsidian with cursor, overlays, and cards, but no capture"
+      @click="emit('preview')"
+    >
+      PREVIEW
     </button>
     <button
       class="btn-record"

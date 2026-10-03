@@ -13,7 +13,7 @@ This starts a localhost-only web server (default `http://127.0.0.1:9345`) and op
 `obsidian-demo-recorder editor` works with no script argument. The browser opens on the **open screen** with three ways forward:
 
 - **Recents** — the last ten scripts you opened, most recent first (persisted in `~/.obsidian-demo-recorder/editor.json`, deduped by path).
-- **Browse** — a read-only, one-directory-at-a-time filesystem listing starting at the server's working directory. Directories are clickable (breadcrumb and ↑ up to navigate), `.ts` files get an **Open** button, other files are inert.
+- **Browse** — a read-only, one-directory-at-a-time filesystem listing starting at the server's working directory. Directories are clickable (breadcrumb and an up button to navigate), `.ts` files that import from `obsidian-demo-recorder` get an **Open** button, other files are inert.
 - **New script** — pick a directory, type a kebab-case id, and **CREATE** writes `<id>.demo.ts` from the quick-start template and opens it. Existing files are never overwritten.
 
 All three land on the same timeline UI as a CLI-launched script, and opened scripts go through the same loader — a lossy (macro-using) script opens as a read-only preview exactly as it would otherwise.
@@ -32,13 +32,17 @@ The editor UI is bundled into `dist/editor/`. `npm run build` chains both builds
 
 ### Timeline
 
-The default view. A track per scene (plus a **Titles** track when the script has a title or end card, and one **overlay track** when the script shows keyboard overlays):
+The default view. A row per scene — each on its **own scene-relative timeline starting at 0**, so identical action prefixes align vertically across rows — plus a **Titles** row when the script has a title or end card (the one row on absolute program time, alongside the ruler and the transport timecode):
 
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
+- Keyboard-overlay clips render inside their scene row at their scene-relative time.
 - Waits and dead time (scene holds + inter-scene gaps) render hatched.
 - Click a clip to edit its action in the right-hand inspector (see [Authoring](#authoring)).
-- The amber playhead scrubs with the pointer; the bottom-center transport jumps to the start/end and shows the timecode.
+- The amber playhead scrubs with the pointer — dragging inside a scene row scrubs that scene's axis; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
+
+- **Close** — the header's close control returns to the open screen without restarting the CLI; unsaved changes prompt a confirm, an active run must be stopped first, and read-only (lossy) scripts can be closed too.
+- **Preview** — beside RECORD in the header bar and the transport: runs the script against real Obsidian with cursor, overlays, and title cards at real pacing, but no capture (`record --preview`). Preview works on read-only scripts too, streams its log into the Runs view, and leaves no output artifacts.
 
 Scripts that aren't pure data — macros, helper functions, template literals, spreads, any identifier reference in the `defineScript({...})` literal — load as a **read-only preview** with a banner naming the first offending line. Recording still works, and the save path refuses them server-side too: the editor never writes a script it could not load back identically.
 
@@ -61,9 +65,9 @@ The 320px inspector shows a schema-driven form for whatever is selected — a cl
 ### Drag to arrange
 
 - **Clips** drag horizontally to reorder within a scene track, and across scene tracks to move between scenes.
-- **Scenes** reorder by dragging their track headers vertically (grip handle).
+- **Scenes** reorder by dragging their track-header rows up and down — anywhere on the row starts a drag (the grip is the affordance); the row's buttons keep working.
 - **Clip edges retime**: drag a clip's right edge to change its time-bearing field (`wait.ms`, `delay`, `timeout`, `duration`) with a live mono readout; drags snap to the toggleable **1 s grid**. Card edges retime the card duration.
-- The inspector's ↑/↓ and ⇧↑/⇧↓ buttons move a clip within and across tracks (keyboard-accessible equivalents).
+- The inspector's move buttons (single chevron = within track, double chevron = across scenes) relocate a clip; they are real buttons, so they are keyboard-accessible.
 - **+ act** appends an action to a scene; **+ add scene** appends a scene; duplicate/delete live in the inspector. Duplicated screenshots get a unique kebab-case `-copy` id — the same stable-id rules `record` enforces.
 
 ### Saving
