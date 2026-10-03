@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { ArrowUp, File, FileCode, Folder } from 'lucide-vue-next';
 import { api, ApiError, type BrowseResult, type RecentEntry } from '../api';
 
 /**
@@ -133,7 +134,8 @@ function relativeTime(iso: string): string {
             title="Parent directory"
             @click="cd(browse.parent)"
           >
-            ↑ up
+            <ArrowUp :size="12" :stroke-width="2" />
+            up
           </button>
           <template v-for="(c, i) in crumbs" :key="c.path">
             <span v-if="i" class="crumb-sep">/</span>
@@ -147,15 +149,15 @@ function relativeTime(iso: string): string {
         <ul v-else class="open-list">
           <li v-for="e in browse.entries" :key="e.path">
             <button v-if="e.isDir" class="entry dir" @click="cd(e.path)">
-              <span class="glyph">▸</span>
+              <span class="glyph"><Folder :size="12" :stroke-width="2" /></span>
               <span class="name">{{ e.name }}</span>
             </button>
             <span v-else-if="!e.isScript" class="entry inert">
-              <span class="glyph">·</span>
+              <span class="glyph"><File :size="12" :stroke-width="2" /></span>
               <span class="name">{{ e.name }}</span>
             </span>
             <span v-else class="entry script">
-              <span class="glyph">▸</span>
+              <span class="glyph"><FileCode :size="12" :stroke-width="2" /></span>
               <span class="mono name">{{ e.name }}</span>
               <button class="open-btn" :disabled="openingPath !== null" @click="open(e.path)">
                 {{ openingPath === e.path ? 'OPENING…' : 'OPEN' }}

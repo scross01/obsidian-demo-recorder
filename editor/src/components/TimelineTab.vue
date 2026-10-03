@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Sortable from 'sortablejs';
 import type { VideoScript } from '../../../src/types.js';
-import { buildTimeline, type Clip, timecode } from '../timeline';
+import { buildTimeline, type Clip, type Track, timecode } from '../timeline';
+import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
 
 const PX_PER_SEC = 106;
@@ -40,11 +41,29 @@ const ticks = computed(() => {
   return out;
 });
 
-function clipStyle(clip: Clip): Record<string, string> {
+function clipStyle(clip: Clip, track: Track): Record<string, string> {
+  // Plan 045: scene rows run on scene-relative timelines — position each clip
+  // against its row's own origin. The Titles row (startMs 0) stays absolute.
   return {
-    left: `${(clip.startMs / 1000) * PX_PER_SEC}px`,
+    left: `${((clip.startMs - track.startMs) / 1000) * PX_PER_SEC}px`,
     width: `${Math.max((clip.durationMs / 1000) * PX_PER_SEC, 36)}px`,
   };
+}
+
+/** Absolute end of a row's content, in ms (its last clip's end). */
+function rowEndMs(track: Track): number {
+  return track.clips.reduce((max, c) => Math.max(max, c.startMs + c.durationMs), track.startMs);
+}
+
+/**
+ * Playhead offset within a row's own axis, or null when the playhead sits
+ * outside the row (scene rows only light up while the playhead is inside
+ * their span). Non-scene rows are the program axis — always show.
+ */
+function rowPlayheadMs(track: Track): number | null {
+  if (!track.id.startsWith('scene:')) return props.playheadMs;
+  const rel = props.playheadMs - track.startMs;
+  return rel >= 0 && rel < rowEndMs(track) - track.startMs ? rel : null;
 }
 
 function onClipClick(clip: Clip): void {
@@ -157,14 +176,18 @@ function initSortables(): void {
     }
   }
 
-  // Scenes reorder by dragging their track headers vertically.
+  // Scenes reorder by dragging anywhere on their track header (plan 046 —
+  // the grip is an affordance, not the only handle). Interactive children
+  // keep their clicks: Sortable must not start a drag from a press on a
+  // button.
   const headers = headersEl.value;
   if (headers) {
     sortables.push(
       new Sortable(headers, {
         group: 'scenes',
         animation: 120,
-        handle: '.scene-grip',
+        filter: 'button, input, textarea, select',
+        preventOnFilter: false,
         draggable: '.track-header[data-scene-index]',
         onEnd: (evt) => {
           const order = Array.from(headers.querySelectorAll<HTMLElement>('[data-scene-index]')).map(
@@ -316,11 +339,26 @@ function hasRetime(clip: Clip): boolean {
 
 // ── Scrub: pointer down anywhere on the timeline body drags the playhead ──
 
-let scrubbing = false;
+// The row the scrub started in — scene rows map the pointer to their own
+// scene-relative axis (plan 045); null means the program axis (ruler, cards
+// row, or bare body).
+let scrubRow: HTMLElement | null = null;
 
-function scrubTo(clientX: number): void {
+function scrubTo(clientX: number, row: HTMLElement | null): void {
   const el = bodyEl.value;
   if (!el) return;
+  if (row && row.dataset.sceneIndex !== undefined) {
+    const track = built.value.tracks.find(
+      (t) => t.id === `scene:${row.dataset.sceneIndex}`,
+    );
+    if (track) {
+      const rect = row.getBoundingClientRect();
+      const relMs = ((clientX - rect.left) / PX_PER_SEC) * 1000;
+      const clamped = Math.max(0, Math.min(relMs, rowEndMs(track) - track.startMs));
+      emit('scrub', track.startMs + clamped);
+      return;
+    }
+  }
   const rect = el.getBoundingClientRect();
   const ms = ((clientX - rect.left) / PX_PER_SEC) * 1000;
   emit('scrub', Math.max(0, Math.min(ms, contentMs.value)));
@@ -331,15 +369,15 @@ function onPointerDown(e: PointerEvent): void {
   // dragover targets under the real pointer — a scrub capture here would
   // retarget every event to the source clip and strand the drag.
   if ((e.target as HTMLElement).closest('.clip')) return;
-  scrubbing = true;
-  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-  scrubTo(e.clientX);
+  scrubRow = (e.target as HTMLElement).closest<HTMLElement>('.track-body');
+  scrubRow?.setPointerCapture?.(e.pointerId);
+  scrubTo(e.clientX, scrubRow);
 }
 function onPointerMove(e: PointerEvent): void {
-  if (scrubbing) scrubTo(e.clientX);
+  if (scrubRow) scrubTo(e.clientX, scrubRow);
 }
 function onPointerUp(): void {
-  scrubbing = false;
+  scrubRow = null;
 }
 </script>
 
@@ -408,7 +446,7 @@ function onPointerUp(): void {
         </div>
 
         <div
-          v-for="track in built.tracks"
+          v-for="(track, trackIndex) in built.tracks"
           :key="track.id"
           class="track-body"
           :class="{ 'is-scene-track': track.id.startsWith('scene:') }"
@@ -427,10 +465,10 @@ function onPointerUp(): void {
               'is-action': clip.kind === 'action',
             }"
             :data-action-index="clip.actionIndex"
-            :style="clipStyle(clip)"
+            :style="clipStyle(clip, track)"
             @click.stop="onClipClick(clip)"
           >
-            <div class="glyph">{{ clip.glyph }}</div>
+            <div class="glyph"><component :is="clipIcon(clip)" :size="13" :stroke-width="2" /></div>
             <div class="label">{{ clip.label }}</div>
             <div class="dur">{{ timecode(clip.durationMs) }}</div>
             <span
@@ -442,10 +480,16 @@ function onPointerUp(): void {
               @pointerup="onRetimeUp"
             />
           </div>
-        </div>
 
-        <div class="playhead" :style="{ left: `${(playheadMs / 1000) * PX_PER_SEC}px` }">
-          <span class="flag">{{ timecode(playheadMs) }}</span>
+          <!-- Plan 045: each row draws its own playhead segment on its own
+               axis; the timecode flag rides the first row (program axis). -->
+          <div
+            v-if="rowPlayheadMs(track) !== null"
+            class="playhead"
+            :style="{ left: `${((rowPlayheadMs(track) as number) / 1000) * PX_PER_SEC}px` }"
+          >
+            <span v-if="trackIndex === 0" class="flag">{{ timecode(playheadMs) }}</span>
+          </div>
         </div>
       </div>
     </div>

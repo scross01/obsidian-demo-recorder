@@ -13,7 +13,6 @@ export interface Clip {
   id: string;
   startMs: number;
   durationMs: number;
-  glyph: string;
   label: string;
   kind: 'card' | 'action' | 'dead' | 'overlay';
   hatched: boolean;
@@ -26,15 +25,19 @@ export interface Track {
   id: string;
   name: string;
   sub: string;
+  /** Absolute-time origin of this row's x-axis, in ms. Scene rows run on
+   *  scene-relative timelines (plan 045): the view subtracts this when
+   *  positioning clips. The Titles row is the program row — startMs 0. */
+  startMs: number;
   clips: Clip[];
 }
 
-/** Split an ACTION_SUMMARY line into its leading glyph and the rest. */
-function splitSummary(action: Action): { glyph: string; label: string } {
+/** Strip the ACTION_SUMMARY line's leading glyph — clip labels carry text only;
+ *  the timeline draws its own Lucide icons from the action type (action-icons.ts). */
+function summaryLabel(action: Action): string {
   const summary = formatActionSummary(action);
-  const match = summary.match(/^(\S+)\s+(.*)$/);
-  if (!match) return { glyph: '▸', label: summary };
-  return { glyph: match[1], label: match[2] };
+  const match = summary.match(/^\S+\s+(.*)$/);
+  return match ? match[1] : summary;
 }
 
 export interface BuiltTimeline {
@@ -57,7 +60,6 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
       id: 'card:title',
       startMs: 0,
       durationMs: titleMs,
-      glyph: '🎬',
       label: `Title card — "${model.titleCard.text}"`,
       kind: 'card',
       hatched: false,
@@ -69,20 +71,25 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
     scenesStart = titleMs;
   }
 
-  const overlayClips: Clip[] = [];
   let scenesEnd = scenesStart;
 
   model.scenes.forEach((scene, sceneIndex) => {
     const clips: Clip[] = [];
+    const trackStartMs = scenesStart;
     let t = scenesStart;
     scene.actions.forEach((action, actionIndex) => {
       const durationMs = estimateActionMs(action);
+      const isWaitish = action.type === 'wait' || action.type === 'wait-for';
       if (action.type === 'overlay-show') {
-        overlayClips.push({
+        // Plan 045: overlays render inside their scene row — one clip per
+        // overlay-show, at the same start/clock position any action clip
+        // would take (estimateActionMs drives the row's clock for every
+        // action, so removing the old overlays track leaves totalMs byte-
+        // identical).
+        clips.push({
           id: `overlay:${sceneIndex}:${actionIndex}`,
           startMs: t,
-          durationMs: (action.duration ?? 2000) * 1,
-          glyph: '🏷',
+          durationMs,
           label: `key-overlay — ${action.text}`,
           kind: 'overlay',
           hatched: false,
@@ -90,21 +97,19 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
           actionIndex,
           action,
         });
+      } else {
+        clips.push({
+          id: `a:${sceneIndex}:${actionIndex}`,
+          startMs: t,
+          durationMs,
+          label: summaryLabel(action),
+          kind: 'action',
+          hatched: isWaitish,
+          sceneIndex,
+          actionIndex,
+          action,
+        });
       }
-      const { glyph, label } = splitSummary(action);
-      const isWaitish = action.type === 'wait' || action.type === 'wait-for';
-      clips.push({
-        id: `a:${sceneIndex}:${actionIndex}`,
-        startMs: t,
-        durationMs,
-        glyph,
-        label,
-        kind: 'action',
-        hatched: isWaitish,
-        sceneIndex,
-        actionIndex,
-        action,
-      });
       t += durationMs;
     });
 
@@ -115,7 +120,6 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
         id: `dead:${sceneIndex}`,
         startMs: t,
         durationMs: deadMs,
-        glyph: '💤',
         label: scene.duration ? `hold ${scene.duration}s + gap` : 'scene gap',
         kind: 'dead',
         hatched: true,
@@ -131,20 +135,12 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
       id: `scene:${sceneIndex}`,
       name: `SC ${sceneIndex + 1} · ${scene.name}`,
       sub: `${sceneSeconds}s · ${scene.actions.length} actions`,
+      startMs: trackStartMs,
       clips,
     });
     scenesStart = t;
     scenesEnd = t;
   });
-
-  if (overlayClips.length > 0) {
-    tracks.push({
-      id: 'overlays',
-      name: 'Overlays',
-      sub: 'keyboard annotation',
-      clips: overlayClips,
-    });
-  }
 
   if (titleClips.length > 0 || (model.endCard?.duration ?? 0) > 0) {
     if (model.endCard && (model.endCard.duration ?? 0) > 0) {
@@ -152,7 +148,6 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
         id: 'card:end',
         startMs: scenesEnd,
         durationMs: (model.endCard.duration ?? 0) * 1000,
-        glyph: '🎬',
         label: `End card — "${model.endCard.text}"`,
         kind: 'card',
         hatched: false,
@@ -166,6 +161,7 @@ export function buildTimeline(model: VideoScript): BuiltTimeline {
       id: 'cards',
       name: 'Titles',
       sub: `card · ${cardsSeconds}s`,
+      startMs: 0,
       clips: titleClips,
     });
     cursor = Math.max(cursor, scenesEnd + (model.endCard?.duration ?? 0) * 1000);

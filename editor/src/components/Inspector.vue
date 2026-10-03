@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ChevronsDown,
+  ChevronsUp,
+  X,
+} from 'lucide-vue-next';
 import { estimateActionMs } from '../../../src/action-duration.js';
 import {
   ACTION_FIELDS,
@@ -427,7 +435,9 @@ function onVaultContent(i: number, value: string): void {
       <div v-if="unknownKeys.length" class="unknown-drawer">
         <button class="drawer-toggle" @click="unknownDrawerOpen = !unknownDrawerOpen">
           unknown keys ({{ unknownKeys.length }}) — {{ unacceptedUnknown.length }} block save
-          <span class="chev">{{ unknownDrawerOpen ? '▾' : '▸' }}</span>
+          <span class="chev">
+            <component :is="unknownDrawerOpen ? ChevronDown : ChevronRight" :size="12" :stroke-width="2" />
+          </span>
         </button>
         <div v-if="unknownDrawerOpen" class="drawer-body">
           <div v-for="entry in unknownKeys" :key="entry.key" class="unknown-entry">
@@ -451,35 +461,35 @@ function onVaultContent(i: number, value: string): void {
       <div v-if="sel?.kind === 'action'" class="op-row">
         <button
           class="btn-mini"
-          title="Move up in track (↑)"
+          title="Move up in track"
           :disabled="sel.actionIndex === 0"
           @click="moveWithin(-1)"
         >
-          ↑
+          <ChevronUp :size="12" :stroke-width="2" />
         </button>
         <button
           class="btn-mini"
-          title="Move down in track (↓)"
+          title="Move down in track"
           :disabled="sel.actionIndex >= store.scene(sel.sceneIndex).actions.length - 1"
           @click="moveWithin(1)"
         >
-          ↓
+          <ChevronDown :size="12" :stroke-width="2" />
         </button>
         <button
           class="btn-mini"
-          title="Move to previous scene (⇧↑)"
+          title="Move to previous scene"
           :disabled="sel.sceneIndex === 0"
           @click="moveAcross(-1)"
         >
-          ⇧↑
+          <ChevronsUp :size="12" :stroke-width="2" />
         </button>
         <button
           class="btn-mini"
-          title="Move to next scene (⇧↓)"
+          title="Move to next scene"
           :disabled="sel.sceneIndex >= store.model.scenes.length - 1"
           @click="moveAcross(1)"
         >
-          ⇧↓
+          <ChevronsDown :size="12" :stroke-width="2" />
         </button>
         <span class="op-spacer" />
         <button class="btn-mini" @click="duplicate">duplicate</button>
@@ -516,7 +526,9 @@ function onVaultContent(i: number, value: string): void {
               :value="file.path"
               @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
             />
-            <button class="btn-mini danger" @click="store.removeVaultFile(i)">×</button>
+            <button class="btn-mini danger" title="Remove vault file" @click="store.removeVaultFile(i)">
+              <X :size="12" :stroke-width="2" />
+            </button>
           </div>
           <textarea
             rows="3"

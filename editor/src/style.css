@@ -146,6 +146,31 @@ input:disabled {
   background: var(--amber);
 }
 
+/* Plan 047: PREVIEW — same footprint as RECORD, neutral outline (violet is
+   reserved for Record). */
+.btn-preview {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-dim);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 6px 14px;
+  white-space: nowrap;
+}
+
+.btn-preview:not(:disabled):hover {
+  border-color: var(--ink-faint);
+  color: var(--ink);
+}
+
+.btn-preview:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ── Tab strip ───────────────────────────────────────────────────────── */
 
 .tabs {
@@ -254,6 +279,23 @@ input:disabled {
   height: 72px;
 }
 
+/* Plan 046: the whole header row is a scene drag handle — the grip span is
+   the affordance, not the only target. user-select: none keeps the browser's
+   text-selection gesture from claiming the press (the same reason .clip has
+   it — without it a drag from the name text never reaches Sortable). */
+.track-header[data-scene-index] {
+  cursor: grab;
+  user-select: none;
+}
+
+.sortable-chosen {
+  cursor: grabbing;
+}
+
+.sortable-ghost {
+  opacity: 0.4;
+}
+
 .track-header .name {
   font-weight: 600;
   font-size: 12px;
@@ -327,7 +369,13 @@ input:disabled {
 }
 
 .clip .glyph {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  color: var(--ink-dim);
+}
+
+.clip .glyph svg {
+  display: block;
 }
 
 .clip .label {
@@ -488,8 +536,9 @@ input:disabled {
 
 .transport .skip,
 .transport .play {
+  display: inline-flex;
+  align-items: center;
   color: var(--ink-dim);
-  font-size: 15px;
   padding: 4px 6px;
 }
 
@@ -710,6 +759,28 @@ input:disabled {
   cursor: default;
 }
 
+/* Plan 044: close the loaded script, return to the open screen. Quiet
+   control beside the script name — the header's own tokens, not violet. */
+.btn-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  color: var(--ink-dim);
+}
+
+.btn-close:not(:disabled):hover {
+  border-color: var(--ink-faint);
+  color: var(--ink);
+}
+
+.btn-close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .tabs .snap-toggle {
   display: inline-flex;
   align-items: center;
@@ -801,6 +872,9 @@ input:disabled {
 }
 
 .btn-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 10.5px;
   padding: 2px 7px;
   border: 1px solid var(--hairline);
@@ -1175,6 +1249,9 @@ input.raw-err {
 }
 
 .crumb.up {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 1px solid var(--hairline);
   border-radius: 4px;
   padding: 1px 7px;
@@ -1208,8 +1285,9 @@ button.entry:hover .name {
 }
 
 .entry .glyph {
+  display: inline-flex;
+  align-items: center;
   color: var(--ink-faint);
-  font-size: 10px;
   width: 12px;
   flex-shrink: 0;
 }
