@@ -72,6 +72,12 @@ interface RunInfo {
   done: boolean;
   exitCode: number | null;
   artifacts: string[];
+  /** Spawn time (Date.now()) — media mtimes older than this predate the run. */
+  startedAt: number;
+  /** True when this run was spawned with `--preview` (plan 048 review fix).
+   *  A preview never writes media, so the exit handler must not report the
+   *  files an earlier real run left in the output directory. */
+  preview: boolean;
   child: ChildProcess | null;
   subscribers: Set<(event: unknown) => void>;
 }
@@ -154,13 +160,68 @@ function resolveInsideRoot(root: string, ...segments: string[]): string | null {
   return target;
 }
 
-/** Artifact paths worth reporting after a run: videos and the stills manifest. */
-function collectArtifacts(dir: string): string[] {
+/** Artifact paths worth reporting after a run: videos and the stills manifest,
+ *  filtered to files whose mtime is not older than `startedAt` (a run only
+ *  claims what was written during it — leftovers from an earlier recording
+ *  surface in /api/runs as `fromEarlierRun` media instead). */
+function collectArtifacts(dir: string, startedAt: number): string[] {
   try {
     return fs
       .readdirSync(dir)
       .filter((f) => /\.(mp4|webm|gif)$/.test(f) || f === 'manifest.json')
-      .map((f) => path.join(dir, f));
+      .map((f) => {
+        const filePath = path.join(dir, f);
+        try {
+          return fs.statSync(filePath).mtimeMs >= startedAt ? filePath : null;
+        } catch {
+          // Vanished between readdir and stat — claim it; the run just
+          // finished, so a media file in its output dir is most likely its
+          // own (and the safe failure mode is over-reporting, not silence).
+          return filePath;
+        }
+      })
+      .filter((f): f is string => f !== null);
+  } catch {
+    return [];
+  }
+}
+
+/** One media file as the runs list reports it: path, last-modified time, and
+ *  whether it predates the current run (i.e. an earlier recording wrote it).
+ *  Determinism note: the fresh/stale verdict uses the run's spawn time, not
+ *  the exit time, so artifacts written DURING the run are correctly fresh. */
+export interface MediaEntry {
+  file: string;
+  mtime: string;
+  fromEarlierRun: boolean;
+}
+
+/**
+ * Snapshot the media in `dir` with provenance: anything whose mtime predates
+ * `startedAt` was written before this run began — a preview never writes any,
+ * and a real run only claims files modified after it spawned.
+ */
+function collectMediaWithProvenance(dir: string, startedAt: number | null): MediaEntry[] {
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => /\.(mp4|webm|gif)$/.test(f))
+      .map((f) => {
+        const filePath = path.join(dir, f);
+        let mtimeMs = 0;
+        try {
+          mtimeMs = fs.statSync(filePath).mtimeMs;
+        } catch {
+          // Vanished between readdir and stat — report it with epoch mtime;
+          // it will read as stale, which is the safe direction.
+        }
+        return {
+          file: filePath,
+          mtime: new Date(mtimeMs).toISOString(),
+          fromEarlierRun: startedAt === null || mtimeMs < startedAt,
+        };
+      })
+      .sort((a, b) => a.file.localeCompare(b.file));
   } catch {
     return [];
   }
@@ -325,6 +386,8 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       done: false,
       exitCode: null,
       artifacts: [],
+      startedAt: Date.now(),
+      preview: opts.preview === true,
       child: null,
       subscribers: new Set(),
     };
@@ -362,8 +425,19 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     run.child.on('exit', (code) => {
       run.done = true;
       run.exitCode = code ?? 1;
-      run.artifacts = collectArtifacts(state.outputDir);
-      broadcast(run, { type: 'exit', code: run.exitCode, artifacts: run.artifacts });
+      // A preview run creates no media (no screencast, no stills, no manifest),
+      // so scanning the output directory would report whatever an earlier real
+      // run left there — the operator read that as the preview having written
+      // files. Preview exits with an empty artifact list instead.
+      run.artifacts = run.preview
+        ? []
+        : collectArtifacts(state.outputDir, run.startedAt);
+      broadcast(run, {
+        type: 'exit',
+        code: run.exitCode,
+        artifacts: run.artifacts,
+        preview: run.preview,
+      });
       for (const sub of run.subscribers) run.subscribers.delete(sub);
       if (activeRun === run) activeRun = null;
     });
@@ -475,12 +549,27 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     }
 
     // ── GET /api/runs ──────────────────────────────────────────────────
+    // Entries carry the media sitting in the output dir WITH provenance:
+    // each file whose mtime predates the current run (or the last run's
+    // spawn time) is flagged `fromEarlierRun`, so the UI can say "this was
+    // written by an earlier recording" instead of listing it silently.
     if (req.method === 'GET' && url.pathname === '/api/runs') {
-      const list: Array<{ run: string; manifest: unknown }> = [];
+      const list: Array<{ run: string; manifest: unknown; media: MediaEntry[] }> = [];
+      const push = (run: string, dir: string): void => {
+        // The most recent finished run sets the provenance baseline for the
+        // dir; with no run yet this session, everything reads as earlier.
+        const recent = [...runs.values()]
+          .filter((r) => r.done)
+          .sort((a, b) => b.startedAt - a.startedAt)[0];
+        list.push({
+          run,
+          manifest: readManifest(dir),
+          media: collectMediaWithProvenance(dir, recent?.startedAt ?? null),
+        });
+      };
       if (state.script) {
         // One output dir per script: its own run record.
-        const manifest = readManifest(state.outputDir);
-        list.push({ run: path.basename(state.outputDir), manifest });
+        push(path.basename(state.outputDir), state.outputDir);
       } else {
         // No script: list every output/<name>/manifest.json under output/.
         const root = state.outputDir;
@@ -495,8 +584,8 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
           // No output dir yet → empty list.
         }
         for (const name of entries) {
-          const manifest = readManifest(path.join(root, name));
-          if (manifest !== null) list.push({ run: name, manifest });
+          const dir = path.join(root, name);
+          if (readManifest(dir) !== null) push(name, dir);
         }
       }
       sendJson(res, 200, { runs: list });
@@ -711,7 +800,12 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       res.write('retry: 1000\n\n');
       for (const line of run.lines) write({ type: 'log', line });
       if (run.done) {
-        write({ type: 'exit', code: run.exitCode, artifacts: run.artifacts });
+        write({
+          type: 'exit',
+          code: run.exitCode,
+          artifacts: run.artifacts,
+          preview: run.preview,
+        });
         res.end();
         return;
       }

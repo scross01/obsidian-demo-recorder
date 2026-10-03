@@ -181,7 +181,11 @@ async function startRecord(stills = false, preview = false): Promise<void> {
         running.value = false;
         logLines.value.push(
           `— exited with code ${event.code}` +
-            (event.artifacts.length ? ` · artifacts: ${event.artifacts.join(', ')}` : ''),
+            (event.artifacts.length
+              ? ` · artifacts: ${event.artifacts.join(', ')}`
+              : event.preview
+                ? ' · no artifacts (preview)'
+                : ''),
         );
         eventSource?.close();
         eventSource = null;
@@ -338,6 +342,7 @@ async function doClose(): Promise<void> {
               :log-lines="logLines"
               :last-error="runError"
               @record="startRecord($event)"
+              @preview="startRecord(false, true)"
               @stop="stopRecord"
             />
           </template>

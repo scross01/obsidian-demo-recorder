@@ -50,8 +50,19 @@ export interface Summary {
   ffmpeg: string | null;
 }
 
+/** One media file in a run's output dir, with provenance: `fromEarlierRun`
+ *  means its mtime predates the most recent run — an earlier recording wrote
+ *  it (a preview never captures, so it can never be the current run's). */
+export interface MediaEntry {
+  file: string;
+  mtime: string;
+  fromEarlierRun: boolean;
+}
+
 export interface RunEntry {
   run: string;
+  /** Media files currently on disk in the run's output dir, with provenance. */
+  media?: MediaEntry[];
   manifest: {
     odrVersion?: string;
     generatedAt?: string;
@@ -83,7 +94,13 @@ export interface LogEvent {
 export interface ExitEvent {
   type: 'exit';
   code: number;
+  /** Files this run itself wrote (mtime ≥ spawn time); a preview is always
+   *  empty. Leftovers from an earlier recording are NOT included — the runs
+   *  list reports them as `fromEarlierRun` media instead. */
   artifacts: string[];
+  /** True when the run was a preview (no capture) — the UI says so instead of
+   *  implying the run produced artifacts. */
+  preview?: boolean;
 }
 
 export type RunEvent = LogEvent | ExitEvent;

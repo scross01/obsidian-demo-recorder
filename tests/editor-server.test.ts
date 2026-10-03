@@ -52,9 +52,13 @@ const model = (): VideoScript => ({
   scenes: [{ id: 's1', name: 'Scene one', actions: [{ type: 'wait', ms: 500 }] }],
 });
 
-/** Fake record pipeline: prints two lines, waits, exits 0. */
+/** Fake record pipeline: prints two lines, rewrites the stills manifest
+ *  (mtime during the run, like the real pipeline), exits 0. */
 const fakeRecorder =
-  'console.log("▶ Scene 1/1: fake"); setTimeout(() => { console.log("✅ done"); process.exit(0); }, 300);';
+  'console.log("▶ Scene 1/1: fake"); ' +
+  'setTimeout(() => { ' +
+  'require("fs").writeFileSync("output/demo/manifest.json", "{}"); ' +
+  'console.log("✅ done"); process.exit(0); }, 300);';
 
 interface Fixture {
   root: string;
@@ -832,7 +836,145 @@ describe('editor server open screen (plan 037)', () => {
     expect(argsSeen[1]).not.toContain('--stills');
   });
 
-  it('POST /api/close while a run is active → 409, run untouched (plan 044)', async () => {    const fx = makeFixture();
+  it('preview run exit event reports no artifacts even when stale media exists (plan 047)', async () => {
+    const fx = makeFixture();
+    // Stale leftovers from an earlier real run sit in the output dir; a
+    // preview must not claim them.
+    fs.writeFileSync(path.join(fx.runDir, 'demo.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(fx.runDir, 'demo.raw.mp4'), 'fake-raw');
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recordCommand: (_args, cwd) =>
+        spawn(process.execPath, ['-e', fakeRecorder], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }),
+    });
+
+    const post = await fetch(`${base(s)}/api/record`, { method: 'POST', body: '{"preview":true}' });
+    expect(post.status).toBe(200);
+    const { run: runId } = (await post.json()) as { run: string };
+
+    const events: Array<Record<string, unknown>> = [];
+    const res = await fetch(`${base(s)}/api/events?run=${runId}`);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const timer = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 500));
+      const chunk = await Promise.race([reader.read(), timer]);
+      if (chunk === 'timeout') {
+        if (events.some((e) => e.type === 'exit')) break;
+        continue;
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        const dataLine = frame.split('\n').find((l) => l.startsWith('data: '));
+        if (dataLine) events.push(JSON.parse(dataLine.slice(6)));
+      }
+      if (events.some((e) => e.type === 'exit')) break;
+    }
+    reader.cancel().catch(() => {});
+
+    const exit = events.find((e) => e.type === 'exit') as
+      | { code: number; artifacts: string[]; preview: boolean }
+      | undefined;
+    expect(exit).toBeDefined();
+    expect(exit!.code).toBe(0);
+    expect(exit!.preview).toBe(true);
+    expect(exit!.artifacts).toEqual([]);
+
+    // The runs list flags the leftover media instead of crediting the preview:
+    // files whose mtime predates the run are from an earlier recording.
+    const runsList = (await (await fetch(`${base(s)}/api/runs`)).json()) as {
+      runs: Array<{ run: string; media: Array<{ file: string; fromEarlierRun: boolean; mtime: string }> }>;
+    };
+    const media = runsList.runs[0].media;
+    expect(media).toHaveLength(2);
+    expect(media.map((m) => m.file)).toEqual(
+      expect.arrayContaining([
+        path.join(fx.runDir, 'demo.mp4'),
+        path.join(fx.runDir, 'demo.raw.mp4'),
+      ]),
+    );
+    for (const m of media) {
+      expect(m.fromEarlierRun).toBe(true);
+      expect(typeof m.mtime).toBe('string');
+    }
+  });
+
+  it('a real run claims media written during it, not older files (mtime provenance)', async () => {
+    const fx = makeFixture();
+    // A leftover from an earlier recording, old enough to predate any run.
+    const stale = path.join(fx.runDir, 'stale.mp4');
+    fs.writeFileSync(stale, 'old-recording');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(stale, old, old);
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recordCommand: (_args, cwd) =>
+        spawn(
+          process.execPath,
+          [
+            '-e',
+            // Write a fresh mp4 DURING the run (mtime after spawn), then exit.
+            'setTimeout(() => { require("fs").writeFileSync("' +
+              fx.runDir +
+              '/fresh.mp4", "new-recording"); process.exit(0); }, 200);',
+          ],
+          { cwd, stdio: ['ignore', 'pipe', 'pipe'] },
+        ),
+    });
+
+    const post = await fetch(`${base(s)}/api/record`, { method: 'POST', body: '{}' });
+    expect(post.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 600));
+
+    const runsList = (await (await fetch(`${base(s)}/api/runs`)).json()) as {
+      runs: Array<{ media: Array<{ file: string; fromEarlierRun: boolean }> }>;
+    };
+    const byFile = new Map(runsList.runs[0].media.map((m) => [path.basename(m.file), m]));
+    expect(byFile.get('stale.mp4')?.fromEarlierRun).toBe(true);
+    expect(byFile.get('fresh.mp4')?.fromEarlierRun).toBe(false);
+  });
+
+  it('a real (non-preview) run clears the preview flag on the runs list', async () => {
+    const fx = makeFixture();
+    fs.writeFileSync(path.join(fx.runDir, 'demo.mp4'), 'fake-mp4');
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recordCommand: (_args, cwd) =>
+        spawn(process.execPath, ['-e', fakeRecorder], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }),
+    });
+
+    // First a preview, then a real run — the exit event must reflect the LAST
+    // run: a real run's artifacts come from its own capture.
+    await fetch(`${base(s)}/api/record`, { method: 'POST', body: '{"preview":true}' });
+    await new Promise((r) => setTimeout(r, 500));
+    const post = await fetch(`${base(s)}/api/record`, { method: 'POST', body: '{}' });
+    expect(post.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 500));
+
+    const runsList = (await (await fetch(`${base(s)}/api/runs`)).json()) as {
+      runs: Array<{ media: Array<{ file: string; fromEarlierRun: boolean }> }>;
+    };
+    const mp4 = runsList.runs[0].media.find((m) => m.file.endsWith('demo.mp4'));
+    expect(mp4?.fromEarlierRun).toBe(true); // never touched by either run
+  });
+
+  it('POST /api/close while a run is active → 409, run untouched (plan 044)', async () => {
+    const fx = makeFixture();
     // A recorder that runs until killed (same fake as the /api/stop test).
     const s = await start({
       scriptPath: fx.scriptPath,

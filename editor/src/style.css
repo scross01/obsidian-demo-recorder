@@ -641,6 +641,35 @@ input:disabled {
   border: 1px solid rgba(247, 118, 142, 0.4);
 }
 
+.badge.preview {
+  color: var(--amber);
+  border: 1px solid rgba(245, 197, 24, 0.4);
+}
+
+.run-media {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-bottom: 1px solid var(--hairline);
+  padding: 6px 2px;
+}
+
+.run-media .media-label {
+  color: var(--ink-faint);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.run-media .media-file {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.run-media .media-file.earlier {
+  color: var(--amber);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
