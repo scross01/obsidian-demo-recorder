@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="Obsidian Demo Recorder — workspace pane mark">
+  <title>Obsidian Demo Recorder — workspace pane mark</title>
+  <style>
+  .ink{fill:#dcddde}.soft{fill:#9a9a9a}.brand{fill:#a78bfa}.ink-s{stroke:#dcddde}.brand-s{stroke:#a78bfa}
+  </style>
+  <g fill="none" stroke-linecap="butt" stroke-linejoin="round">
+    <path class="brand-s" d="M5.7 5H26.3A3.2 3.2 0 0 1 29.5 8.2V23.8A3.2 3.2 0 0 1 26.3 27H5.7A3.2 3.2 0 0 1 2.5 23.8V8.2A3.2 3.2 0 0 1 5.7 5Z" stroke-width="1.8"/>
+    <path class="brand-s" d="M12.6 5V27" stroke-width="1.8"/>
+    <path class="brand-s" d="M5.6 12H9.9" stroke-width="1.4"/>
+    <path class="brand-s" d="M5.6 16H9.9" stroke-width="1.4"/>
+    <path class="brand-s" d="M5.6 20H9.9" stroke-width="1.4"/>
+  </g>
+  <path class="brand" d="M17.733 12.24A0.9 0.9 0 0 1 19.186 11.53L24.02 15.29A0.9 0.9 0 0 1 24.02 16.71L19.186 20.47A0.9 0.9 0 0 1 17.733 19.76Z"/>
+</svg>

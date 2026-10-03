@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="Obsidian Demo Recorder — pane badge, favicon and stamp">
+  <title>Obsidian Demo Recorder — pane badge, favicon and stamp</title>
+  <style>
+  .ink{fill:var(--odr-mark-ink, #1e1e1e)}.soft{fill:var(--odr-mark-ink, #1e1e1e)}.brand{fill:var(--odr-mark-ink, #1e1e1e)}.ink-s{stroke:var(--odr-mark-ink, #1e1e1e)}.brand-s{stroke:var(--odr-mark-ink, #1e1e1e)}
+  @media (prefers-color-scheme:dark){
+    .ink{fill:var(--odr-mark-ink, #dcddde)}.soft{fill:var(--odr-mark-ink, #dcddde)}.brand{fill:var(--odr-mark-ink, #dcddde)}.ink-s{stroke:var(--odr-mark-ink, #dcddde)}.brand-s{stroke:var(--odr-mark-ink, #dcddde)}
+  }
+  </style>
+  <path class="brand" fill-rule="evenodd" d="M7.3 0.5H24.7A6.8 6.8 0 0 1 31.5 7.3V24.7A6.8 6.8 0 0 1 24.7 31.5H7.3A6.8 6.8 0 0 1 0.5 24.7V7.3A6.8 6.8 0 0 1 7.3 0.5ZM12.75 0.5L12.75 31.5L10.85 31.5L10.85 0.5ZM3.2 11.5L8.8 11.5L8.8 13.3L3.2 13.3ZM3.2 15.1L8.8 15.1L8.8 16.9L3.2 16.9ZM3.2 18.7L8.8 18.7L8.8 20.5L3.2 20.5ZM18.639 12.749A1 1 0 0 1 20.186 11.912L25.159 15.163A1 1 0 0 1 25.159 16.837L20.186 20.088A1 1 0 0 1 18.639 19.251Z"/>
+</svg>
