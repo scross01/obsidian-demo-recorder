@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { brandHeader } from './brand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
@@ -132,6 +133,15 @@ export function isDirectRun(arg: string, self: string = __filename): boolean {
   const name = path.basename(arg);
   return arg === self || name === 'cli.js' || name === 'obsidian-demo-recorder' || name === 'odr';
 }
+
+// The branded header is evaluated lazily so colour/TTY are read when help is
+// actually rendered, not at import time (plan 048). One newline of our own:
+// commander already separates pre-help text from the usage block with a
+// newline, so two here render as two blank lines (operator feedback).
+program.addHelpText('before', () => {
+  const header = brandHeader();
+  return header ? `${header}\n` : '';
+});
 
 if (isDirectRun(process.argv[1] || '')) {
   program.parse();

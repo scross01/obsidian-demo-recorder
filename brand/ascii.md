@@ -76,6 +76,7 @@ bar; 4:1 is held here as margin.
 | --- | --- | --- | --- | --- | --- |
 | 256 `141` | `#af87ff` | 260° | **7.73** | **6.14** | 2.72 |
 | 256 `99` | `#875fff` | 255° | **5.11** | 4.06 | 4.11 |
+| 256 `244` | `#808080` | — | **5.32** | 4.22 | 3.95 |
 | 16 bright magenta `13` | `#ff00ff` | 300° | 6.70 | 5.32 | 3.14 |
 | brand dark | `#a78bfa` | 255° | 7.72 | 6.13 | 2.72 |
 | brand light | `#7c3aed` | 262° | 3.69 | 2.93 | 5.70 |
@@ -117,13 +118,20 @@ to the wordmark rather than the glyph, and never to `5`.
 
 ### Colour the play, not the mark
 
-When colour is used, it goes on the play glyph alone — `▶` — and `≡` and `|` stay
-in the default foreground.
+When colour is used **inside running output**, it goes on the play glyph alone —
+`▶` — and `≡` and `|` stay in the default foreground.
 
 This is the one piece of colour advice that survives every palette. It keeps the
 structural characters at whatever contrast the user's theme guarantees, confines
 the hue error to a single glyph, and reinforces the mark's actual meaning: `≡|` is
 the workspace, `▶` is the recording.
+
+**The CLI header lockup is the exception, and it is scoped, not a contradiction.**
+The header (`doctor`, `--help`, the `editor` launch) is a composed banner rather
+than a glyph inline in text, so it colours the whole icon violet, splits the
+wordmark ("Obsidian" plain, "Demo Recorder" violet) and sets the rules in grey —
+the operator's decision when it shipped (2026-10-03). The rule above still
+governs the mark wherever it appears *inside* other output.
 
 ### When to emit nothing
 
@@ -151,20 +159,24 @@ coverage will tofu the arcs, which is why the square form exists.
 
 ## Where it could go in the CLI
 
-Nothing is wired up yet — this file is guidance, and no module in `src/`
-references any of it. These are the placements, cheapest first:
+**Placements 1 and 3 shipped on 2026-10-03** (plan 048): `--help` and `doctor`
+open with the 3-line lockup, implemented in `src/brand.ts` — the module is now
+the source of truth for the colour codes and the layout, so a change here must
+move with it. `editor`'s launch banner uses the same module. These are the
+placements, cheapest first:
 
 1. **`--help` banner** — a `≡|▶ Obsidian Demo Recorder` line above the command
    list. One line, no new flag, immediately makes every `odr` invocation
-   branded.
+   branded. **DONE** — the 3-line lockup, above the usage block.
 2. **`validate` output** — a header above the action list, or beside the script
    path. It is the command a user runs most, since it runs before recording.
-3. **`doctor`** — a header for the prerequisite report.
+   Still open.
+3. **`doctor`** — a header for the prerequisite report. **DONE** — same lockup
+   as `--help`.
 4. **Generated source headers** — `codegen.ts` writes a banner into every
    exported demo script, so a user's committed script carries the mark.
-
-Option 4 has the longest reach: the script is the artifact, and it lives in the
-user's repo. Options 1 and 2 are nearly free.
+   Still open; the longest reach, since the script is the artifact and lives
+   in the user's repo.
 
 A caution: `≡`, `▶` and `▷` are all wide-ambiguous-width characters in some
 terminals (CJK locales in particular), which can break alignment in a table.

@@ -72,6 +72,8 @@ Check prerequisites and environment.
 obsidian-demo-recorder doctor
 ```
 
+Opens with the [branded header](#branded-header).
+
 ### editor
 
 Open the [visual script editor](/editor) — a localhost web app with the cutting-room timeline, stills review, and run control.
@@ -84,7 +86,38 @@ Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free 
 
 Full action list: [Actions reference](/reference/actions).
 
-## Options
+The launch banner is the [branded header](#branded-header).
+
+### Branded header
+
+`doctor`, `--help` and the `editor` launch open with the product's mark, drawn in
+terminal glyphs:
+
+```
+╭─┬─╮ ──────────────────────
+│≡│▶│ Obsidian Demo Recorder
+╰─┴─╯ ──────────────────────
+```
+
+Colour needs a 256-colour terminal (`TERM` containing `256color`, or
+`COLORTERM=truecolor`): the icon and "Demo Recorder" render in brand violet,
+the rules in grey, and "Obsidian" stays in your terminal's default foreground.
+On a 16-colour terminal the block is **deliberately uncoloured** — the nearest
+16-colour purple is unreadable (1.77:1 on a dark ground), so the default
+foreground does the work instead. No colour is emitted at all when `NO_COLOR`
+is set, when output is not a terminal, or when `TERM` is `dumb` or unset, so
+piped output stays `grep`-clean.
+
+The box glyphs are box-drawing characters and need a UTF-8 locale; where the
+locale is not UTF-8 the same block renders in pure ASCII:
+
+```
++-+-+  ----------------------
+|=|>|  Obsidian Demo Recorder
++-+-+  ----------------------
+```
+
+### Options
 
 ### record options
 
@@ -190,6 +223,8 @@ obsidian-demo-recorder record examples/demos/01-text-input.ts --background-color
 |----------|-----------|
 | `OBSIDIAN_PATH` | `--obsidian-path` |
 | `CDP_PORT` | `--cdp-port` |
+| `ODR_NO_BRAND` | Disables the branded header entirely (glyphs and colour) |
+| `NO_COLOR` | Disables ANSI colour in CLI chrome (header renders uncoloured) |
 
 ## Caching
 

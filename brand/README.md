@@ -412,13 +412,15 @@ Settled: **The Pane**, colorway A, badge for the icon, the naming, and the
 header lockup (mark + wordmark, live in the docs nav). The `odr` CLI shortcut
 is declared and works. Two things remain, neither blocking:
 
-1. **The ASCII mark in the CLI** — deliberately not wired up; the placement is
-   an open call. The four candidates, the Unicode caveats, and the 256/16-colour
+1. **The ASCII mark in the CLI** — the header lockup shipped on 2026-10-03:
+   `doctor`, `--help` and the `editor` launch open with the 3-line box form,
+   implemented in `src/brand.ts`, which is now the source of truth for the
+   colour codes and layout. The placement question is still open for the
+   remaining surfaces: the inline `≡|▶` remains the right default for output
+   embedded in running text, because the CLI cannot know what font is on the
+   other end. The four candidates, the Unicode caveats, and the 256/16-colour
    palette guidance (measured, with the two 16-colour traps) are in
-   [`ascii.md`](ascii.md). The short version: the inline `≡|▶` is the right
-   default for CLI output, because the CLI cannot know what font is on the
-   other end, and the box forms belong on surfaces where you control it.
-   Nothing in `src/` references it yet.
+   [`ascii.md`](ascii.md).
 
 2. **Wordmark weight** — Inter 600 at `-0.015em` is what the sheet shows and
    what the live docs nav renders. 500 and 700 remain on the table; changing it

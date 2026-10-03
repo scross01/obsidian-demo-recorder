@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { execFileSync, execSync } from 'child_process';
 import { createRequire } from 'module';
+import { printBrandHeader } from '../brand.js';
 const require = createRequire(import.meta.url);
 
 function hasFlatpakObsidian(): boolean {
@@ -67,6 +68,7 @@ export function findFfmpegVersion(): string | null {
 }
 
 export async function run(): Promise<void> {
+  printBrandHeader();
   console.log('🔍 Checking prerequisites...\n');
 
   console.log(`✅ Node.js ${process.version}`);

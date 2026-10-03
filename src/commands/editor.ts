@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { loadScript, findToolRoot } from './load-script.js';
+import { printBrandHeader } from '../brand.js';
 import { analyzeScript } from '../analyze-script.js';
 import { verifyManifest } from './verify.js';
 import { findObsidian, findFfmpegVersion } from './doctor.js';
@@ -964,6 +965,10 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
     }
     port = n;
   }
+
+  // Banner before the (possibly slow) server start; an invalid --port stays a
+  // bare error above (plan 048).
+  printBrandHeader();
 
   const editor = await startEditorServer({ scriptPath, port });
 
