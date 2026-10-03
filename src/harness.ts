@@ -380,7 +380,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
   };
 
   try {
-    log('normal', '🚀 Launching Obsidian...');
+    log('normal', '▸ Launching Obsidian...');
     await waitForCDP(config.cdpPort, config.cdpTimeoutMs ?? 60_000);
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${config.cdpPort}`);
@@ -470,7 +470,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       // EPIPE surface as uncaught exceptions that bypass record's catch
       // and leak Obsidian/temp dirs (plan 016, CORR-05).
       ffmpegProcess.once('error', (e) => {
-        log('normal', `❌ ffmpeg failed: ${(e as Error).message}`);
+        log('normal', `✗ ffmpeg failed: ${(e as Error).message}`);
       });
       ffmpegProcess.stdin?.on('error', () => {
         // Capture pipeline died mid-write; cleanup path handles teardown.
@@ -483,20 +483,20 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
       );
       log(
         'normal',
-        `🎬 Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`,
+        `▸ Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`,
       );
       const rel = path.relative(process.cwd(), config.outputPath);
-      log('normal', `📁 Output → ${path.isAbsolute(rel) ? rel : `./${rel}`}`);
+      log('normal', `▸ Output → ${path.isAbsolute(rel) ? rel : `./${rel}`}`);
     };
 
-    log('normal', '✅ Obsidian ready for recording');
+    log('normal', '✓ Obsidian ready for recording');
 
     const cleanup = async () => {
       if (cdpSession && ffmpegProcess) {
-        log('normal', '⏹  Stopping recording...');
+        log('normal', '▸ Stopping recording...');
         await stopScreencast(cdpSession, ffmpegProcess);
         if (screencast) {
-          log('verbose', `📊 Captured ${screencast.getFrameCount()} frames`);
+          log('verbose', `▸ Captured ${screencast.getFrameCount()} frames`);
           screencast.detach();
           screencast = null;
         }
@@ -527,7 +527,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     };
 
     const handleSignal = async () => {
-      console.error('⏹ Interrupted — cleaning up');
+      console.error('! Interrupted — cleaning up');
       await cleanup();
       await config.onInterrupt?.();
       process.exit(130);

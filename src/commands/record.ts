@@ -103,11 +103,11 @@ function parseResolution(opts: CliOpts, setup?: ScriptSetup): { width: number; h
   const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
   const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
   if (opts.width && isNaN(width)) {
-    console.error('❌ --width must be a number');
+    console.error('✗ --width must be a number');
     process.exit(1);
   }
   if (opts.height && isNaN(height)) {
-    console.error('❌ --height must be a number');
+    console.error('✗ --height must be a number');
     process.exit(1);
   }
   return { width, height };
@@ -122,7 +122,7 @@ function parsePadding(v: string | undefined): Padding {
     return { top: parts[0], bottom: parts[0], left: parts[1], right: parts[1] };
   if (parts.length === 4)
     return { top: parts[0], bottom: parts[2], left: parts[3], right: parts[1] };
-  console.error(`❌ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
+  console.error(`✗ Invalid --padding value: "${v}" (use 1, 2, or 4 comma-separated numbers)`);
   process.exit(1);
 }
 
@@ -135,7 +135,7 @@ function requireInt(value: unknown, flag: string, allowZero = false): number {
   const n = Number(value);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < (allowZero ? 0 : 1)) {
     const rule = allowZero ? 'must be a non-negative integer' : 'must be a positive integer';
-    console.error(`❌ ${flag} ${rule}`);
+    console.error(`✗ ${flag} ${rule}`);
     process.exit(1);
   }
   return n;
@@ -176,20 +176,20 @@ const STILL_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * Validate script.stills config and every screenshot id (plan 030, Design
  * decision 3): mode ∈ {'only','with-video'}, scale a positive integer, ids
  * kebab-case and unique across the whole script. Any violation is a plain
- * ❌ + exit 1 before any launch — stills ids apply in video mode too.
+ * ✗ + exit 1 before any launch — stills ids apply in video mode too.
  */
 function validateStills(script: VideoScript): void {
   const stills = script.stills as StillnessConfig | undefined;
   if (stills) {
     if (stills.mode !== undefined && stills.mode !== 'only' && stills.mode !== 'with-video') {
-      console.error(`❌ stills.mode must be 'only' or 'with-video' (got "${String(stills.mode)}")`);
+      console.error(`✗ stills.mode must be 'only' or 'with-video' (got "${String(stills.mode)}")`);
       process.exit(1);
     }
     if (stills.scale !== undefined) {
       const n = Number(stills.scale);
       if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1) {
         console.error(
-          `❌ stills.scale must be a positive integer (got ${JSON.stringify(stills.scale)})`,
+          `✗ stills.scale must be a positive integer (got ${JSON.stringify(stills.scale)})`,
         );
         process.exit(1);
       }
@@ -201,13 +201,13 @@ function validateStills(script: VideoScript): void {
       if (action.type !== 'screenshot' || !action.id) continue;
       if (!STILL_ID_RE.test(action.id)) {
         console.error(
-          `❌ Invalid screenshot id "${action.id}" in scene "${scene.name}" — use lowercase kebab-case (a-z, 0-9, dashes)`,
+          `✗ Invalid screenshot id "${action.id}" in scene "${scene.name}" — use lowercase kebab-case (a-z, 0-9, dashes)`,
         );
         process.exit(1);
       }
       if (seen.has(action.id)) {
         console.error(
-          `❌ Duplicate screenshot id "${action.id}" in scenes "${seen.get(action.id)}" and "${scene.name}" — ids must be unique across the script`,
+          `✗ Duplicate screenshot id "${action.id}" in scenes "${seen.get(action.id)}" and "${scene.name}" — ids must be unique across the script`,
         );
         process.exit(1);
       }
@@ -287,7 +287,7 @@ async function checkStillsCacheHit(
     log('verbose', `ℹ Stills cache miss — missing files: ${missing.join(', ')}`);
     return false;
   }
-  log('normal', `📁 Stills cached (unchanged) — use --no-cache to force`);
+  log('normal', `▸ Stills cached (unchanged) — use --no-cache to force`);
   return true;
 }
 
@@ -380,7 +380,7 @@ async function writeStillsManifest(
   };
   const manifestPath = path.join(outputDir, 'manifest.json');
   await fs.promises.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  log('normal', `📋 Manifest: ${relPath(manifestPath)} (${stills.length} stills)`);
+  log('normal', `▸ Manifest: ${relPath(manifestPath)} (${stills.length} stills)`);
 }
 
 /**
@@ -462,8 +462,8 @@ async function checkFullCacheHit(
   if (!state.renderHash || !fs.existsSync(state.renderCachePath)) return false;
   const cachedRender = await fs.promises.readFile(state.renderCachePath, 'utf8').catch(() => null);
   if (cachedRender === state.renderHash && fs.existsSync(outputPath)) {
-    log('normal', `♻️ Using cached video — script and settings unchanged`);
-    log('normal', `📁 ${relPath(outputPath)}`);
+    log('normal', `▸ Using cached video — script and settings unchanged`);
+    log('normal', `▸ ${relPath(outputPath)}`);
     return true;
   }
   return false;
@@ -489,7 +489,7 @@ async function checkPartialCacheHit(
   const cachedRec = await fs.promises.readFile(state.recCachePath, 'utf8').catch(() => null);
   if (cachedRec !== state.recordingHash || !fs.existsSync(state.rawPath)) return false;
 
-  log('normal', `♻️ Recording cached, re-rendering with updated settings...`);
+  log('normal', `▸ Recording cached, re-rendering with updated settings...`);
   if (background) {
     await renderWithBackground(state.rawPath, outputPath, fps, width, height, background, encode);
   } else {
@@ -497,7 +497,7 @@ async function checkPartialCacheHit(
   }
   await fs.promises.mkdir(path.dirname(state.renderCachePath), { recursive: true });
   await fs.promises.writeFile(state.renderCachePath, state.renderHash, 'utf8');
-  log('normal', `✅ Re-render complete: ${relPath(outputPath)}`);
+  log('normal', `✓ Re-render complete: ${relPath(outputPath)}`);
   return true;
 }
 
@@ -603,7 +603,7 @@ async function resetLayout(page: Page, setup: ScriptSetup | undefined, log: Log)
     },
   );
   for (const issue of layoutIssues) {
-    log('normal', `⚠ Layout: ${issue}`);
+    log('normal', `! Layout: ${issue}`);
   }
   await page.waitForTimeout(300);
 }
@@ -620,12 +620,12 @@ async function renderOutput(
   log: Log,
 ): Promise<void> {
   if (background) {
-    log('normal', `\n🎨 Rendering with desktop background...`);
+    log('normal', `\n▸ Rendering with desktop background...`);
     await renderWithBackground(state.rawPath, outputPath, fps, width, height, background, encode);
-    log('normal', `✅ Render complete: ${relPath(outputPath)}`);
+    log('normal', `✓ Render complete: ${relPath(outputPath)}`);
   } else {
     await fs.promises.copyFile(state.rawPath, outputPath);
-    log('normal', `\n✅ Recording complete: ${relPath(outputPath)}`);
+    log('normal', `\n✓ Recording complete: ${relPath(outputPath)}`);
   }
 }
 
@@ -704,11 +704,11 @@ async function installExtras(
   log: Log,
 ): Promise<void> {
   if (ctx.scriptThemes.length > 0) {
-    log('normal', `🎨 Installing ${ctx.scriptThemes.length} theme(s)...`);
+    log('normal', `▸ Installing ${ctx.scriptThemes.length} theme(s)...`);
     await installThemes(page, ctx.scriptThemes, Number(opts.pluginTimeout));
   }
   if (ctx.scriptPlugins.length > 0) {
-    log('normal', `📦 Installing ${ctx.scriptPlugins.length} plugin(s)...`);
+    log('normal', `▸ Installing ${ctx.scriptPlugins.length} plugin(s)...`);
     await installPlugins(
       page,
       ctx.scriptPlugins,
@@ -754,7 +754,7 @@ async function verifyPluginsLoaded(page: Page, ids: string[], log: Log): Promise
           `(the enable-plugin gate is set at runtime; see docs/troubleshooting.md).`,
       );
     }
-    log('normal', `✅ Plugin loaded: ${id}`);
+    log('normal', `✓ Plugin loaded: ${id}`);
   }
 }
 
@@ -762,7 +762,7 @@ async function verifyPluginsLoaded(page: Page, ids: string[], log: Log): Promise
 function logSummary(script: VideoScript, elapsed: number, log: Log): void {
   const stats = computeStats(script);
   log('normal', '');
-  log('normal', '📊 Summary');
+  log('normal', '▸ Summary');
   log('normal', `  • Scenes:      ${stats.sceneCount}`);
   log('normal', `  • Actions:     ${stats.totalActions}`);
   log('normal', `  • Script time: ${formatDuration(stats.totalDurationMs)}`);
@@ -775,7 +775,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
   const resolvedPath = path.resolve(scriptPath);
   if (!fs.existsSync(resolvedPath)) {
-    console.error(`❌ Script not found: ${resolvedPath}`);
+    console.error(`✗ Script not found: ${resolvedPath}`);
     process.exit(1);
   }
 
@@ -800,7 +800,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   };
 
   if (opts.vault && opts.vaultConfig) {
-    console.error('❌ --vault and --vault-config cannot be combined (pick one)');
+    console.error('✗ --vault and --vault-config cannot be combined (pick one)');
     process.exit(1);
   }
 
@@ -808,7 +808,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   try {
     script = loadScript(resolvedPath);
   } catch (err: any) {
-    console.error(`❌ Failed to load script: ${err.message}`);
+    console.error(`✗ Failed to load script: ${err.message}`);
     process.exit(1);
   }
 
@@ -888,7 +888,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   let cleanup: (() => Promise<void>) | undefined;
   try {
     if (opts.pluginPath) {
-      log('normal', `🔌 Loading plugin: ${path.basename(opts.pluginPath)}`);
+      log('normal', `▸ Loading plugin: ${path.basename(opts.pluginPath)}`);
     }
 
     vaultDir = await prepareVault(opts, { setup, scriptSettings, scriptCorePlugins }, tmpVault);
@@ -1022,13 +1022,13 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       await writeStillsManifest(script, resolvedPath, outputDir, runner.captures, log);
     }
   } catch (err: any) {
-    console.error(`\n❌ Script failed: ${err.message}`);
+    console.error(`\n✗ Script failed: ${err.message}`);
     // --partial is a video concept (the raw.mp4 salvage path); stills-only
     // mode has no raw capture, so it is ignored there (plan 030 Design
     // decision 4) rather than pointing at a file that will never exist.
     // Preview has no raw capture either (plan 047).
     if (opts.partial && !stillsOnly && !previewMode) {
-      console.log(`📁 Partial recording may be available: ${relPath(state!.rawPath)}`);
+      console.log(`▸ Partial recording may be available: ${relPath(state!.rawPath)}`);
       console.log(`   (the final .mp4 is produced only after a successful run)`);
     }
     process.exitCode = 1;

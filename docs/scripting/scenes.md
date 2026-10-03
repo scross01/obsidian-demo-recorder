@@ -90,9 +90,9 @@ This helps you track progress and identify which scene is running.
 When `--screenshots` is enabled, a screenshot is captured at the end of each scene:
 
 ```
-📸 001-open-file.png
-📸 002-type-tasks.png
-📸 003-sidebar-interaction.png
+• 001-open-file.png
+• 002-type-tasks.png
+• 003-sidebar-interaction.png
 ```
 
 Useful for documentation or visual regression testing.

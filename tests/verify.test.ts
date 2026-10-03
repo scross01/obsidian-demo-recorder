@@ -96,8 +96,8 @@ describe('verify command (plan 032)', () => {
     await runVerify({ outputDir: outDir });
 
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
-    expect(lines).toContain('✅ FRESH alpha (a.png)');
-    expect(lines).toContain('✅ FRESH beta (b.webp)');
+    expect(lines).toContain('✓ FRESH alpha (a.png)');
+    expect(lines).toContain('✓ FRESH beta (b.webp)');
     expect(lines).toContain('2 fresh, 0 stale, 0 missing');
     logSpy.mockRestore();
   });
@@ -112,8 +112,8 @@ describe('verify command (plan 032)', () => {
     await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
 
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
-    expect(lines).toContain('⚠️  STALE alpha (a.png)');
-    expect(lines).toContain('✅ FRESH beta (b.webp)');
+    expect(lines).toContain('! STALE alpha (a.png)');
+    expect(lines).toContain('✓ FRESH beta (b.webp)');
     expect(lines).toContain('1 fresh, 1 stale, 0 missing');
     exitSpy.mockRestore();
     logSpy.mockRestore();
@@ -129,13 +129,13 @@ describe('verify command (plan 032)', () => {
     await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
 
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
-    expect(lines).toContain('❌ MISSING beta (b.webp)');
+    expect(lines).toContain('✗ MISSING beta (b.webp)');
     expect(lines).toContain('1 fresh, 0 stale, 1 missing');
     exitSpy.mockRestore();
     logSpy.mockRestore();
   });
 
-  it('missing manifest → ❌ message + exit 1', async () => {
+  it('missing manifest → ✗ message + exit 1', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
@@ -145,13 +145,13 @@ describe('verify command (plan 032)', () => {
     await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
 
     expect(errSpy).toHaveBeenCalledWith(
-      expect.stringContaining(`❌ No manifest found in ${outDir} — run the script first`),
+      expect.stringContaining(`✗ No manifest found in ${outDir} — run the script first`),
     );
     exitSpy.mockRestore();
     errSpy.mockRestore();
   });
 
-  it('unparseable manifest → ❌ message + exit 1', async () => {
+  it('unparseable manifest → ✗ message + exit 1', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
@@ -160,7 +160,7 @@ describe('verify command (plan 032)', () => {
 
     await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
 
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌ No manifest found in'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗ No manifest found in'));
     exitSpy.mockRestore();
     errSpy.mockRestore();
   });
@@ -172,9 +172,9 @@ describe('verify command (plan 032)', () => {
     await runVerify({ outputDir: outDir });
 
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
-    expect(lines[0]).toBe('⚠️ script changed since manifest was written');
-    expect(lines).toContain('✅ FRESH alpha (a.png)');
-    expect(lines).toContain('✅ FRESH beta (b.webp)');
+    expect(lines[0]).toBe('! script changed since manifest was written');
+    expect(lines).toContain('✓ FRESH alpha (a.png)');
+    expect(lines).toContain('✓ FRESH beta (b.webp)');
     expect(lines).toContain('2 fresh, 0 stale, 0 missing');
     logSpy.mockRestore();
   });
@@ -188,7 +188,7 @@ describe('verify command (plan 032)', () => {
     await runVerify({ outputDir: outDir });
 
     const lines = logSpy.mock.calls.map((c) => String(c[0]));
-    expect(lines).toContain('✅ FRESH alpha shot (a.png)');
+    expect(lines).toContain('✓ FRESH alpha shot (a.png)');
     logSpy.mockRestore();
   });
 

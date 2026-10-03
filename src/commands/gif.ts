@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process';
 function requirePositiveInt(value: unknown, flag: string): number | null {
   const n = Number(value);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-    console.error(`❌ ${flag} must be a positive integer`);
+    console.error(`✗ ${flag} must be a positive integer`);
     process.exitCode = 1;
     return null;
   }
@@ -19,7 +19,7 @@ export async function run(input: string, opts: Record<string, any>): Promise<voi
   // Case-insensitive: `clip.GIF` would otherwise resolve to `clip.gif` and
   // -y would overwrite the source on macOS/Windows (case-insensitive FS).
   if (output.toLowerCase() === resolvedInput.toLowerCase()) {
-    console.error(`❌ Refusing to overwrite input file: ${input}`);
+    console.error(`✗ Refusing to overwrite input file: ${input}`);
     process.exitCode = 1;
     return;
   }
@@ -41,5 +41,5 @@ export async function run(input: string, opts: Record<string, any>): Promise<voi
     { stdio: 'inherit' },
   );
 
-  console.log(`✅ GIF saved: ${output}`);
+  console.log(`✓ GIF saved: ${output}`);
 }

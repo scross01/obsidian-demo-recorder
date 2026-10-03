@@ -456,7 +456,7 @@ captures byte-compatible with earlier releases. `webp` and `jpeg` take `quality`
 **Density.** When a device scale factor is configured (`stills.scale` in the script or the
 `--stills-scale` CLI flag), captures are taken at that density (e.g. 2× for the docs
 convention). If the Obsidian/Electron build ignores the override, the run logs
-`⚠️ 2× density unavailable on this build — falling back to 1×` and all remaining stills in
+`! 2× density unavailable on this build — falling back to 1×` and all remaining stills in
 that run are captured at 1× — a wrong-density file is never emitted silently.
 
 See `examples/stills-showcase.ts` for a runnable end-to-end stills pipeline.

@@ -237,7 +237,7 @@ export default defineScript({
     const fullWidth = pngWidth(fullPng);
     const editorWidth = pngWidth(editorPng);
 
-    if (result.includes('⚠️ 2× density unavailable on this build — falling back to 1×')) {
+    if (result.includes('! 2× density unavailable on this build — falling back to 1×')) {
       // R5.3 fallback path: the build refused the override — 1× is the honest
       // outcome and the loud warning IS the pass condition.
       expect(fullWidth).toBe(640);

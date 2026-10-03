@@ -1172,7 +1172,7 @@ describe('plan 031: screenshot capture upgrade', () => {
     await r.runAction({ type: 'screenshot', name: 'a', id: 'first-still' } as Action);
 
     expect(logSpy).toHaveBeenCalledWith(
-      '⚠️ 2× density unavailable on this build — falling back to 1×',
+      '! 2× density unavailable on this build — falling back to 1×',
     );
     expect(r.captures[0]).toMatchObject({ density: 1, width: 1280, height: 720 });
 

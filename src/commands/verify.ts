@@ -95,7 +95,7 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
     // Same loader as validate — TypeScript compilation errors surface here.
     loadScript(resolvedPath);
   } catch (err: any) {
-    console.error(`❌ Script failed to load: ${err.message}`);
+    console.error(`✗ Script failed to load: ${err.message}`);
     process.exit(1);
   }
 
@@ -105,7 +105,7 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
   try {
     entries = await verifyManifest(outputDir);
   } catch (err: any) {
-    console.error(`❌ ${err.message}`);
+    console.error(`✗ ${err.message}`);
     process.exit(1);
   }
 
@@ -121,7 +121,7 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
       .update(await fs.promises.readFile(resolvedPath, 'utf8'))
       .digest('hex');
     if (manifest.script?.hash && manifest.script.hash !== currentHash) {
-      console.log('⚠️ script changed since manifest was written');
+      console.log('! script changed since manifest was written');
     }
   } catch {
     // The script existed a moment ago (loadScript read it) — nothing to check.
@@ -132,13 +132,13 @@ export async function run(scriptPath: string, opts: { outputDir?: string }): Pro
   let missing = 0;
   for (const entry of entries) {
     if (entry.status === 'missing') {
-      console.log(`❌ MISSING ${entry.label} (${entry.file})`);
+      console.log(`✗ MISSING ${entry.label} (${entry.file})`);
       missing++;
     } else if (entry.status === 'stale') {
-      console.log(`⚠️  STALE ${entry.label} (${entry.file})`);
+      console.log(`! STALE ${entry.label} (${entry.file})`);
       stale++;
     } else {
-      console.log(`✅ FRESH ${entry.label} (${entry.file})`);
+      console.log(`✓ FRESH ${entry.label} (${entry.file})`);
       fresh++;
     }
   }

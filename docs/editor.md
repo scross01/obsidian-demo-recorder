@@ -23,7 +23,7 @@ All three land on the same timeline UI as a CLI-launched script, and opened scri
 The editor UI is bundled into `dist/editor/`. `npm run build` chains both builds (`tsup && npm run build:editor`), so the documented install flow (`npm install` → `npm run build` → `npm link`) always produces a working editor. If the UI bundle is ever missing, the `editor` command refuses to start before printing any URL:
 
 ```
-❌ Editor UI not built — run: npm run build:editor
+✗ Editor UI not built — run: npm run build:editor
 ```
 
 (the HTTP route answers `500` with the same message). Run `npm run build:editor` to restore it.

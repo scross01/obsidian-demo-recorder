@@ -245,13 +245,13 @@ describe('launchObsidian (TEST-03)', () => {
     // screencast listener attached on the CDP session (plan 003-A)
     expect(session.on).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
 
-    // CORR-05: ffmpeg 'error' has a listener — emitting it logs ❌ instead of
+    // CORR-05: ffmpeg 'error' has a listener — emitting it logs ✗ instead of
     // becoming an uncaught exception that bypasses record's cleanup.
     const ffmpegProc = spawned.slice(idx).find((p) => p.program === 'ffmpeg');
     expect(ffmpegProc).toBeDefined();
     const errSpy = vi.spyOn(console, 'log');
     ffmpegProc!.handlers['error']?.(new Error('spawn ENOENT'));
-    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('❌ ffmpeg failed'))).toBe(true);
+    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('✗ ffmpeg failed'))).toBe(true);
     errSpy.mockRestore();
 
     await b.cleanup();

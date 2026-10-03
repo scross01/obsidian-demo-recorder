@@ -111,7 +111,7 @@ program
     // rebuild, so the UI must be (re)built for the editor to serve anything.
     const editorIndex = path.join(__dirname, '..', 'dist', 'editor', 'index.html');
     if (!existsSync(editorIndex)) {
-      console.error('❌ Editor UI not built — run: npm run build:editor');
+      console.error('✗ Editor UI not built — run: npm run build:editor');
       process.exit(1);
     }
     const { run } = await import('./commands/editor.js');

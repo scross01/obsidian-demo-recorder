@@ -70,7 +70,7 @@ beat the script artifact.
 
 Density is applied per capture through Chromium's device-metrics override and verified
 against the produced image's real pixel width. If the Obsidian/Electron build ignores the
-override, the run logs `⚠️ 2× density unavailable on this build — falling back to 1×` once
+override, the run logs `! 2× density unavailable on this build — falling back to 1×` once
 and captures every remaining still in that run at 1× — consistency beats density, and a
 wrong-density file is never emitted silently.
 

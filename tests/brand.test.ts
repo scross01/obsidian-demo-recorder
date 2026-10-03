@@ -177,12 +177,12 @@ describe('brand header call sites', () => {
       `╰─┴─╯ ${'─'.repeat(22)}`,
     ].join('\n');
     expect(calls[0]).toBe(`${header}\n`);
-    expect(calls[1]).toBe('🔍 Checking prerequisites...\n');
+    expect(calls[1]).toBe('▸ Checking prerequisites...\n');
   });
 
   it('editor prints the banner between the port check and the server start', () => {
     const src = readFileSync(new URL('../src/commands/editor.ts', import.meta.url), 'utf8');
-    const portCheck = src.indexOf('❌ --port must be an integer');
+    const portCheck = src.indexOf('✗ --port must be an integer');
     const banner = src.indexOf('printBrandHeader();');
     const serverStart = src.indexOf('startEditorServer({ scriptPath, port })');
     expect(portCheck).toBeGreaterThan(-1);

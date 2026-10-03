@@ -9,7 +9,7 @@ Common issues and how to fix them.
 The tool can't find the Obsidian binary.
 
 ```
-❌ obsidian not found at /Applications/Obsidian.app
+✗ obsidian not found at /Applications/Obsidian.app
    → Set OBSIDIAN_PATH or install Obsidian
 ```
 
@@ -85,7 +85,7 @@ The plugin you're trying to demo hasn't loaded in time.
 staged into the vault — `community-plugins.json` lists it, the manifest and
 `main.js` are in place — but its features are absent from the demo: code fences
 render raw, its commands are missing, its views never appear. Before plan 036,
-ODR even printed `✅ Plugin loaded` without checking anything.
+ODR even printed `✓ Plugin loaded` without checking anything.
 
 **Cause:** Obsidian 1.13+ added a localStorage gate (`enable-plugin-<appId>`)
 that decides whether `loadPlugin` actually loads. Staging the files and
@@ -99,7 +99,7 @@ one isn't, it sets the gate at runtime and calls `loadPlugin`, then verifies
 again. A plugin that still didn't load fails the run with its id:
 
 ```
-❌ Script failed: Plugin "my-plugin" was staged but did not load. Verify the
+✗ Script failed: Plugin "my-plugin" was staged but did not load. Verify the
 build contains manifest.json + main.js and that Obsidian is 1.13+ compatible
 (the enable-plugin gate is set at runtime; see docs/troubleshooting.md).
 ```

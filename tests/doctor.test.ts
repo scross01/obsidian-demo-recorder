@@ -67,7 +67,7 @@ describe('doctor (SEC-01)', () => {
     // Default mock: only the Obsidian probe succeeds → ffmpeg failure branch
     await run();
     let logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toContain('❌ ffmpeg not found');
+    expect(logged).toContain('✗ ffmpeg not found');
     expect(logged).toContain(NOTE);
 
     // ffmpeg probe succeeds → success branch keeps the note
@@ -78,6 +78,6 @@ describe('doctor (SEC-01)', () => {
     logSpy.mockClear();
     await run();
     logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toContain(`✅ ffmpeg version 7.0 ${NOTE}`);
+    expect(logged).toContain(`✓ ffmpeg version 7.0 ${NOTE}`);
   });
 });

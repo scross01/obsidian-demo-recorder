@@ -69,46 +69,46 @@ export function findFfmpegVersion(): string | null {
 
 export async function run(): Promise<void> {
   printBrandHeader();
-  console.log('🔍 Checking prerequisites...\n');
+  console.log('▸ Checking prerequisites...\n');
 
-  console.log(`✅ Node.js ${process.version}`);
+  console.log(`✓ Node.js ${process.version}`);
 
   const obsidian = findObsidian();
   if (obsidian) {
     if (obsidian.flatpak) {
       const version = getFlatpakObsidianVersion();
-      console.log(`✅ Obsidian ${version}: ${obsidian.path}`);
+      console.log(`✓ Obsidian ${version}: ${obsidian.path}`);
     } else {
       const version = getObsidianVersion(obsidian.path);
-      console.log(`✅ Obsidian ${version}: ${obsidian.path}`);
+      console.log(`✓ Obsidian ${version}: ${obsidian.path}`);
     }
   } else {
-    console.log('❌ Obsidian not found. Set OBSIDIAN_PATH or install Obsidian.');
+    console.log('✗ Obsidian not found. Set OBSIDIAN_PATH or install Obsidian.');
   }
 
   try {
     const version = findFfmpegVersion();
     if (version === null) throw new Error('not found');
-    console.log(`✅ ${version} (video only — not required for --stills)`);
+    console.log(`✓ ${version} (video only — not required for --stills)`);
   } catch {
     console.log(
-      '❌ ffmpeg not found. Install ffmpeg via your system package manager. (video only — not required for --stills)',
+      '✗ ffmpeg not found. Install ffmpeg via your system package manager. (video only — not required for --stills)',
     );
   }
 
   try {
     const version = require('playwright/package.json').version;
-    console.log(`✅ Playwright ${version}`);
+    console.log(`✓ Playwright ${version}`);
   } catch {
-    console.log('❌ Playwright not installed. Run: npm install');
+    console.log('✗ Playwright not installed. Run: npm install');
   }
 
   if (process.platform === 'linux') {
     try {
       execSync('which lsof', { stdio: 'ignore' });
-      console.log('✅ lsof');
+      console.log('✓ lsof');
     } catch {
-      console.log('❌ lsof not found. Install via your system package manager.');
+      console.log('✗ lsof not found. Install via your system package manager.');
     }
   }
 

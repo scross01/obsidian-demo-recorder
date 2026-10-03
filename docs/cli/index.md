@@ -58,11 +58,11 @@ obsidian-demo-recorder verify <script> [options]
 
 Reads the [stills manifest](/reference/config) in the output directory, re-hashes every recorded still against the files on disk, and reports one line per still:
 
-- `✅ FRESH <id> (<file>)` — file exists, hash matches
-- `⚠️  STALE <id> (<file>)` — file exists, hash differs
-- `❌ MISSING <id> (<file>)` — file is gone
+- `✓ FRESH <id> (<file>)` — file exists, hash matches
+- `! STALE <id> (<file>)` — file exists, hash differs
+- `✗ MISSING <id> (<file>)` — file is gone
 
-followed by a `N fresh, M stale, K missing` summary. Exit code is `0` when every still is fresh and `1` when anything is stale or missing (CI-usable). A missing or unparseable manifest reports `❌ No manifest found in <outputDir> — run the script first` and exits `1`. A changed script prints a `⚠️ script changed since manifest was written` header but does not change per-still statuses or the exit code — the per-still hashes are the contract.
+followed by a `N fresh, M stale, K missing` summary. Exit code is `0` when every still is fresh and `1` when anything is stale or missing (CI-usable). A missing or unparseable manifest reports `✗ No manifest found in <outputDir> — run the script first` and exits `1`. A changed script prints a `! script changed since manifest was written` header but does not change per-still statuses or the exit code — the per-still hashes are the contract.
 
 ### doctor
 
@@ -82,7 +82,7 @@ Open the [visual script editor](/editor) — a localhost web app with the cuttin
 obsidian-demo-recorder editor [script]
 ```
 
-Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The script argument is optional: with no script, the browser opens on the open screen where you can pick a recent script, browse the filesystem, or create a new starter script (see [Visual editor](/editor)). If the editor UI bundle is missing, the command fails fast with `❌ Editor UI not built — run: npm run build:editor` before printing a URL. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
+Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The script argument is optional: with no script, the browser opens on the open screen where you can pick a recent script, browse the filesystem, or create a new starter script (see [Visual editor](/editor)). If the editor UI bundle is missing, the command fails fast with `✗ Editor UI not built — run: npm run build:editor` before printing a URL. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
 
 Full action list: [Actions reference](/reference/actions).
 

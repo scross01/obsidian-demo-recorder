@@ -234,7 +234,7 @@ describe('record.run orchestration (TEST-02)', () => {
     });
   });
 
-  it('--vault + --vault-config together fails fast with ❌ and exit 1', async () => {
+  it('--vault + --vault-config together fails fast with ✗ and exit 1', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
     }) as never);
@@ -243,7 +243,7 @@ describe('record.run orchestration (TEST-02)', () => {
     await expect(
       runRecord({ vault: '/unused/vault', vaultConfig: '/unused/cfg.json' }),
     ).rejects.toThrow('process.exit:1');
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('--vault-config'));
     const { launchObsidian } = await import('../src/harness.js');
     expect(launchObsidian).not.toHaveBeenCalled();
@@ -296,7 +296,7 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(runnerInstance.waitForTitleCard).toHaveBeenCalled(); // held for the card duration after recording started
   });
 
-  it('layout issues from page.evaluate are logged with ⚠ Layout:', async () => {
+  it('layout issues from page.evaluate are logged with ! Layout:', async () => {
     const logSpy = vi.spyOn(console, 'log');
     page.evaluate.mockResolvedValue(['right sidebar collapse failed: boom']);
     fs.writeFileSync(rawPath(), 'raw-bytes');
@@ -304,7 +304,7 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord();
 
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toContain('⚠ Layout:');
+    expect(logged).toContain('! Layout:');
     expect(logged).toContain('right sidebar collapse failed: boom');
     logSpy.mockRestore();
   });
@@ -329,10 +329,10 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(launchObsidian).toHaveBeenCalledTimes(2);
   });
 
-  // Plan 036: the plugin verification pass — the `✅ Plugin loaded` message is
+  // Plan 036: the plugin verification pass — the `✓ Plugin loaded` message is
   // owned by real verification after launch, never printed merely because
   // --plugin-path was passed.
-  it('plugin gate: absent plugin → gate set + loadPlugin evaluate ran, then ✅ logged once', async () => {
+  it('plugin gate: absent plugin → gate set + loadPlugin evaluate ran, then ✓ logged once', async () => {
     const logSpy = vi.spyOn(console, 'log');
     const pluginDir = path.join(tmpDir, 'my-plugin');
     fs.mkdirSync(pluginDir, { recursive: true });
@@ -347,7 +347,7 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord({ pluginPath: pluginDir });
 
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged.match(/✅ Plugin loaded: my-plugin/g)?.length).toBe(1);
+    expect(logged.match(/✓ Plugin loaded: my-plugin/g)?.length).toBe(1);
     // First evaluate is the loaded-check, naming the plugin id.
     expect(page.evaluate.mock.calls[0][1]).toBe('my-plugin');
     // Second evaluate is the gate bootstrap: executing it sets the
@@ -399,7 +399,7 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord();
 
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).not.toContain('✅ Plugin loaded');
+    expect(logged).not.toContain('✓ Plugin loaded');
     // The loaded-check evaluate runs once with the id, but the gate-bootstrap
     // evaluate (localStorage + loadPlugin) never does.
     const idChecks = page.evaluate.mock.calls.filter((c) => c[1] === 'obsidian-charts');
@@ -423,7 +423,7 @@ describe('record.run orchestration (TEST-02)', () => {
     await runRecord({ stills: true, pluginPath: pluginDir });
 
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged.match(/✅ Plugin loaded: my-plugin/g)?.length).toBe(1);
+    expect(logged.match(/✓ Plugin loaded: my-plugin/g)?.length).toBe(1);
     expect(page.evaluate.mock.calls[0][1]).toBe('my-plugin');
     logSpy.mockRestore();
   });
@@ -503,7 +503,7 @@ describe('record.run orchestration (TEST-02)', () => {
     logSpy.mockRestore();
   });
 
-  it('loadScript failure: ❌ Failed to load script + process.exit(1)', async () => {
+  it('loadScript failure: ✗ Failed to load script + process.exit(1)', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
     }) as never);
@@ -514,7 +514,7 @@ describe('record.run orchestration (TEST-02)', () => {
     });
 
     await expect(runRecord()).rejects.toThrow('process.exit:1');
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌ Failed to load script'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗ Failed to load script'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('bad export'));
 
     exitSpy.mockRestore();
@@ -592,7 +592,7 @@ describe('record.run orchestration (TEST-02)', () => {
     }
   });
 
-  it('non-numeric --resolution fails fast with ❌ before any launch', async () => {
+  it('non-numeric --resolution fails fast with ✗ before any launch', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
     }) as never);
@@ -600,7 +600,7 @@ describe('record.run orchestration (TEST-02)', () => {
 
     // width/height absent → resW (NaN from "abcx640") is what parseResolution uses
     await expect(runRecord({ resolution: 'abcx640' })).rejects.toThrow('process.exit:1');
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('--resolution'));
     const { launchObsidian } = await import('../src/harness.js');
     expect(launchObsidian).not.toHaveBeenCalled();
@@ -721,7 +721,7 @@ describe('record.run orchestration (TEST-02)', () => {
     } as never);
 
     await expect(runRecord({ stills: true })).rejects.toThrow('process.exit:1');
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('dash'));
     const { launchObsidian } = await import('../src/harness.js');
     expect(launchObsidian).not.toHaveBeenCalled();
@@ -881,7 +881,7 @@ describe('record.run orchestration (TEST-02)', () => {
       },
     ]);
     const logged = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
-    expect(logged).toContain('📋 Manifest:');
+    expect(logged).toContain('▸ Manifest:');
     expect(logged).toContain('manifest.json (1 stills)');
     logSpy.mockRestore();
   });

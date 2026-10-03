@@ -326,7 +326,7 @@ function readRecents(recentsPath: string): RecentEntry[] {
     );
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.error(`⚠️ editor recents unavailable (${(err as Error).message}) — starting empty`);
+      console.error(`! editor recents unavailable (${(err as Error).message}) — starting empty`);
     }
     return [];
   }
@@ -337,7 +337,7 @@ function writeRecents(recentsPath: string, recents: RecentEntry[]): void {
     fs.mkdirSync(path.dirname(recentsPath), { recursive: true });
     fs.writeFileSync(recentsPath, JSON.stringify({ version: 1, recents }, null, 2));
   } catch (err: unknown) {
-    console.error(`⚠️ editor recents could not be saved (${(err as Error).message})`);
+    console.error(`! editor recents could not be saved (${(err as Error).message})`);
   }
 }
 
@@ -1054,7 +1054,7 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
   if (opts.port !== undefined) {
     const n = Number(opts.port);
     if (!Number.isInteger(n) || n < 0 || n > 65535) {
-      console.error(`❌ --port must be an integer between 0 and 65535 (got "${opts.port}")`);
+      console.error(`✗ --port must be an integer between 0 and 65535 (got "${opts.port}")`);
       process.exit(1);
     }
     port = n;
@@ -1067,10 +1067,10 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
   const editor = await startEditorServer({ scriptPath, port });
 
   if (editor.state.scriptError) {
-    console.error(`⚠️ Script failed to load: ${editor.state.scriptError}`);
+    console.error(`! Script failed to load: ${editor.state.scriptError}`);
   }
   const url = `http://127.0.0.1:${editor.port}`;
-  console.log(`🖥 Editor: ${url}`);
+  console.log(`▸ Editor: ${url}`);
   if (editor.state.script) {
     console.log(`   Script: ${editor.state.script.scriptPath}`);
   } else {

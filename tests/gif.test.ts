@@ -71,12 +71,12 @@ describe('gif (CORR-07: never overwrite the input)', () => {
     errSpy.mockRestore();
   });
 
-  it('non-numeric fps → refused with ❌ before ffmpeg runs', async () => {
+  it('non-numeric fps → refused with ✗ before ffmpeg runs', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     await runGif('x.mp4', { fps: 'abc' });
     expect(vi.mocked(execFileSync)).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('❌'));
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('positive integer'));
     errSpy.mockRestore();
   });

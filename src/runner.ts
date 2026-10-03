@@ -881,13 +881,13 @@ export class SceneRunner {
       const actualWidth = await readPngWidth(filepath);
       const expectedWidth = Math.round(clip.width * density);
       if (actualWidth !== null && actualWidth !== expectedWidth) {
-        this.log('normal', '⚠️ 2× density unavailable on this build — falling back to 1×');
+        this.log('normal', '! 2× density unavailable on this build — falling back to 1×');
         this.densityFallback = true;
         density = 1;
       }
     }
 
-    this.log('normal', `    📸 ${filename}`);
+    this.log('normal', `    • ${filename}`);
     this.captures.push({
       id: action.id ?? null,
       name: action.name,

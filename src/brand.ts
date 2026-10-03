@@ -75,6 +75,20 @@ const VIOLET = '\x1b[38;5;99m';
 const GREY = '\x1b[38;5;244m';
 const RESET = '\x1b[0m';
 
+// ── Status glyphs ─────────────────────────────────────────────────────────
+// Monoline, monochrome, monospace-safe — no emoji. Every status line in the
+// CLI draws from this one set so the output reads as one family:
+//   ✓ success   ✗ failure   ! warning   ▸ progress/step   • list item
+// Pictographic emoji (✅ ❌ ⚠️ 🔍 🎬 📦 …) render at platform-dependent sizes
+// and colours, which is what made the output read as noise.
+export const STATUS = {
+  ok: '✓',
+  fail: '✗',
+  warn: '!',
+  step: '▸',
+  item: '•',
+} as const;
+
 /** The 3-line lockup, no trailing newline; '' when the header is disabled. */
 export function brandHeader(opts?: { color?: boolean; utf8?: boolean }): string {
   if (process.env.ODR_NO_BRAND) return '';
