@@ -18,6 +18,13 @@ npm run build
 npm link
 ```
 
+This installs two names for the same binary:
+
+```bash
+obsidian-demo-recorder record demo.ts   # canonical
+odr record demo.ts                      # shortcut — identical flags
+```
+
 ## Quick start
 
 Create a demo script:

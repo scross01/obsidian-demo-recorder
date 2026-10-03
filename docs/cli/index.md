@@ -1,5 +1,17 @@
 # CLI Reference
 
+## Invocation
+
+Every command below works under either name — they are the same binary:
+
+```bash
+obsidian-demo-recorder record demo.ts   # the package name, always available
+odr record demo.ts                      # shortcut, same binary, same flags
+```
+
+`odr` is a convenience alias only. The project name `obsidian-demo-recorder`
+is never shortened, and `ODR` is not used as a name anywhere in the product.
+
 ## Commands
 
 ### record

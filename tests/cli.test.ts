@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
 
 async function buildProgram() {
   const mod = await import('../src/cli.js');
@@ -67,5 +68,29 @@ describe('CLI', () => {
   it('version from package.json', async () => {
     const program = await buildProgram();
     expect(program.version()).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it('declares odr as a bin alias of the same target', async () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(pkg.bin['odr']).toBe(pkg.bin['obsidian-demo-recorder']);
+    // The project name itself is never shortened.
+    expect(pkg.name).toBe('obsidian-demo-recorder');
+  });
+
+  it('parses argv for every install layout, not just the global one', async () => {
+    const { isDirectRun } = await import('../src/cli.js');
+    const self = '/pkg/dist/cli.js';
+    for (const entry of [
+      '/usr/local/bin/odr', // global npm link
+      '/usr/local/bin/obsidian-demo-recorder',
+      '/p/node_modules/.bin/odr', // local install — the suffix test missed this
+      '/p/node_modules/.bin/obsidian-demo-recorder',
+      '/p/dist/cli.js', // node dist/cli.js
+      '/p/bin/obsidian-demo-recorder', // the repo's own bin script
+    ]) {
+      expect(isDirectRun(entry, self), entry).toBe(true);
+    }
+    // Imported as a library, it must not swallow the host's argv.
+    expect(isDirectRun('/other/tool.js', self)).toBe(false);
   });
 });

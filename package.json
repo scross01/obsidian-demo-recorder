@@ -6,7 +6,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "obsidian-demo-recorder": "bin/obsidian-demo-recorder"
+    "obsidian-demo-recorder": "bin/obsidian-demo-recorder",
+    "odr": "bin/obsidian-demo-recorder"
   },
   "scripts": {
     "build": "tsup && npm run build:editor",

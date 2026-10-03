@@ -114,12 +114,21 @@ program
   });
 
 const __filename = fileURLToPath(import.meta.url);
-const arg = process.argv[1] || '';
-const isDirectRun =
-  arg === __filename ||
-  arg.endsWith('/dist/cli.js') ||
-  arg.endsWith('/bin/odr') ||
-  arg.endsWith('/obsidian-demo-recorder');
-if (isDirectRun) {
+
+/**
+ * True when this module is the process entry, so it should parse argv.
+ *
+ * Matching is on the entry's *basename*, not a path suffix. A global `npm link`
+ * resolves to `<prefix>/bin/<name>`, but a local install resolves to
+ * `node_modules/.bin/<name>`, and `.bin/odr` does not end with `/bin/odr` — a
+ * suffix test silently skipped argument parsing there, so `odr` would have run
+ * and ignored its own flags.
+ */
+export function isDirectRun(arg: string, self: string = __filename): boolean {
+  const name = path.basename(arg);
+  return arg === self || name === 'cli.js' || name === 'obsidian-demo-recorder' || name === 'odr';
+}
+
+if (isDirectRun(process.argv[1] || '')) {
   program.parse();
 }
