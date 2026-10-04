@@ -93,15 +93,34 @@ type CliOpts = Record<string, any>; // the CLI's loose options bag (pre-existing
 type Log = (level: 'normal' | 'verbose', ...args: unknown[]) => void;
 type Encode = { crf: number; preset: string };
 
-/** --width/--height override script setup, which overrides --resolution. */
-function parseResolution(opts: CliOpts, setup?: ScriptSetup): { width: number; height: number } {
+/**
+ * Resolve the capture viewport size.
+ *
+ * Precedence: `--width`/`--height` > `setup.windowSize` > the script's own
+ * `width`/`height` > `--resolution` (default `1024x640`). The script's
+ * `width`/`height` are real inputs — a script authored at 1280x800 records at
+ * 1280x800 without the author passing a flag (plan 058).
+ */
+function parseResolution(
+  opts: CliOpts,
+  setup?: ScriptSetup,
+  script?: Pick<VideoScript, 'width' | 'height'>,
+): { width: number; height: number } {
   const [resW, resH] = (opts.resolution || '1024x640').split('x').map(Number);
   // Validate resolution parts only when they will actually be used
   // (--width/--height take precedence over --resolution).
-  if (!opts.width) requireInt(resW, '--resolution width');
-  if (!opts.height) requireInt(resH, '--resolution height');
-  const width = opts.width ? Number(opts.width) : (setup?.windowSize?.width ?? resW);
-  const height = opts.height ? Number(opts.height) : (setup?.windowSize?.height ?? resH);
+  if (!opts.width && !setup?.windowSize?.width && !script?.width) {
+    requireInt(resW, '--resolution width');
+  }
+  if (!opts.height && !setup?.windowSize?.height && !script?.height) {
+    requireInt(resH, '--resolution height');
+  }
+  const width = opts.width
+    ? Number(opts.width)
+    : (setup?.windowSize?.width ?? script?.width ?? resW);
+  const height = opts.height
+    ? Number(opts.height)
+    : (setup?.windowSize?.height ?? script?.height ?? resH);
   if (opts.width && isNaN(width)) {
     console.error('✗ --width must be a number');
     process.exit(1);
@@ -394,6 +413,7 @@ async function computeCache(
   outputDir: string,
   opts: CliOpts,
   dims: { width: number; height: number; padding: Padding; encode: Encode },
+  setup: ScriptSetup | undefined,
 ): Promise<CacheState> {
   const { width, height, padding, encode } = dims;
   const caching = opts.cache !== false;
@@ -421,6 +441,16 @@ async function computeCache(
     obsidianCommand: opts.obsidianCommand || null,
     crf: encode.crf,
     preset: encode.preset,
+    // Layout flags resolve into the pixels of the screencast, so they belong
+    // in the recording hash: without them, changing a layout DEFAULT (say the
+    // ribbon flipping to visible) would keep serving videos recorded under the
+    // old look, because the script file itself never changed.
+    layout: {
+      hideLeftSidebar: setup?.hideLeftSidebar ?? true,
+      hideRightSidebar: setup?.hideRightSidebar ?? true,
+      hideRibbon: setup?.hideRibbon ?? false,
+      hideStatusBar: setup?.hideStatusBar ?? true,
+    },
   };
   const recordingPayload = caching
     ? JSON.stringify({ script: scriptContent, opts: recOpts })
@@ -584,10 +614,16 @@ async function resetLayout(page: Page, setup: ScriptSetup | undefined, log: Log)
         }
       }
 
-      // Hide ribbon and status bar per ScriptSetup config
+      // Hide ribbon and status bar per ScriptSetup config. The ribbon defaults
+      // to VISIBLE (maintainer rule 2026-10-03: the left ribbon is part of the
+      // Obsidian look), and Obsidian can leave an inline display:none on it
+      // when it starts with the left split collapsed — clear that so the
+      // default is deterministic across launches.
+      const ribbon = document.querySelector('.workspace-ribbon');
       if (s.hideRibbon) {
-        const el = document.querySelector('.workspace-ribbon');
-        if (el) (el as HTMLElement).style.display = 'none';
+        if (ribbon) (ribbon as HTMLElement).style.display = 'none';
+      } else if (ribbon && (ribbon as HTMLElement).style.display === 'none') {
+        (ribbon as HTMLElement).style.display = '';
       }
       if (s.hideStatusBar) {
         const el = document.querySelector('.status-bar');
@@ -598,7 +634,7 @@ async function resetLayout(page: Page, setup: ScriptSetup | undefined, log: Log)
     {
       hideLeftSidebar: setup?.hideLeftSidebar ?? true,
       hideRightSidebar: setup?.hideRightSidebar ?? true,
-      hideRibbon: setup?.hideRibbon ?? true,
+      hideRibbon: setup?.hideRibbon ?? false,
       hideStatusBar: setup?.hideStatusBar ?? true,
     },
   );
@@ -835,7 +871,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   validateStills(script);
   const stillsScale = opts.stillsScale ? Number(opts.stillsScale) : (script.stills?.scale ?? 1);
 
-  const { width, height } = parseResolution(opts, setup);
+  const { width, height } = parseResolution(opts, setup, script);
   const padding = parsePadding(opts.padding);
   // PERF-04 encode settings (defaults preserve historical output)
   const encode: Encode = {
@@ -848,12 +884,19 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
   // cache hit — a preview always runs.
   let state: CacheState | null = null;
   if (!previewMode) {
-    state = await computeCache(resolvedPath, scriptName, outputDir, opts, {
-      width,
-      height,
-      padding,
-      encode,
-    });
+    state = await computeCache(
+      resolvedPath,
+      scriptName,
+      outputDir,
+      opts,
+      {
+        width,
+        height,
+        padding,
+        encode,
+      },
+      setup,
+    );
   }
 
   let stillsState: StillsCacheState | null = null;

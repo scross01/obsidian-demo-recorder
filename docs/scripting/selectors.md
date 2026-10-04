@@ -136,3 +136,18 @@ You can still use raw CSS selectors in any action:
 ```
 
 Constants are optional — they're a convenience, not a requirement.
+
+### Reading mode needs scoped selectors
+
+When a note is in reading mode, Obsidian keeps the hidden source-view container
+mounted, and it renders its own zero-size copies of callouts, tables, and
+checkboxes. Actions that resolve the first DOM match (`click`, `hover`,
+`screenshot`) can pick those invisible copies and time out. Scope to the
+reading view when touching rendered content:
+
+```typescript
+{ type: 'hover', selector: '.markdown-reading-view table' }
+```
+
+`wait-for` already filters to visible matches, so `SELECTORS.PREVIEW_VIEW`
+waits correctly on its own.

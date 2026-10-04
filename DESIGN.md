@@ -115,7 +115,7 @@ The palette is Obsidian's own, borrowed rather than invented: surfaces and text 
 ### Secondary
 
 - **Click Blue** (`#027aff`): left-click ripple only (via `var(--color-blue)`). Semantics are a product commitment: blue always means primary click.
-- **Click Green** (`#44cf6e`): right-click ripple only (via `var(--color-green)`). Green always means context click.
+- **Click Green** (`#44cf6e`): right-click ripple only (via `var(--color-green)`). Green always means context click. Note: the macOS context menu itself is drawn by the OS outside the page, so a recording captures the green ripple but never the native menu — prefer DOM-rendered affordances (command palette, panels, clicks) in demos.
 
 ### Neutral
 

@@ -8,7 +8,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 
 | gate              | command                                             | baseline (current)                                           |
 | ----------------- | --------------------------------------------------- | ------------------------------------------------------------ |
-| tests             | `npm test`                                          | 358 pass + 3 skipped (29 files), ~8 s                        |
+| tests             | `npm test`                                          | 399 pass + 3 skipped (31 files), ~8 s                        |
 | types             | `npm run typecheck`                                 | clean (src + tests + e2e)                                    |
 | lint              | `npm run lint`                                      | **0 errors** gate (60 warnings tolerated; src + tests + e2e) |
 | build             | `npm run build`                                     | tsup → `dist/`                                               |
@@ -48,6 +48,7 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
 4. **Natural movement math lives only in `src/movement.ts`** — the DOM cursor and the Playwright mouse consume the same `PathPoint[]`.
 5. **Scripts are deterministic:** delay defaults (action 300 ms / scene 1000 ms) are part of a demo's look — change them via `--action-delay` / `--scene-delay`, never by editing defaults.
 6. **Fail fast with plain errors** — no silent `catch {}` (PRODUCT principle 3): unknown action types, unresolvable mouse targets, and invalid script exports all throw with actionable messages.
+7. **A script's own fields are real inputs** — `width`/`height` size the recording (below `--width`/`--height` and `setup.windowSize`, above `--resolution`); layout flags default to the Obsidian look. Documented script fields that nothing reads are bugs, not decoration.
 
 ## Testing conventions
 
@@ -59,6 +60,8 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
 ## Repo hygiene
 
 - Never commit `dist/` or `docs/.vitepress/dist/` (gitignored since plan 001).
+- `bin/obsidian-demo-recorder` runs `dist/cli.js`, not `src/` — any CLI-level
+  verification needs `npm run build` first or it silently exercises the old build.
 - **`plans/` and `.impeccable/` are local-only advisor artifacts — never `git add` or commit them.** A local pre-commit hook (`.git/hooks/pre-commit`) rejects them and a `pre-push` hook blocks any push that would publish them; these hooks are deliberately not in the repo. Do not add either path to `.gitignore` — untracked-but-readable keeps them visible to every agent and tool.
 - **Work in the current project directory, never in git worktrees.** All advisor and executor changes happen on a branch of this checkout, reviewed and merged in place.
 - Advisor plans live in `plans/` — check `plans/README.md` for status before starting related work. Its status rows are updated in place (local file, never committed).
@@ -68,3 +71,16 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
 
 - Product intent: `PRODUCT.md` · In-video design: `DESIGN.md` · Docs-site design: `docs/DESIGN.md` · Roadmap: `PRD.md`
 - Author walkthroughs: `docs/examples/` and the plugin guide at `docs/guides/plugin-demo.md`
+- **No H1s in note content** (maintainer rule, 2026-10-03): Obsidian renders the
+  file name as the H1, so seeded or typed `# Heading` lines are duplicative. Demo
+  and example content starts with body text, or with `##` when it is sectioned.
+- **Keep the ribbon visible** (maintainer rule, 2026-10-03): the left ribbon is
+  part of the Obsidian look. `setup.hideRibbon` now defaults to **false**
+  (visible); never set it to `true` in a demo or example. The option stays in
+  the API for clean-frame recordings.
+- **No right-click in demos/examples** (maintainer rule, 2026-10-03): on macOS
+  the context menu is drawn by the OS outside the page, so a recording shows a
+  green ripple and then nothing (measured: zero menu nodes in the DOM after a
+  right-click). Use left-click, `open-command-palette`, `open-panel`, `command`,
+  or an in-DOM menu opened via `evaluate`. Documented on the `right-click`
+  entries in `docs/reference/actions.md` and `docs/scripting/{actions,cursor}.md`.

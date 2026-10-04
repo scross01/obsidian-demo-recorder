@@ -89,15 +89,21 @@ settings: {
 Set the Obsidian window size via CLI or script:
 
 ```bash
-obsidian-demo-recorder record demo.ts --resolution 1024x640
+obsidian-demo-recorder record demo.ts --width 1024 --height 640
 ```
 
 ```typescript
-// In script setup
+// In the script itself (simplest)
+defineScript({ width: 1024, height: 640, /* … */ })
+
+// Or in script setup
 setup: {
   windowSize: { width: 1024, height: 640 },
 },
 ```
+
+`setup.windowSize` beats the script's top-level `width`/`height`; `--width`/`--height`
+beat both. See [Recording size precedence](/reference/config#recording-size--precedence).
 
 | Resolution | Use case |
 |-----------|----------|
@@ -108,12 +114,11 @@ setup: {
 
 ## Hiding UI elements
 
-For a cleaner recording, hide Obsidian UI elements that aren't needed:
+Trim Obsidian chrome that competes with the content:
 
 ```typescript
 setup: {
   hideLeftSidebar: true,    // hide the left sidebar
-  hideRibbon: true,         // hide the ribbon bar
   hideStatusBar: true,      // hide the bottom status bar
 },
 ```
@@ -123,8 +128,13 @@ Or via vault config:
 ```yaml
 settings:
   hideLeftSidebar: true
-  hideRibbon: true
 ```
+
+::: tip Keep the ribbon visible
+The left ribbon is a signature part of the Obsidian look — leave `hideRibbon`
+unset (or `false`) in demos. The option still exists for clean-frame recordings,
+but a recording that looks like the app sells the app.
+:::
 
 ## Recommended demo settings
 
@@ -143,7 +153,6 @@ settings: {
 ```typescript
 setup: {
   hideLeftSidebar: true,
-  hideRibbon: true,
 }
 ```
 
@@ -154,4 +163,4 @@ This gives you:
 - Live preview mode (WYSIWYG)
 - Source mode for editing
 - Left sidebar hidden (more screen space)
-- Ribbon hidden (cleaner header)
+- The Obsidian ribbon and its icons intact

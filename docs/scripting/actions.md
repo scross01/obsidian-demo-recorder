@@ -95,6 +95,13 @@ Click on an element. The DOM cursor glides to the element first, then clicks.
 
 Right-click on an element. Shows a green click highlight.
 
+::: warning The context menu is not captured
+On macOS the right-click menu is drawn by the OS outside the page, so a
+recording shows the green ripple and then nothing. For demos, prefer the
+command palette, an Obsidian panel, or a plain click. Details in the
+[action reference](/reference/actions#right-click).
+:::
+
 ```typescript
 {
   type: 'right-click',

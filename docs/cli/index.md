@@ -130,7 +130,7 @@ locale is not UTF-8 the same block renders in pure ASCII:
 | `--obsidian-command <cmd>` | string | — | Custom launch command (e.g. `flatpak run md.obsidian.Obsidian`) |
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
 | `--fps <n>` | number | `30` | Output frame rate |
-| `--resolution <WxH>` | string | `1024x640` | Output resolution |
+| `--resolution <WxH>` | string | `1024x640` | Output resolution (fallback — the script's own `width`/`height` win) |
 | `--width <px>` | number | — | Output width in pixels (overrides script and `--resolution`) |
 | `--height <px>` | number | — | Output height in pixels (overrides script and `--resolution`) |
 | `--output-dir <path>` | string | `./output/<id>/` | Output directory |

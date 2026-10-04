@@ -108,9 +108,9 @@ Common Obsidian command IDs for use with the `command` action.
 
 | Command ID | Description |
 |------------|-------------|
-| `editor:toggle-preview` | Toggle reading/preview mode |
+| `markdown:toggle-preview` | Toggle reading/preview mode (current builds) |
+| `editor:toggle-preview` | Toggle reading/preview mode (older builds) |
 | `editor:toggle-source` | Toggle source mode |
-| `editor:toggle-source` | Toggle between source and preview |
 
 ### Panels
 
@@ -233,7 +233,7 @@ app.workspace.on('layout-ready', () => { /* layout ready — safe to interact */
 
 ```typescript
 // Execute a command
-window.app.commands.executeCommandById('editor:toggle-preview');
+window.app.commands.executeCommandById('markdown:toggle-preview');
 
 // List all commands
 window.app.commands.commands;

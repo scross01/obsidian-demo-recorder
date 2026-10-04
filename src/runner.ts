@@ -573,17 +573,54 @@ export class SceneRunner {
         await this.page.keyboard.press(IS_MAC ? 'Meta+o' : 'Control+o');
         break;
 
-      case 'toggle-view':
-        if (action.mode === 'preview') {
-          await this.page.evaluate(() => {
-            (window as any).app.commands.executeCommandById('app:toggle-preview');
-          });
-        } else {
-          await this.page.evaluate(() => {
-            (window as any).app.commands.executeCommandById('editor:toggle-source');
-          });
-        }
+      case 'toggle-view': {
+        // Probed against the real Obsidian build (plan 050): the reading-mode
+        // command is `markdown:toggle-preview` — the `app:toggle-preview` id
+        // this action used to execute does not exist in current builds, and
+        // executeCommandById silently no-ops on unknown ids.
+        //
+        // `toggle-view` is ensure-mode, not blind-toggle (plan 050 review):
+        // Obsidian keeps BOTH view containers mounted, so the action checks
+        // which one is actually visible first. mode:'preview' is a no-op when
+        // reading mode is already up; mode:'source' exits reading mode via
+        // `markdown:toggle-preview` (the `editor:toggle-source` command only
+        // toggles live-preview <-> raw source *within* editing, so it cannot
+        // leave reading mode). Fail loud when a needed id is missing (Invariant 6).
+        await this.page.evaluate(async (mode: string) => {
+          const app = (window as any).app;
+          const has = (id: string): boolean => !!app.commands.commands?.[id];
+          const pick = (ids: string[]): string | undefined =>
+            ids.find((id) => has(id));
+          const reading = Array.from(
+            document.querySelectorAll('.markdown-reading-view'),
+          ).some((el: any) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+
+          if (mode === 'preview') {
+            if (reading) return; // already reading mode — nothing to do
+            const id = pick(['markdown:toggle-preview', 'editor:toggle-preview']);
+            if (!id) {
+              throw new Error(
+                'toggle-view preview: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build',
+              );
+            }
+            app.commands.executeCommandById(id);
+            return;
+          }
+
+          const id = reading
+            ? pick(['markdown:toggle-preview', 'editor:toggle-preview'])
+            : pick(['editor:toggle-source']);
+          if (!id) {
+            throw new Error(
+              reading
+                ? 'toggle-view source: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build'
+                : 'toggle-view source: no source-mode command found (editor:toggle-source) — check the installed Obsidian build',
+            );
+          }
+          app.commands.executeCommandById(id);
+        }, action.mode === 'preview' ? 'preview' : 'source');
         break;
+      }
 
       case 'focus-sidebar':
         await this.page.evaluate((side: string) => {

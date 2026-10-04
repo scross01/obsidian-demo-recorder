@@ -532,10 +532,12 @@ describe('record.run orchestration (TEST-02)', () => {
       (s: unknown) => unknown,
       Record<string, boolean>,
     ];
+    // Maintainer rule (2026-10-03): the ribbon defaults to VISIBLE — it is part
+    // of the Obsidian look — while the sidebars and status bar still default to hidden.
     expect(arg).toEqual({
       hideLeftSidebar: true,
       hideRightSidebar: true,
-      hideRibbon: true,
+      hideRibbon: false,
       hideStatusBar: true,
     });
 
@@ -564,8 +566,53 @@ describe('record.run orchestration (TEST-02)', () => {
       expect(collapseLeft).toHaveBeenCalled();
       expect(collapseRight).toHaveBeenCalled();
       expect(issues).toEqual(['right sidebar collapse failed: boom']); // reported, not swallowed
-      expect(ribbon.style.display).toBe('none');
+      // Default is visible, so the ribbon is left untouched here.
+      expect(ribbon.style.display).toBeUndefined();
       expect(statusBar.style.display).toBe('none');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('resetLayout body: hideRibbon hides it; default clears Obsidian\u2019s leftover inline display:none', async () => {
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+    const [fn] = page.evaluate.mock.calls[0] as [(s: unknown) => unknown, Record<string, boolean>];
+
+    const ribbon = { style: {} as Record<string, string> };
+    const statusBar = { style: {} as Record<string, string> };
+    vi.stubGlobal('window', {
+      app: {
+        workspace: {
+          getLeavesOfType: vi.fn(() => []),
+          leftSplit: { collapse: vi.fn() },
+          rightSplit: { collapse: vi.fn() },
+        },
+      },
+    });
+    vi.stubGlobal('document', {
+      querySelector: vi.fn((sel: string) => (sel === '.workspace-ribbon' ? ribbon : statusBar)),
+    });
+    try {
+      // Explicit hide still works.
+      await fn({
+        hideLeftSidebar: false,
+        hideRightSidebar: false,
+        hideRibbon: true,
+        hideStatusBar: false,
+      });
+      expect(ribbon.style.display).toBe('none');
+
+      // Default path: Obsidian sometimes leaves display:none behind when it
+      // starts with the left split collapsed — the recorder clears it.
+      ribbon.style.display = 'none';
+      await fn({
+        hideLeftSidebar: true,
+        hideRightSidebar: true,
+        hideRibbon: false,
+        hideStatusBar: true,
+      });
+      expect(ribbon.style.display).toBe('');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -592,13 +639,110 @@ describe('record.run orchestration (TEST-02)', () => {
     }
   });
 
+  // Layout defaults resolve into screencast pixels, so they must invalidate the
+  // recording cache — otherwise flipping the ribbon default would keep serving
+  // videos recorded under the old look (the script file never changed).
+  it('changing a layout flag in setup invalidates the recording cache', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    // Same script file, different layout: the resolved flags are part of the
+    // recording hash, so this must miss and re-record.
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { hideRibbon: true },
+    } as never);
+    vi.mocked(launchObsidian).mockClear();
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+  });
+
+  // Plan 058: a script's own width/height used to be decorative — parseResolution
+  // never read them, so a script authored at 1280x800 recorded at the 1024x640
+  // default. They now drive the viewport, below --width/--height and
+  // setup.windowSize, above --resolution.
+  const launchedSize = (launchObsidian: ReturnType<typeof vi.fn>) =>
+    launchObsidian.mock.calls[0][0] as { width: number; height: number };
+
+  it("the script's own width/height size the recording (no flag required)", async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      width: 1280,
+      height: 800,
+    } as never);
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord({ resolution: '1024x640' });
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+    expect(launchedSize(vi.mocked(launchObsidian))).toMatchObject({
+      width: 1280,
+      height: 800,
+    });
+  });
+
+  it('resolution precedence: --width/--height > setup.windowSize > script width/height > --resolution', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    // setup.windowSize beats the script's own width/height.
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      width: 1280,
+      height: 800,
+      setup: { windowSize: { width: 1600, height: 900 } },
+    } as never);
+    await runRecord();
+    expect(launchedSize(vi.mocked(launchObsidian))).toMatchObject({
+      width: 1600,
+      height: 900,
+    });
+
+    // --width/--height beats everything.
+    vi.mocked(launchObsidian).mockClear();
+    await runRecord({ width: '800', height: '600' });
+    expect(launchedSize(vi.mocked(launchObsidian))).toMatchObject({
+      width: 800,
+      height: 600,
+    });
+  });
+
+  it('a script width/height change invalidates the recording cache', async () => {
+    const { launchObsidian } = await import('../src/harness.js');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1);
+
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      width: 1280,
+      height: 800,
+    } as never);
+    vi.mocked(launchObsidian).mockClear();
+    await runRecord();
+    expect(launchObsidian).toHaveBeenCalledTimes(1); // resolved size is in recOpts
+  });
+
   it('non-numeric --resolution fails fast with ✗ before any launch', async () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new Error(`process.exit:${code}`);
     }) as never);
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { loadScript } = await import('../src/commands/load-script.js');
 
-    // width/height absent → resW (NaN from "abcx640") is what parseResolution uses
+    // No --width/--height, no windowSize, and no script width/height → the
+    // --resolution parts are what parseResolution validates (plan 058).
+    const sizeless = { ...scriptObj() } as Record<string, unknown>;
+    delete sizeless.width;
+    delete sizeless.height;
+    vi.mocked(loadScript).mockReturnValue(sizeless as never);
+
     await expect(runRecord({ resolution: 'abcx640' })).rejects.toThrow('process.exit:1');
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('--resolution'));

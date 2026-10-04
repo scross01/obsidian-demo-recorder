@@ -123,11 +123,36 @@ describe('SceneRunner', () => {
     expect(page.keyboard.press).toHaveBeenCalledWith(IS_MAC ? 'Meta+o' : 'Control+o');
   });
 
-  it('toggle-view (default) → editor:toggle-source', async () => {
+  // Plan 050 (probed live): the reading-mode id is `markdown:toggle-preview` —
+  // the old `app:toggle-preview` does not exist in current Obsidian builds and
+  // executeCommandById silently no-ops on unknown ids. `toggle-view` is
+  // ensure-mode: it checks which view container is actually VISIBLE first
+  // (Obsidian keeps both mounted), so it is idempotent and, for mode:'source'
+  // out of reading mode, exits reading mode instead of the no-op
+  // `editor:toggle-source`.
+  const stubReadingView = (visible: boolean): void => {
+    vi.stubGlobal('document', {
+      querySelectorAll: () => [
+        {
+          offsetWidth: visible ? 100 : 0,
+          offsetHeight: visible ? 100 : 0,
+          getClientRects: () => (visible ? [{}] : []),
+        },
+      ],
+    });
+  };
+
+  const stubToggleEnv = (ids: Record<string, unknown>): { executeCommandById: ReturnType<typeof vi.fn> } => {
+    const executeCommandById = vi.fn();
+    vi.stubGlobal('window', { app: { commands: { executeCommandById, commands: ids } } });
+    return { executeCommandById };
+  };
+
+  it('toggle-view (default) in editing mode → editor:toggle-source', async () => {
     await runner.runAction({ type: 'toggle-view' });
     const { fn, arg } = await lastEvaluate();
-    const executeCommandById = vi.fn();
-    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    stubReadingView(false);
+    const { executeCommandById } = stubToggleEnv({ 'editor:toggle-source': {} });
     try {
       await fn(arg);
       expect(executeCommandById).toHaveBeenCalledWith('editor:toggle-source');
@@ -136,14 +161,68 @@ describe('SceneRunner', () => {
     }
   });
 
-  it('toggle-view mode=preview → app:toggle-preview', async () => {
+  it('toggle-view mode=preview → markdown:toggle-preview', async () => {
     await runner.runAction({ type: 'toggle-view', mode: 'preview' });
     const { fn, arg } = await lastEvaluate();
-    const executeCommandById = vi.fn();
-    vi.stubGlobal('window', { app: { commands: { executeCommandById } } });
+    stubReadingView(false);
+    const { executeCommandById } = stubToggleEnv({ 'markdown:toggle-preview': {} });
     try {
       await fn(arg);
-      expect(executeCommandById).toHaveBeenCalledWith('app:toggle-preview');
+      expect(executeCommandById).toHaveBeenCalledWith('markdown:toggle-preview');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggle-view mode=preview is a no-op when reading mode is already visible (idempotent)', async () => {
+    await runner.runAction({ type: 'toggle-view', mode: 'preview' });
+    const { fn, arg } = await lastEvaluate();
+    stubReadingView(true);
+    const { executeCommandById } = stubToggleEnv({ 'markdown:toggle-preview': {} });
+    try {
+      await fn(arg);
+      expect(executeCommandById).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggle-view mode=preview falls back to editor:toggle-preview on older builds', async () => {
+    await runner.runAction({ type: 'toggle-view', mode: 'preview' });
+    const { fn, arg } = await lastEvaluate();
+    stubReadingView(false);
+    const { executeCommandById } = stubToggleEnv({ 'editor:toggle-preview': {} });
+    try {
+      await fn(arg);
+      expect(executeCommandById).toHaveBeenCalledWith('editor:toggle-preview');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggle-view mode=source from reading mode → markdown:toggle-preview (exits reading)', async () => {
+    await runner.runAction({ type: 'toggle-view', mode: 'source' });
+    const { fn, arg } = await lastEvaluate();
+    stubReadingView(true);
+    const { executeCommandById } = stubToggleEnv({
+      'markdown:toggle-preview': {},
+      'editor:toggle-source': {},
+    });
+    try {
+      await fn(arg);
+      expect(executeCommandById).toHaveBeenCalledWith('markdown:toggle-preview');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('toggle-view with no usable command id → rejects naming the build problem', async () => {
+    await runner.runAction({ type: 'toggle-view', mode: 'preview' });
+    const { fn, arg } = await lastEvaluate();
+    stubReadingView(false);
+    stubToggleEnv({ 'other:cmd': {} });
+    try {
+      await expect(fn(arg)).rejects.toThrow('no reading-mode command found');
     } finally {
       vi.unstubAllGlobals();
     }

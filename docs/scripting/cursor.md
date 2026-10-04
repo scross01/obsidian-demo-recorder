@@ -55,6 +55,13 @@ The `click`, `right-click`, and `hover` actions automatically move the cursor to
 { type: 'right-click', selector: '.task-item', offset: { x: 120, y: 10 } }
 ```
 
+::: warning Right-click menus are not capturable
+On macOS the context menu is drawn by the OS, outside the page — it never
+appears in a recording. For tutorial beats use the command palette, an Obsidian
+panel, or a plain click instead. See [`right-click` in the action
+reference](/reference/actions#right-click).
+:::
+
 ### By coordinates
 
 Use `mouse-move` for absolute positioning:

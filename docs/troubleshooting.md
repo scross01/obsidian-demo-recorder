@@ -189,7 +189,7 @@ JavaScript in `evaluate` runs in the browser context, not Node.js.
 CDP screencast + ffmpeg is CPU-intensive.
 
 **Fix:**
-- Use lower resolution: `--resolution 800x500`
+- Use lower resolution: `--width 800 --height 500` (`--resolution` is ignored when the script declares `width`/`height`)
 - Use lower FPS for GIFs: `--fps 15`
 - Close other applications
 

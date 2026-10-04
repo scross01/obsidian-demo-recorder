@@ -94,6 +94,23 @@ Right-click on an element. Shows green click highlight (suppressed in stills mod
 | `selector` | string | — | ✅ | CSS selector for target element |
 | `offset` | `{ x, y }` | — | — | Offset from element's top-left corner |
 
+::: warning The context menu is NOT captured
+On macOS the right-click menu is drawn by the OS outside the page — it is not
+DOM content, so the screencast records a green ripple followed by nothing.
+(Measured 2026-10-03: after a right-click, `document.querySelectorAll('.menu,
+[role="menu"], .context-menu')` returns zero nodes.)
+
+Prefer alternatives that stay in the DOM for demos and tutorials:
+
+- the command palette (`open-command-palette`, then type the command),
+- an Obsidian panel (`open-panel`) or a `command` action,
+- a plain `click` on the target, or an `evaluate` for a custom menu,
+- `overlay-show` to narrate what the menu would have offered.
+
+The action still works — and plugins that render in-app menus (rather than the
+OS one) do show up — it just cannot capture native chrome.
+:::
+
 ---
 
 ### `hover`
@@ -506,7 +523,13 @@ No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
 
 ### `toggle-view`
 
-Toggle between source mode and live preview.
+Switch the active note between **reading mode** (`mode: 'preview'`) and the
+editing view (`mode: 'source'`). This action *ensures* the mode rather than
+blindly flipping it: asking for `preview` while reading mode is already up does
+nothing, and asking for `source` from reading mode exits to the editor
+(where `editor:toggle-source` alone cannot go — it only flips live preview ↔
+raw source *within* editing). That makes the action idempotent and safe to
+repeat across scenes.
 
 ```typescript
 { type: 'toggle-view', mode?: 'source' | 'preview' }
@@ -514,7 +537,24 @@ Toggle between source mode and live preview.
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
-| `mode` | string | (toggle) | — | Set mode explicitly, or omit to toggle |
+| `mode` | string | `source` | — | Ensure this mode instead of blindly toggling |
+
+::: warning Scope selectors to the visible view in reading mode
+Obsidian keeps **both** view containers mounted when reading mode is on — the
+hidden `.markdown-source-view` still renders its own copies of callouts,
+tables, and checkboxes at zero size. Any action that resolves the *first*
+DOM match (`click`, `hover`, `screenshot`) will happily pick that invisible
+copy and time out. When you interact with rendered content, scope it:
+
+```typescript
+// ✗ may resolve to the hidden source-view copy
+{ type: 'click', selector: '.task-list-item-checkbox' }
+
+// ✓
+{ type: 'click', selector: '.markdown-reading-view .task-list-item-checkbox' }
+```
+
+:::
 
 ---
 

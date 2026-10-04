@@ -8,8 +8,8 @@ defineScript({
   id: string,                    // Unique identifier (used in output filenames)
   title: string,                 // Human-readable title
   format: 'mp4' | 'gif',        // Output format
-  width: number,                 // Viewport width in pixels
-  height: number,                // Viewport height in pixels
+  width: number,                 // Viewport width in pixels — sizes the recording
+  height: number,                // Viewport height in pixels — sizes the recording
   fps: number,                   // Frames per second
 
   // ── Core plugins (top-level, merged with setup.corePlugins) ──
@@ -34,10 +34,10 @@ defineScript({
     corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
     settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },
-    hideLeftSidebar?: boolean,
-    hideRightSidebar?: boolean,
-    hideRibbon?: boolean,
-    hideStatusBar?: boolean,
+    hideLeftSidebar?: boolean,   // default: true
+    hideRightSidebar?: boolean,  // default: true
+    hideRibbon?: boolean,        // default: false — the ribbon is part of the Obsidian look
+    hideStatusBar?: boolean,     // default: true
   },
 
   // ── Title card ──
@@ -56,6 +56,20 @@ defineScript({
   endCard?: CardConfig,
 })
 ```
+
+### Recording size — precedence
+
+The capture viewport (and therefore the MP4's pixel dimensions) resolves in this
+order, most specific first:
+
+1. `--width` / `--height`
+2. `setup.windowSize` (`{ width, height }`)
+3. the script's own `width` / `height`
+4. `--resolution` (default `1024x640`)
+
+So a script authored at `width: 1280, height: 800` records at 1280×800 with no
+flags; `--resolution` is the fallback for scripts that declare no size. The
+resolved size is part of the recording cache key, so changing it re-records.
 
 ## Stills
 
@@ -297,7 +311,7 @@ The `sync` plugin is always disabled by default to prevent login prompts during 
 | `--obsidian-command <cmd>` | string | — | Custom launch command (e.g. `flatpak run md.obsidian.Obsidian`) |
 | `--cdp-port <port>` | number | `9333` | CDP debugging port |
 | `--fps <n>` | number | `30` | Output frame rate |
-| `--resolution <WxH>` | string | `1024x640` | Output resolution |
+| `--resolution <WxH>` | string | `1024x640` | Output resolution (used only when the script declares no `width`/`height`) |
 | `--width <px>` | number | — | Output width in pixels (overrides script and `--resolution`) |
 | `--height <px>` | number | — | Output height in pixels (overrides script and `--resolution`) |
 | `--output-dir <path>` | string | `./output/<id>/` | Output directory |
