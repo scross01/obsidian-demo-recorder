@@ -192,6 +192,124 @@ describe('verify command (plan 032)', () => {
     logSpy.mockRestore();
   });
 
+  // ── Timing sidecar (plan 062) ───────────────────────────────────────
+  // `timeline.json` is a second artifact with its own lifecycle. The state
+  // that matters most is `none`: every pre-061 recording and every --stills run
+  // has no sidecar, and that must keep passing.
+
+  /** Sidecar naming demo.mp4, whose script hash is SCRIPT_CONTENT's. */
+  const writeTimelineFixture = (opts: { hash?: string; file?: string } = {}): void => {
+    fs.writeFileSync(path.join(outDir, 'demo.mp4'), 'mp4-bytes');
+    fs.writeFileSync(
+      path.join(outDir, 'timeline.json'),
+      `${JSON.stringify(
+        {
+          odrVersion: '0.2.0',
+          generatedAt: '2026-10-04T00:00:00.000Z',
+          script: { id: 'fixture', file: 'demo.ts', hash: opts.hash ?? sha256(SCRIPT_CONTENT) },
+          video: { file: opts.file ?? 'demo.mp4', captureMs: 4200 },
+          markers: [],
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  };
+
+  it('sidecar present and matching → FRESH timeline', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    writeTimelineFixture();
+
+    await runVerify({ outputDir: outDir });
+
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain('✓ FRESH timeline (demo.mp4)');
+    // The stills summary line is byte-identical to before.
+    expect(lines).toContain('3 fresh, 0 stale, 0 missing');
+    logSpy.mockRestore();
+  });
+
+  it('no sidecar → reported, and STILL exit 0 (pre-061 recordings must pass)', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // The default fixture has a manifest and stills but no timeline.json.
+
+    await runVerify({ outputDir: outDir });
+
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith('— no timing sidecar'))).toBe(true);
+    expect(lines).toContain('2 fresh, 0 stale, 0 missing');
+    // Reaching here at all is the assertion: run() would have thrown on exit(1).
+    logSpy.mockRestore();
+  });
+
+  it('changed script → STALE timeline and exit 1', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    writeTimelineFixture({ hash: sha256('a different script') });
+    fs.writeFileSync(scriptPath, '// fixture script content v2 — changed\n');
+
+    await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
+
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    // The stills are still FRESH (they are the bytes the old script produced)
+    // — that asymmetry is deliberate, not a bug.
+    expect(lines).toContain('✓ FRESH alpha (a.png)');
+    expect(lines.some((l) => l.startsWith('! STALE timeline (demo.mp4)'))).toBe(true);
+    exitSpy.mockRestore();
+    logSpy.mockRestore();
+  });
+
+  it('sidecar whose video is gone → MISSING timeline and exit 1', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    writeTimelineFixture();
+    fs.rmSync(path.join(outDir, 'demo.mp4'));
+
+    await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
+
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith('✗ MISSING timeline (demo.mp4)'))).toBe(true);
+    exitSpy.mockRestore();
+    logSpy.mockRestore();
+  });
+
+  it('sidecar present, NO manifest → manifest error AND the timeline verdict', async () => {
+    // A plain video recording has no manifest.json. The old run() exited before
+    // any further checking; the sidecar must still be reported.
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new Error(`process.exit:${code}`);
+    }) as never);
+    writeTimelineFixture();
+    fs.rmSync(path.join(outDir, 'manifest.json'));
+
+    await expect(runVerify({ outputDir: outDir })).rejects.toThrow('process.exit:1');
+
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('✗ No manifest found in'));
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain('✓ FRESH timeline (demo.mp4)');
+    exitSpy.mockRestore();
+    errSpy.mockRestore();
+    logSpy.mockRestore();
+  });
+
+  it('unparseable timeline.json is treated as none, exit code unchanged', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fs.writeFileSync(path.join(outDir, 'timeline.json'), '{ not json');
+
+    await runVerify({ outputDir: outDir });
+
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith('— no timing sidecar'))).toBe(true);
+    expect(lines).toContain('2 fresh, 0 stale, 0 missing');
+    logSpy.mockRestore();
+  });
+
   it('--output-dir omitted → falls back to ./output/<script-name> next to cwd', async () => {
     // chdir into the fixture so the default resolution lands in tmpDir/output/demo
     const defaultDir = path.join(tmpDir, 'output', 'demo');
@@ -199,6 +317,9 @@ describe('verify command (plan 032)', () => {
     fs.copyFileSync(path.join(outDir, 'a.png'), path.join(defaultDir, 'a.png'));
     fs.copyFileSync(path.join(outDir, 'b.webp'), path.join(defaultDir, 'b.webp'));
     fs.copyFileSync(path.join(outDir, 'manifest.json'), path.join(defaultDir, 'manifest.json'));
+    writeTimelineFixture();
+    fs.copyFileSync(path.join(outDir, 'demo.mp4'), path.join(defaultDir, 'demo.mp4'));
+    fs.copyFileSync(path.join(outDir, 'timeline.json'), path.join(defaultDir, 'timeline.json'));
 
     const cwd = process.cwd();
     process.chdir(tmpDir);
@@ -206,7 +327,8 @@ describe('verify command (plan 032)', () => {
     try {
       await runVerify();
       const lines = logSpy.mock.calls.map((c) => String(c[0]));
-      expect(lines).toContain('2 fresh, 0 stale, 0 missing');
+      expect(lines).toContain('3 fresh, 0 stale, 0 missing');
+      expect(lines).toContain('✓ FRESH timeline (demo.mp4)');
     } finally {
       process.chdir(cwd);
       logSpy.mockRestore();

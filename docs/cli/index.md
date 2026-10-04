@@ -50,7 +50,7 @@ Loads the script through the real loader (surfacing TypeScript compilation error
 
 ### verify
 
-Check stills manifest freshness.
+Check recorded assets are still current — the stills manifest and the timing sidecar.
 
 ```bash
 obsidian-demo-recorder verify <script> [options]
@@ -63,6 +63,15 @@ Reads the [stills manifest](/reference/config) in the output directory, re-hashe
 - `✗ MISSING <id> (<file>)` — file is gone
 
 followed by a `N fresh, M stale, K missing` summary. Exit code is `0` when every still is fresh and `1` when anything is stale or missing (CI-usable). A missing or unparseable manifest reports `✗ No manifest found in <outputDir> — run the script first` and exits `1`. A changed script prints a `! script changed since manifest was written` header but does not change per-still statuses or the exit code — the per-still hashes are the contract.
+
+It then checks the **timing sidecar** ([`timeline.json`](/reference/config#timing-sidecar)) as a second artifact, using the same three words plus one neutral state:
+
+- `✓ FRESH timeline (<video>)` — the script hash matches and the video it names is present
+- `! STALE timeline (<video>)` — the script changed since the sidecar was written
+- `✗ MISSING timeline (<video>)` — the sidecar's video is gone
+- `— no timing sidecar (<dir>/timeline.json)` — no sidecar here. **Not a failure**: recordings made before the sidecar existed, and every `--stills` run, have none.
+
+The sidecar counts toward the summary and the exit code, with one deliberate asymmetry: a changed script leaves a *still* `FRESH` (the bytes on disk are still what the script produced — whether you still want them is a human judgement) but makes the *sidecar* `STALE`, because a sidecar is a claim about what the script did, and a changed script makes that claim false.
 
 ### doctor
 

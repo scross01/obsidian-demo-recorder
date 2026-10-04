@@ -84,9 +84,11 @@ program
 
 program
   .command('verify')
-  .description('Check stills manifest freshness (FRESH/STALE/MISSING per still)')
+  .description(
+    'Check recorded assets are still current (FRESH/STALE/MISSING per still, plus the timing sidecar)',
+  )
   .argument('<script>', 'Path to the demo script')
-  .option('--output-dir <dir>', 'Output directory containing manifest.json')
+  .option('--output-dir <dir>', 'Output directory containing manifest.json and timeline.json')
   .action(async (script, opts) => {
     const { run } = await import('./commands/verify.js');
     await run(script, opts);

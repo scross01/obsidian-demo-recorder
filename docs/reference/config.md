@@ -143,6 +143,50 @@ assets before publishing, re-hash each file listed in `manifest.json` and compar
 recorded `sha256` — identical means FRESH, different means STALE, missing file means
 MISSING. The `verify` command does exactly this for you; see [CLI reference](/cli/index).
 
+## Timing sidecar
+
+Every successful **video** run also writes `timeline.json` into the output directory — the
+*measured* wall-clock span of every card, scene and action, relative to video t=0 (the
+moment the screencast starts). `--preview` and `--stills` runs capture no video and write
+none.
+
+This is what lets the [editor's Review mode](/editor#review) map the board onto a real
+video: the board's clip positions are *estimates* (a click is assumed 400ms), so without
+this file the two disagree. Its `script.hash` uses the same sha256-over-the-script-file
+recipe as the stills manifest, which is how the editor tells "matches the script on disk"
+from "the script moved on".
+
+```json
+{
+  "odrVersion": "0.2.0",
+  "generatedAt": "2026-10-04T12:00:00.000Z",
+  "script": { "id": "my-demo", "file": "my-demo.ts", "hash": "<sha256 of the script file>" },
+  "video": { "file": "my-demo.mp4", "captureMs": 8421 },
+  "markers": [
+    { "kind": "titleCard", "sceneIndex": -1, "actionIndex": -1, "startMs": 0, "endMs": 2000 },
+    { "kind": "action", "sceneIndex": 0, "actionIndex": 0, "type": "open-file", "startMs": 2000, "endMs": 2530 },
+    { "kind": "scene", "sceneIndex": 0, "actionIndex": -1, "startMs": 2000, "endMs": 5120 }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `video.file` / `video.captureMs` | The recording this describes and its measured length |
+| `markers[].kind` | `titleCard`, `endCard`, `scene` or `action` |
+| `markers[].sceneIndex` / `actionIndex` | Where in the script the marker belongs (`-1` for cards and scene rows) |
+| `markers[].type` | The action's type, for `action` markers |
+| `markers[].startMs` / `endMs` | Measured milliseconds from video t=0; a scene spans everything that scene consumed |
+
+**Written only after the final MP4 is rendered** — a sidecar must never outlive the video
+it describes. It is deliberately *not* part of the cache key: a cache hit re-renders a
+byte-identical raw capture, so the sidecar the original run wrote stays correct. A
+recording made before this existed simply has none, and the editor labels its positions
+`estimated`.
+
+`obsidian-demo-recorder verify` checks it alongside the stills manifest — see
+[CLI reference](/cli/index#verify).
+
 ## CardConfig
 
 ```typescript
