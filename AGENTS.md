@@ -19,7 +19,9 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 | showcase verify   | `npm run verify:showcase`                           | records all 4 showcase demos, asserts declared vs produced; ~2.5 min |
 | validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver                                |
 
-CI (`.github/workflows/ci.yml`) and the optional pre-commit hook (`.githooks/`) are **planned, not yet present** — see `plans/008-ci-baseline.md` (TODO). Don't claim them until that plan lands.
+**CI** runs `lint → format:check → typecheck → build → test` on every push to `main` and every pull request (`.github/workflows/ci.yml`, Node 22). It does **not** run `test:e2e` or `verify:showcase` — both need a display and a real Obsidian install, so they stay local/opt-in.
+
+**Local hooks.** The optional pre-commit hook lives in `.githooks/` and is **not enabled by default**. Before running `git config core.hooksPath .githooks`, read `.githooks/README.md`: that setting *replaces* `.git/hooks`, and this checkout's plan-guard `pre-commit`/`pre-push` pair (which keeps `plans/` and `.impeccable/` uncommitted) lives there. The README lists the append-instead alternative.
 
 ## Architecture map
 

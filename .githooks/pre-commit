@@ -1,0 +1,11 @@
+#!/bin/sh
+# Opt-in local pre-commit hook (plan 008).
+#
+# Lint only: fast, and it catches the error class that historically blocked CI.
+# Tests stay a push/PR-time gate — `npm test` is ~8s today but the recording
+# suites grow, and a pre-commit test run is a workflow choice, not a default.
+#
+# READ .githooks/README.md BEFORE ENABLING: `git config core.hooksPath .githooks`
+# REPLACES any hooks in .git/hooks, including this repo's plan-guard pair.
+
+npm run lint

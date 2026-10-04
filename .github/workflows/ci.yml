@@ -1,0 +1,43 @@
+name: CI
+
+# Plan 008. Every gate below is green on `main` as of 2026-10-03; this workflow
+# exists so they stay green rather than being run when someone remembers.
+#
+# Deliberately NOT in this workflow:
+#   - npm run test:e2e / npm run verify:showcase — both need a display and a real
+#     Obsidian install. They are opt-in locally; a nightly or manual job at most.
+#   - lint --max-warnings — 70 warnings is the accepted baseline. If warnings ever
+#     need gating, add an explicit ratchet; never silently tighten.
+#
+# Local hooks live in .git/hooks (see AGENTS.md) and are NOT run by CI.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # lint + format first: cheapest signals, and both are pure static checks.
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+
+      - run: npm run typecheck
+
+      # build before test: typecheck and vitest never bundle anything, so this is
+      # the only step that exercises tsup's config and `vite build editor` (the
+      # SPA `npm run editor` serves). Keeping it ahead of test means a bundle
+      # break fails while the cause is still two lines up in the log.
+      - run: npm run build
+
+      - run: npm test

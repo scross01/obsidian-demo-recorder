@@ -1,0 +1,20 @@
+# Plan 008. Must not contradict .prettierrc — Prettier reads this file, so
+# anything set here that Prettier also governs has to agree with it.
+# Deliberately NOT set: max_line_length. Prettier maps it onto printWidth, and
+# .prettierrc pins printWidth 100 — setting both is how the two configs start
+# fighting. Same reason indent_size is 2 (Prettier's tabWidth) and end_of_line is
+# lf (Prettier's default).
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = true
+
+[*.md]
+# Two trailing spaces are a hard line break in Markdown.
+trim_trailing_whitespace = false
