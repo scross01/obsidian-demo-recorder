@@ -7,7 +7,8 @@ import { Page } from 'playwright';
  *     find the smallest visible element whose text contains `text`, searching
  *     only within the `scope` container (default: whole document); if `selector`
  *     is given, target the first descendant of that element matching `selector`.
- *   - `selector` only: standard CSS lookup via querySelector.
+ *   - `selector` only: standard CSS lookup — first **visible** match (plan 052),
+ *     not the first DOM match.
  */
 export interface TargetSpec {
   selector?: string;
@@ -78,15 +79,30 @@ export async function resolveTargetBounds(
       return null;
     }
     if (s.selector) {
-      const target = document.querySelector(s.selector);
-      if (target instanceof HTMLElement) {
+      // Visible-first (plan 052). Obsidian keeps hidden duplicates mounted:
+      // in reading mode the hidden `.markdown-source-view` renders its own
+      // zero-size copies of tables, callouts and checkboxes, so the FIRST DOM
+      // match is routinely an invisible copy — a plain querySelector then
+      // returns null (or the cursor walks to something the viewer cannot see)
+      // even though a visible match exists further down.
+      //
+      // The rule matches Playwright's own `visible` filter used by `wait-for`
+      // (plan 033) and by the pointer paths in src/runner.ts, so all three
+      // resolve the SAME element: a non-empty rect AND computed visibility.
+      // Disagreement between the DOM path and the locator path would be worse
+      // than either bug — the cursor would go to one element while the click
+      // landed on another.
+      const matches = document.querySelectorAll(s.selector);
+      for (let i = 0; i < matches.length; i++) {
+        const target = matches[i];
+        if (!(target instanceof HTMLElement)) continue;
         const rect = target.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          return {
-            x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
-            y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
-          };
-        }
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (getComputedStyle(target).visibility === 'hidden') continue;
+        return {
+          x: useOffset ? rect.left + ox : rect.left + rect.width / 2,
+          y: useOffset ? rect.top + oy : rect.top + rect.height / 2,
+        };
       }
     }
     return null;

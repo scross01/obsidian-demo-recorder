@@ -137,17 +137,25 @@ You can still use raw CSS selectors in any action:
 
 Constants are optional — they're a convenience, not a requirement.
 
-### Reading mode needs scoped selectors
+### Reading mode: hidden duplicates are skipped automatically
 
 When a note is in reading mode, Obsidian keeps the hidden source-view container
 mounted, and it renders its own zero-size copies of callouts, tables, and
-checkboxes. Actions that resolve the first DOM match (`click`, `hover`,
-`screenshot`) can pick those invisible copies and time out. Scope to the
-reading view when touching rendered content:
+checkboxes. Every selector-based action — clicks, hovers, `fill`, `select`,
+`scroll`, `scroll-to`, `drag`, and `screenshot` clips — skips those invisible
+matches and takes the first **visible** one, so plain selectors are safe:
+
+```typescript
+// resolves the rendered table in the reading view, not the hidden duplicate
+{ type: 'hover', selector: 'table' }
+```
+
+Scope only when you mean *one of several visible matches* — two same-named
+controls in different panes, for example:
 
 ```typescript
 { type: 'hover', selector: '.markdown-reading-view table' }
 ```
 
-`wait-for` already filters to visible matches, so `SELECTORS.PREVIEW_VIEW`
-waits correctly on its own.
+This rule is the same one `wait-for` uses, which is why
+`SELECTORS.PREVIEW_VIEW` waits correctly on its own.

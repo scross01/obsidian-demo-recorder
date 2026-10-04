@@ -84,10 +84,12 @@ export function computeClipRect(
 /**
  * Resolve a screenshot clip target to its full bounding rect, or null when
  * unresolvable. Mirrors `resolveTargetBounds` (src/targeting.ts) rule for rule
- * — same text/scope/selector precedence, same smallest-visible-element choice —
- * but returns the element's `getBoundingClientRect()` instead of a center
- * point, because clip math needs width/height (plan 031 deviation approved by
- * the operator: targeting.ts itself is out of scope and only exposes the point).
+ * — same text/scope/selector precedence, same smallest-visible-element choice,
+ * and (since plan 052) the same first-VISIBLE-match rule for selector-only
+ * specs — but returns the element's `getBoundingClientRect()` instead of a
+ * center point, because clip math needs width/height (plan 031 deviation
+ * approved by the operator: targeting.ts itself is out of scope and only
+ * exposes the point).
  * Pure evaluate: no cursor movement, no DOM changes.
  */
 export async function resolveClipBounds(
@@ -130,12 +132,20 @@ export async function resolveClipBounds(
       return null;
     }
     if (s.selector) {
-      const target = document.querySelector(s.selector);
-      if (target instanceof HTMLElement) {
+      // Visible-first (plan 052) — identical rule to resolveTargetBounds' selector
+      // branch in src/targeting.ts: walk the matches, skip anything with an empty
+      // rect or computed visibility:hidden, and take the first survivor. Obsidian
+      // mounts hidden duplicates (reading mode's source view), so the first DOM
+      // match is often an invisible copy — the clip then resolved to null and the
+      // run failed with "screenshot target not found or not visible: …".
+      const matches = document.querySelectorAll(s.selector);
+      for (let i = 0; i < matches.length; i++) {
+        const target = matches[i];
+        if (!(target instanceof HTMLElement)) continue;
         const rect = target.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
-        }
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (getComputedStyle(target).visibility === 'hidden') continue;
+        return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
       }
     }
     return null;
@@ -315,8 +325,23 @@ export class SceneRunner {
       };
       if (opts.button !== undefined) locOpts.button = opts.button;
       if (opts.clickCount !== undefined) locOpts.clickCount = opts.clickCount;
-      await this.page.locator(action.selector!).first().click(locOpts);
+      await this.visibleFirst(action.selector!).click(locOpts);
     }
+  }
+
+  /**
+   * First VISIBLE match for a selector (plan 052).
+   *
+   * Obsidian keeps hidden duplicates mounted — in reading mode the hidden
+   * `.markdown-source-view` renders its own copies of tables, callouts and
+   * checkboxes — so a plain `.first()` targets an invisible element and
+   * Playwright stalls on its actionability check until the action times out.
+   * `filter({ visible: true })` is the same idiom `wait-for` already uses
+   * (plan 033) and matches `resolveTargetBounds`' DOM-side rule exactly, so the
+   * cursor, the ripple and the click all land on the same element.
+   */
+  private visibleFirst(selector: string) {
+    return this.page.locator(selector).filter({ visible: true }).first();
   }
 
   /** Execute a single action. */
@@ -335,7 +360,9 @@ export class SceneRunner {
             this.cursorY = typePos.y;
           }
           await this.page.waitForTimeout(100);
-          await this.page.locator(action.selector).first().click();
+          // Visible-first (plan 052): typing into a hidden duplicate is the same
+          // failure as clicking one, and the cursor above now resolves visible-first.
+          await this.visibleFirst(action.selector).click();
           await this.page.waitForTimeout(100);
         }
         await this.page.keyboard.type(action.text, {
@@ -446,17 +473,19 @@ export class SceneRunner {
       }
 
       case 'fill':
-        await this.page.locator(action.selector).first().fill(action.text);
+        await this.visibleFirst(action.selector).fill(action.text);
         break;
 
       case 'select':
-        await this.page.locator(action.selector).first().selectOption(action.value);
+        await this.visibleFirst(action.selector).selectOption(action.value);
         break;
 
       case 'drag': {
         const steps = action.steps ?? 10;
         if (typeof action.from === 'string' && typeof action.to === 'string') {
-          await this.page.locator(action.from).first().dragTo(this.page.locator(action.to).first());
+          // Visible-first (plan 052) on both endpoints — a drag whose anchor is
+          // a hidden duplicate either stalls or drags nothing.
+          await this.visibleFirst(action.from).dragTo(this.visibleFirst(action.to));
         } else {
           const from = await this.resolveDragEndpoint(action.from);
           const to = await this.resolveDragEndpoint(action.to);
@@ -521,18 +550,18 @@ export class SceneRunner {
         break;
 
       case 'scroll':
-        await this.page
-          .locator(action.selector)
-          .first()
-          .evaluate(
-            (el: any, opts: { dir: string; amount: number }) =>
-              el.scrollBy(0, opts.dir === 'down' ? 200 * opts.amount : -200 * opts.amount),
-            { dir: action.direction, amount: action.amount ?? 1 },
-          );
+        // Visible-first (plan 052). Safe for off-screen targets: Playwright's
+        // `visible` filter means "rendered with a non-empty box", not "inside
+        // the viewport", so scrolling an off-screen element still works.
+        await this.visibleFirst(action.selector).evaluate(
+          (el: any, opts: { dir: string; amount: number }) =>
+            el.scrollBy(0, opts.dir === 'down' ? 200 * opts.amount : -200 * opts.amount),
+          { dir: action.direction, amount: action.amount ?? 1 },
+        );
         break;
 
       case 'scroll-to':
-        await this.page.locator(action.selector).first().scrollIntoViewIfNeeded();
+        await this.visibleFirst(action.selector).scrollIntoViewIfNeeded();
         break;
 
       case 'overlay-show':
@@ -586,39 +615,41 @@ export class SceneRunner {
         // `markdown:toggle-preview` (the `editor:toggle-source` command only
         // toggles live-preview <-> raw source *within* editing, so it cannot
         // leave reading mode). Fail loud when a needed id is missing (Invariant 6).
-        await this.page.evaluate(async (mode: string) => {
-          const app = (window as any).app;
-          const has = (id: string): boolean => !!app.commands.commands?.[id];
-          const pick = (ids: string[]): string | undefined =>
-            ids.find((id) => has(id));
-          const reading = Array.from(
-            document.querySelectorAll('.markdown-reading-view'),
-          ).some((el: any) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+        await this.page.evaluate(
+          async (mode: string) => {
+            const app = (window as any).app;
+            const has = (id: string): boolean => !!app.commands.commands?.[id];
+            const pick = (ids: string[]): string | undefined => ids.find((id) => has(id));
+            const reading = Array.from(document.querySelectorAll('.markdown-reading-view')).some(
+              (el: any) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+            );
 
-          if (mode === 'preview') {
-            if (reading) return; // already reading mode — nothing to do
-            const id = pick(['markdown:toggle-preview', 'editor:toggle-preview']);
+            if (mode === 'preview') {
+              if (reading) return; // already reading mode — nothing to do
+              const id = pick(['markdown:toggle-preview', 'editor:toggle-preview']);
+              if (!id) {
+                throw new Error(
+                  'toggle-view preview: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build',
+                );
+              }
+              app.commands.executeCommandById(id);
+              return;
+            }
+
+            const id = reading
+              ? pick(['markdown:toggle-preview', 'editor:toggle-preview'])
+              : pick(['editor:toggle-source']);
             if (!id) {
               throw new Error(
-                'toggle-view preview: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build',
+                reading
+                  ? 'toggle-view source: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build'
+                  : 'toggle-view source: no source-mode command found (editor:toggle-source) — check the installed Obsidian build',
               );
             }
             app.commands.executeCommandById(id);
-            return;
-          }
-
-          const id = reading
-            ? pick(['markdown:toggle-preview', 'editor:toggle-preview'])
-            : pick(['editor:toggle-source']);
-          if (!id) {
-            throw new Error(
-              reading
-                ? 'toggle-view source: no reading-mode command found (markdown:toggle-preview) — check the installed Obsidian build'
-                : 'toggle-view source: no source-mode command found (editor:toggle-source) — check the installed Obsidian build',
-            );
-          }
-          app.commands.executeCommandById(id);
-        }, action.mode === 'preview' ? 'preview' : 'source');
+          },
+          action.mode === 'preview' ? 'preview' : 'source',
+        );
         break;
       }
 
@@ -752,7 +783,7 @@ export class SceneRunner {
     endpoint: string | { x: number; y: number },
   ): Promise<{ x: number; y: number } | null> {
     if (typeof endpoint !== 'string') return endpoint;
-    const box = await this.page.locator(endpoint).first().boundingBox();
+    const box = await this.visibleFirst(endpoint).boundingBox();
     if (!box) return null;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }

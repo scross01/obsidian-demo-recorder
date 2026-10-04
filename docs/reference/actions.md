@@ -446,7 +446,7 @@ Capture a named screenshot — full viewport, or clipped to an element.
 |-----------|------|---------|----------|-------------|
 | `name` | string | — | ✅ | Screenshot name (used in filename) |
 | `id` | string | — | — | Stable output id (lowercase kebab-case, unique per script) — the file is saved as `<id>.<ext>` |
-| `selector` | string | — | — | CSS selector to clip the capture to (same resolution rules as `click`) |
+| `selector` | string | — | — | CSS selector to clip the capture to (same resolution rules as `click` — first **visible** match) |
 | `text` | string | — | — | Text to clip to — the smallest visible element containing it |
 | `scope` | string | — | — | Ancestor container selector that narrows `text` search |
 | `padding` | number \| object | `0` | — | Pixels added around the clip; uniform or per-edge. Clamped to the viewport, never negative |
@@ -539,20 +539,24 @@ repeat across scenes.
 |-----------|------|---------|----------|-------------|
 | `mode` | string | `source` | — | Ensure this mode instead of blindly toggling |
 
-::: warning Scope selectors to the visible view in reading mode
+::: tip Selector targeting resolves the first *visible* match
 Obsidian keeps **both** view containers mounted when reading mode is on — the
 hidden `.markdown-source-view` still renders its own copies of callouts,
-tables, and checkboxes at zero size. Any action that resolves the *first*
-DOM match (`click`, `hover`, `screenshot`) will happily pick that invisible
-copy and time out. When you interact with rendered content, scope it:
+tables, and checkboxes at zero size. Selector-based targeting therefore skips
+hidden matches and takes the first one that is actually rendered, exactly like
+`wait-for`. This covers `click`, `right-click`, `dblclick`, `hover`, `type`,
+`fill`, `select`, `scroll`, `scroll-to`, `drag`, and `screenshot`'s `selector`
+clip. You no longer need to scope to the reading view to avoid the invisible
+copy:
 
 ```typescript
-// ✗ may resolve to the hidden source-view copy
+// ✓ resolves the checkbox in the reading view, ignoring the hidden duplicate
 { type: 'click', selector: '.task-list-item-checkbox' }
-
-// ✓
-{ type: 'click', selector: '.markdown-reading-view .task-list-item-checkbox' }
 ```
+
+Scoping still helps when you genuinely mean *one* of several visible matches —
+two same-named controls in different panes, say — so
+`.markdown-reading-view .task-list-item-checkbox` remains a good habit.
 
 :::
 

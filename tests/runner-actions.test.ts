@@ -8,30 +8,35 @@ import type { Action } from '../src/types.js';
 const IS_MAC = process.platform === 'darwin';
 
 function mockPage() {
+  // One shared node for both locator chains. Plan 052 makes
+  // `locator(sel).filter({ visible: true }).first()` the production path for
+  // pointer actions, so the filtered node must expose the SAME action surface
+  // as the plain `.first()` node — otherwise the mock, not the code, decides
+  // what a run can do. Plan 033 introduced `filter` for `wait-for`'s visible
+  // filter with only `waitFor` on it.
+  const node = {
+    click: vi.fn().mockResolvedValue(undefined),
+    evaluate: vi.fn().mockResolvedValue(null),
+    scrollIntoViewIfNeeded: vi.fn().mockResolvedValue(undefined),
+    fill: vi.fn().mockResolvedValue(undefined),
+    selectOption: vi.fn().mockResolvedValue(undefined),
+    dragTo: vi.fn().mockResolvedValue(undefined),
+    isVisible: vi.fn().mockResolvedValue(true),
+    boundingBox: vi.fn().mockResolvedValue(null),
+    waitFor: vi.fn().mockResolvedValue(undefined),
+  };
   return {
     evaluate: vi.fn().mockResolvedValue(null),
     waitForTimeout: vi.fn().mockResolvedValue(undefined),
     keyboard: { type: vi.fn(), press: vi.fn() },
     mouse: { click: vi.fn(), move: vi.fn(), down: vi.fn(), up: vi.fn() },
     locator: vi.fn().mockReturnValue({
-      first: vi.fn().mockReturnValue({
-        click: vi.fn().mockResolvedValue(undefined),
-        evaluate: vi.fn().mockResolvedValue(null),
-        scrollIntoViewIfNeeded: vi.fn().mockResolvedValue(undefined),
-        fill: vi.fn().mockResolvedValue(undefined),
-        selectOption: vi.fn().mockResolvedValue(undefined),
-        dragTo: vi.fn().mockResolvedValue(undefined),
-        isVisible: vi.fn().mockResolvedValue(true),
-        boundingBox: vi.fn().mockResolvedValue(null),
-      }),
+      first: vi.fn().mockReturnValue(node),
       evaluate: vi.fn().mockResolvedValue(null),
       dragTo: vi.fn().mockResolvedValue(undefined),
       // plan 033: wait-for filters to visible matches before taking the first
-      filter: vi.fn().mockImplementation(() => ({
-        first: vi.fn().mockReturnValue({
-          waitFor: vi.fn().mockResolvedValue(undefined),
-        }),
-      })),
+      // plan 052: so do the pointer actions.
+      filter: vi.fn().mockReturnValue({ first: vi.fn().mockReturnValue(node) }),
     }),
     waitForSelector: vi.fn().mockResolvedValue(null),
     waitForFunction: vi.fn().mockResolvedValue(null),
@@ -142,7 +147,9 @@ describe('SceneRunner', () => {
     });
   };
 
-  const stubToggleEnv = (ids: Record<string, unknown>): { executeCommandById: ReturnType<typeof vi.fn> } => {
+  const stubToggleEnv = (
+    ids: Record<string, unknown>,
+  ): { executeCommandById: ReturnType<typeof vi.fn> } => {
     const executeCommandById = vi.fn();
     vi.stubGlobal('window', { app: { commands: { executeCommandById, commands: ids } } });
     return { executeCommandById };
@@ -942,6 +949,7 @@ describe('SceneRunner', () => {
   });
 
   // CORR-07: scroll honors amount (200px × amount) — scrolls via locator.evaluate
+  // (plan 052: the node now comes from the visible-first chain, not `.first()`)
   it('scroll passes amount into the evaluate', async () => {
     await runner.runAction({
       type: 'scroll',
@@ -949,8 +957,39 @@ describe('SceneRunner', () => {
       direction: 'down',
       amount: 3,
     } as unknown as Action);
-    const firstEl = page.locator.mock.results.at(-1).value.first.mock.results.at(-1).value;
-    expect(firstEl.evaluate.mock.calls.at(-1)[1]).toEqual({ dir: 'down', amount: 3 });
+    const locatorChain = page.locator.mock.results.at(-1).value;
+    const visibleEl = locatorChain.filter.mock.results.at(-1).value.first.mock.results.at(-1).value;
+    expect(visibleEl.evaluate.mock.calls.at(-1)[1]).toEqual({ dir: 'down', amount: 3 });
+  });
+
+  // Plan 052: pointer actions must take the first VISIBLE match. Obsidian keeps
+  // hidden duplicates mounted (reading mode's source view renders invisible
+  // copies of tables/callouts/checkboxes), and a plain `.first()` targets one of
+  // those — Playwright then stalls on the actionability check and the action
+  // fails on an element the viewer can plainly see. The seam is the same
+  // `filter({ visible: true })` idiom `wait-for` already uses (plan 033).
+  it('selector pointer actions resolve through filter({ visible: true }).first()', async () => {
+    for (const action of [
+      { type: 'click', selector: '.btn' },
+      { type: 'right-click', selector: '.btn' },
+      { type: 'dblclick', selector: '.btn' },
+      { type: 'scroll-to', selector: '.btn' },
+      { type: 'scroll', selector: '.btn', direction: 'down' },
+      { type: 'type', selector: '.btn', text: 'hi' },
+      { type: 'fill', selector: '.field', text: 'value' },
+      { type: 'select', selector: '.dropdown', value: 'dark' },
+      { type: 'drag', from: '.a', to: '.b' },
+    ]) {
+      vi.clearAllMocks();
+      await runner.runAction(action as unknown as Action);
+      const locatorChain = page.locator.mock.results.at(-1).value;
+      expect(locatorChain.filter, `${action.type} must filter to visible`).toHaveBeenCalledWith({
+        visible: true,
+      });
+      expect(locatorChain.filter.mock.results.at(-1).value.first).toHaveBeenCalled();
+      // …and the plain first-match chain must NOT be used any more.
+      expect(locatorChain.first).not.toHaveBeenCalled();
+    }
   });
 
   // PERF-02: delay knobs are tunable; zero config removes padding entirely
