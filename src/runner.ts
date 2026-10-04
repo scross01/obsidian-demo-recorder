@@ -546,7 +546,7 @@ export class SceneRunner {
         break;
 
       case 'focus-editor':
-        await this.focusActiveEditor();
+        await this.focusActiveEditor(action.position);
         break;
 
       case 'scroll':
@@ -788,16 +788,68 @@ export class SceneRunner {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
 
-  /** Focus the active editor by trying multiple selectors. */
-  private async focusActiveEditor(): Promise<void> {
+  /**
+   * Focus the active editor by trying multiple selectors.
+   *
+   * Returns whether a visible editor was found. `position` (plan 051) moves
+   * the caret deterministically AFTER the focus click — without it the caret
+   * lands wherever the click mapped to, which is how typing into a seeded note
+   * ended up inside a callout and silently demoted it.
+   */
+  private async focusActiveEditor(position?: 'start' | 'end'): Promise<boolean> {
+    let focused = false;
     for (const sel of EDITOR_SELECTORS) {
       const el = this.page.locator(sel).first();
       const visible = await el.isVisible().catch(() => false);
       if (visible) {
         await el.click();
-        return;
+        focused = true;
+        break;
       }
     }
+    if (position) {
+      if (!focused) {
+        throw new Error(
+          `focus-editor position:'${position}' needs a visible editor — none of the known editor selectors matched (open a note first)`,
+        );
+      }
+      await this.moveCaret(position);
+    }
+    return focused;
+  }
+
+  /**
+   * Move the caret to the start or end of the active editor via Obsidian's
+   * Editor API (plan 051).
+   *
+   * Not `activeEditor.cm.dispatch(...)` as plan 051 originally specified: the
+   * installed build does not expose `cm` on the active editor at all (measured
+   * 2026-10-03 — `ae.cm` is undefined), so CodeMirror's selection API is not
+   * reachable from the page context. `editor.setCursor` is Obsidian's own
+   * documented surface and needs no internals — and it reports failure through
+   * a real exception instead of a silent no-op, which the fail-fast invariant
+   * (AGENTS.md invariant 6) wants.
+   *
+   * The body references no module-scope helpers (Invariant 2) and throws with a
+   * plain message rather than swallowing an unsupported editor.
+   */
+  private async moveCaret(position: 'start' | 'end'): Promise<void> {
+    await this.page.evaluate((pos) => {
+      const app = (window as any).app;
+      const view = app?.workspace?.activeEditor;
+      const editor = view?.editor;
+      if (!editor || typeof editor.setCursor !== 'function') {
+        throw new Error(
+          `focus-editor position:'${pos}' is unsupported — the active view exposes no editor.setCursor (is this a non-markdown view?)`,
+        );
+      }
+      if (pos === 'start') {
+        editor.setCursor(0, 0);
+        return;
+      }
+      const last = editor.lineCount() - 1;
+      editor.setCursor(last, editor.getLine(last).length);
+    }, position);
   }
 
   /** Open a file in the editor. */

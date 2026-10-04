@@ -34,7 +34,7 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   evaluate: (_action) => `evaluate`,
   command: (action) => `command ${action.id}`,
   'open-file': (action) => `open-file "${action.name}"`,
-  'focus-editor': (_action) => `focus-editor`,
+  'focus-editor': (action) => `focus-editor${action.position ? ` → ${action.position}` : ''}`,
   scroll: (action) => `scroll ${action.selector} ${action.direction}`,
   'scroll-to': (action) => `scroll-to ${action.selector}`,
   'overlay-show': (_action) => `overlay-show`,

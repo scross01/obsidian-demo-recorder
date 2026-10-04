@@ -8,7 +8,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 
 | gate              | command                                             | baseline (current)                                           |
 | ----------------- | --------------------------------------------------- | ------------------------------------------------------------ |
-| tests             | `npm test`                                          | 406 pass + 3 skipped (32 files), ~8 s                        |
+| tests             | `npm test`                                          | 413 pass + 3 skipped (32 files), ~8 s                        |
 | types             | `npm run typecheck`                                 | clean (src + tests + e2e)                                    |
 | lint              | `npm run lint`                                      | **0 errors** gate (60 warnings tolerated; src + tests + e2e) |
 | build             | `npm run build`                                     | tsup → `dist/`                                               |

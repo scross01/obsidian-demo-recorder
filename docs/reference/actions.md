@@ -310,13 +310,34 @@ Open a file in the editor by basename.
 
 ### `focus-editor`
 
-Click the active editor to focus it.
+Click the active editor to focus it, and optionally place the caret before you type.
 
 ```typescript
 { type: 'focus-editor' }
+{ type: 'focus-editor', position: 'end' }
 ```
 
-No parameters.
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `position` | `'start' \| 'end'` | — | — | Move the caret to the first or last position of the document. Omit it to keep Obsidian's own placement |
+
+::: warning Why you usually want `position`
+Without `position`, `focus-editor` clicks the editor's centre and the caret goes
+wherever that click maps to — which is neither the top nor the bottom of the
+note. Measured on a 9-line note, the default caret landed on line 6. Typing
+there can land inside a **callout** and silently demote it to a plain
+blockquote: the prose breaks, nothing errors, and the still/screenshot you
+capture next is the broken version.
+
+`position: 'end'` is the safe default for appending to seeded content, and
+`position: 'start'` for prepending. If your note *ends* with a callout or
+blockquote, even `position: 'end'` types into that block — seed a trailing blank
+line so the caret has somewhere neutral to land.
+:::
+
+The caret move goes through Obsidian's own editor API (`setCursor`), not into
+CodeMirror internals, so it needs no version-specific internals and reports an
+unsupported view as a plain error instead of a silent no-op.
 
 ---
 

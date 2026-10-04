@@ -62,6 +62,7 @@ type ScrollDirection = NonNullable<Extract<Action, { type: 'scroll' }>['directio
 type ScreenshotFormat = NonNullable<Extract<Action, { type: 'screenshot' }>['format']>;
 type ToggleViewMode = NonNullable<Extract<Action, { type: 'toggle-view' }>['mode']>;
 type SidebarSide = NonNullable<Extract<Action, { type: 'focus-sidebar' }>['side']>;
+type CaretPosition = NonNullable<Extract<Action, { type: 'focus-editor' }>['position']>;
 type ScriptFormat = VideoScript['format'];
 
 /** Select/enum fields of actions, keyed `type.key` — pinned to the TS unions. */
@@ -78,6 +79,7 @@ export const ACTION_ENUM_OPTIONS = {
     'dissolve',
   ]),
   'toggle-view.mode': options<['source', 'preview'], ToggleViewMode>(['source', 'preview']),
+  'focus-editor.position': options<['start', 'end'], CaretPosition>(['start', 'end']),
   'focus-sidebar.side': options<['left', 'right'], SidebarSide>(['left', 'right']),
   'script.format': options<['gif', 'mp4'], ScriptFormat>(['gif', 'mp4']),
   'stills.mode': options<['only', 'with-video'], 'only' | 'with-video'>(['only', 'with-video']),
@@ -206,7 +208,16 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
     { key: 'description', label: 'Description', kind: 'string', optional: true },
   ],
   'open-file': [{ key: 'name', label: 'File name', kind: 'string' }],
-  'focus-editor': [],
+  'focus-editor': [
+    {
+      key: 'position',
+      label: 'Caret position',
+      kind: 'select',
+      options: ACTION_ENUM_OPTIONS['focus-editor.position'],
+      optional: true,
+      help: 'Where the caret lands before typing. Omit to keep Obsidian’s default placement.',
+    },
+  ],
   scroll: [
     { key: 'selector', label: 'Selector', kind: 'selector' },
     {

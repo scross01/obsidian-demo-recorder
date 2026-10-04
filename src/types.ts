@@ -59,7 +59,16 @@ export type Action =
   | { type: 'evaluate'; fn: string; description?: string }
   | { type: 'command'; id: string; description?: string }
   | { type: 'open-file'; name: string }
-  | { type: 'focus-editor' }
+  | {
+      /**
+       * Focus the active editor. Without `position` the caret lands wherever
+       * Obsidian puts it — plan 051: `focus-editor` clicks the editor's centre,
+       * so the caret follows the click. `position` moves it deterministically
+       * via Obsidian's Editor API before any typing happens.
+       */
+      type: 'focus-editor';
+      position?: 'start' | 'end';
+    }
   | { type: 'scroll'; selector: string; direction: 'up' | 'down'; amount?: number }
   | { type: 'scroll-to'; selector: string }
   | { type: 'overlay-show'; text: string; duration?: number }

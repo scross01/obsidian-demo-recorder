@@ -57,11 +57,12 @@ export default defineScript({
           ].join('\n'),
         },
         {
-          // Scene 1 types here, never into the curated notes: typing mutates a
-          // note wherever the caret happens to land (it can land inside a
-          // callout and demote it), so the showcase keeps its prose pristine.
+          // Scene 1 types into this note with `focus-editor position:'end'`,
+          // so the caret lands at the end of the document instead of wherever
+          // the focus click mapped to. Typing into Announcement.md without it
+          // can land inside the callout below and demote it.
           path: 'Scratch.md',
-          content: '',
+          content: ['Notes from today\u2019s run:', '', 'Take 4 looked good.', ''].join('\n'),
         },
       ],
     },
@@ -85,7 +86,10 @@ export default defineScript({
       actions: [
         { type: 'open-file', name: 'Scratch' },
         { type: 'wait-for', selector: SELECTORS.ACTIVE_EDITOR },
-        { type: 'focus-editor' },
+        // `position` picks where the caret lands before the typing below —
+        // without it the caret follows the focus click and can land inside a
+        // callout, silently demoting it to a blockquote.
+        { type: 'focus-editor', position: 'end' },
         { type: 'wait', ms: 300 },
 
         { type: 'overlay-show', text: 'The cursor is DOM — not a screen mouse', duration: 2200 },

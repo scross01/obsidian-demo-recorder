@@ -288,6 +288,100 @@ describe('SceneRunner', () => {
     expect(page.locator).toHaveBeenCalled();
   });
 
+  // Plan 051: caret positioning. Without `position` the caret follows the
+  // focus click (measured: line 6 of a 9-line note), which is how typing into a
+  // seeded note demoted a callout. With `position`, Obsidian's Editor API
+  // moves it deterministically.
+  it('focus-editor with no position sends NO caret payload (default is byte-identical)', async () => {
+    await runner.runAction({ type: 'focus-editor' });
+    const caretCalls = page.evaluate.mock.calls.filter(
+      (c: unknown[]) => String(c[0]).indexOf('setCursor') !== -1,
+    );
+    expect(caretCalls).toHaveLength(0);
+  });
+
+  it("focus-editor position:'end' passes 'end' to the caret dispatch", async () => {
+    await runner.runAction({ type: 'focus-editor', position: 'end' });
+    const call = page.evaluate.mock.calls.find(
+      (c: unknown[]) => String(c[0]).indexOf('setCursor') !== -1,
+    );
+    expect(call).toBeDefined();
+    expect(call![1]).toBe('end');
+  });
+
+  it("focus-editor position:'start' passes 'start' to the caret dispatch", async () => {
+    await runner.runAction({ type: 'focus-editor', position: 'start' });
+    const call = page.evaluate.mock.calls.find(
+      (c: unknown[]) => String(c[0]).indexOf('setCursor') !== -1,
+    );
+    expect(call![1]).toBe('start');
+  });
+
+  it("focus-editor position:'end' fails loudly when no editor is visible", async () => {
+    const p = mockPage();
+    const node = p.locator() as unknown as { first: () => { isVisible: () => Promise<boolean> } };
+    node.first().isVisible = vi.fn().mockResolvedValue(false);
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await expect(r.runAction({ type: 'focus-editor', position: 'end' } as Action)).rejects.toThrow(
+      /position:'end'.*needs a visible editor/,
+    );
+  });
+
+  it('focus-editor with no position stays silent when no editor is visible (unchanged)', async () => {
+    const p = mockPage();
+    const node = p.locator() as unknown as { first: () => { isVisible: () => Promise<boolean> } };
+    node.first().isVisible = vi.fn().mockResolvedValue(false);
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await expect(r.runAction({ type: 'focus-editor' } as Action)).resolves.toBeUndefined();
+  });
+
+  // The line/ch arithmetic — executed, not just asserted on the seam. Measured
+  // against real Obsidian 2026-10-03: setCursor(lineCount-1, getLine(last).length)
+  // lands the caret after the final character, and the seeded callout survives
+  // typing there.
+  it('caret dispatch: start → (0,0), end → last line and its length', async () => {
+    await runner.runAction({ type: 'focus-editor', position: 'end' });
+    const call = page.evaluate.mock.calls.find(
+      (c: unknown[]) => String(c[0]).indexOf('setCursor') !== -1,
+    )!;
+    const caret = vi.fn();
+    const editor = {
+      setCursor: caret,
+      lineCount: vi.fn(() => 9),
+      getLine: vi.fn((n: number) => (n === 8 ? 'Last line.' : '')),
+    };
+    vi.stubGlobal('window', { app: { workspace: { activeEditor: { editor } } } });
+    try {
+      const fn = call[0] as (pos: string) => Promise<void> | void;
+      await fn(call[1]);
+      expect(caret).toHaveBeenCalledWith(8, 'Last line.'.length);
+      await fn('start');
+      expect(caret).toHaveBeenCalledWith(0, 0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('caret dispatch: an active view without setCursor fails loudly', async () => {
+    await runner.runAction({ type: 'focus-editor', position: 'end' });
+    const call = page.evaluate.mock.calls.find(
+      (c: unknown[]) => String(c[0]).indexOf('setCursor') !== -1,
+    )!;
+    const fn = call[0] as (pos: string) => Promise<void> | void;
+    vi.stubGlobal('window', { app: { workspace: { activeEditor: {} } } });
+    try {
+      // The callback throws synchronously; Playwright surfaces that as a
+      // rejected evaluate promise, so wrap it the same way.
+      await expect(Promise.resolve().then(() => fn(call[1]))).rejects.toThrow(
+        /exposes no editor\.setCursor/,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('open-file → evaluate opens the vault file in a leaf', async () => {
     const file = { basename: 'Note' };
     const openLeaf = { openFile: vi.fn().mockResolvedValue(undefined) };
