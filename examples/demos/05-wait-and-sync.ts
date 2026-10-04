@@ -37,12 +37,14 @@ export default defineScript({
           path: 'Long Note.md',
           content: Array.from(
             { length: 40 },
-            (_, i) => `## Section ${i + 1}\n\nThis is the content of section ${i + 1}. Each section contains important information that requires scrolling to reach.\n`,
+            (_, i) =>
+              `## Section ${i + 1}\n\nThis is the content of section ${i + 1}. Each section contains important information that requires scrolling to reach.\n`,
           ).join('\n'),
         },
         {
           path: 'Data View.md',
-          content: '# Data View\n\n| Item | Status | Priority |\n|------|--------|----------|\n| Alpha | Active | High |\n| Beta | Pending | Medium |\n| Gamma | Complete | Low |\n',
+          content:
+            '| Item | Status | Priority |\n|------|--------|----------|\n| Alpha | Active | High |\n| Beta | Pending | Medium |\n| Gamma | Complete | Low |\n',
         },
       ],
     },
@@ -51,7 +53,6 @@ export default defineScript({
       readableLineLength: false,
     },
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -123,7 +124,11 @@ export default defineScript({
       id: 'wait-for-fn',
       name: 'wait-for fn — wait for JavaScript condition',
       actions: [
-        { type: 'overlay-show', text: 'wait-for fn — JS condition: editor has content', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'wait-for fn — JS condition: editor has content',
+          duration: 2500,
+        },
         { type: 'focus-editor' },
         { type: 'press', key: 'End' },
         { type: 'type', text: '\nConditional wait test passed!\n', delay: 40 },

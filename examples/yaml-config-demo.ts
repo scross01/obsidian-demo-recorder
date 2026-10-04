@@ -9,7 +9,7 @@ import { defineScript } from 'obsidian-demo-recorder';
  * # config.yaml
  * files:
  *   - path: "Getting Started.md"
- *     content: "# Getting Started\n\nWelcome to the demo!"
+ *     content: "Welcome to the demo!"
  *   - path: "Notes/Demo.md"
  *     content: "## Demo Content\n\nThis note was created by the demo script."
  *
@@ -26,7 +26,7 @@ import { defineScript } from 'obsidian-demo-recorder';
  * ```json
  * {
  *   "files": [
- *     { "path": "Getting Started.md", "content": "# Getting Started\n\nWelcome to the demo!" }
+ *     { "path": "Getting Started.md", "content": "Welcome to the demo!" }
  *   ],
  *   "settings": {
  *     "theme": "dark",

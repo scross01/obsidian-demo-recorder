@@ -27,7 +27,7 @@ export default defineScript({
         { type: 'open-file', name: 'My Note' },
         { type: 'wait', ms: 300 },
         { type: 'focus-editor' },
-        { type: 'type', text: '# Tasks
+        { type: 'type', text: '## Agenda
 
 ', delay: 40 },
         { type: 'type', text: 'TODO Buy groceries

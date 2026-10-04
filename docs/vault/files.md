@@ -8,8 +8,6 @@ Define files to create in the vault. Each file has a path and content.
 files:
   - path: Notes/Meeting.md
     content: |
-      # Meeting Notes
-
       ## Attendees
       - Alice
       - Bob
@@ -19,9 +17,7 @@ files:
       TODO Book room
 
   - path: Projects/Q3.md
-    content: "# Q3 Goals
-
-TODO Finalize roadmap
+    content: "TODO Finalize roadmap
 DOING Write proposal"
 
   - path: Inbox.md
@@ -36,15 +32,11 @@ setup: {
     files: [
       {
         path: 'Notes/Meeting.md',
-        content: '# Meeting Notes
-
-TODO Prepare slides',
+        content: 'TODO Prepare slides',
       },
       {
         path: 'Projects/Q3.md',
-        content: '# Q3 Goals
-
-TODO Finalize roadmap',
+        content: 'TODO Finalize roadmap',
       },
     ],
   },
@@ -64,9 +56,9 @@ Content is a raw string. Use YAML `|` (literal block) for multi-line content:
 
 ```yaml
 content: |
-  # Title
-
   First paragraph.
+
+  ## Section
 
   TODO Task item
   DOING Another task
@@ -76,11 +68,19 @@ Or use `
 ` for newlines in inline strings:
 
 ```typescript
-content: '# Title
+content: 'First paragraph.
+
+## Section
 
 TODO Task item
 DOING Another task'
 ```
+
+::: tip No H1s in note content
+Obsidian shows the file name as the note's H1, so a `# Heading` inside the file
+duplicates it. Start seeded or typed content with body text, and reach for `##`
+when the note is sectioned — the same rule applies to `type` actions.
+:::
 
 ## Empty files
 

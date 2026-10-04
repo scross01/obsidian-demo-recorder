@@ -48,7 +48,6 @@ export default defineScript({
     },
     hideLeftSidebar: true,
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 

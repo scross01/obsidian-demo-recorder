@@ -5,15 +5,20 @@ import { defineScript } from 'obsidian-demo-recorder';
  *
  * Actions demonstrated:
  *   - click (selector-based with automatic cursor glide)
- *   - right-click (green highlight)
  *   - hover (cursor moves without clicking)
+ *   - dblclick (word selection)
  *   - mouse-click (absolute coordinates, left vs right button)
  *   - Click highlight animations (blue = left, green = right)
  *
+ * Not demonstrated: right-click. On macOS the context menu is rendered by the
+ * OS outside the page, so it never appears in a screencast — a right-click
+ * beat would show a green ripple and then nothing. Use left-click, the command
+ * palette, or `open-panel` instead.
+ *
  * Verification:
  *   - Cursor glides to element then clicks with blue ripple
- *   - Right-click shows green ripple highlight
  *   - hover moves cursor without triggering a click
+ *   - dblclick selects a word
  *   - mouse-click at coordinates works with both buttons
  *   - Click highlights animate correctly (ripple + dot)
  */
@@ -31,11 +36,13 @@ export default defineScript({
       files: [
         {
           path: 'Tasks.md',
-          content: '# Tasks\n\n- [ ] Review pull request\n- [ ] Update documentation\n- [ ] Deploy to staging\n- [ ] Send release notes\n',
+          content:
+            '- [ ] Review pull request\n- [ ] Update documentation\n- [ ] Deploy to staging\n- [ ] Send release notes\n',
         },
         {
           path: 'Notes.md',
-          content: '# Notes\n\nSome general notes and observations.\n\n## Ideas\n\n- Improve onboarding flow\n- Add dark mode toggle\n- Keyboard shortcut cheatsheet\n',
+          content:
+            'Some general notes and observations. See [[Tasks]] for the open work.\n\n## Ideas\n\n- Improve onboarding flow\n- Add dark mode toggle\n- Keyboard shortcut cheatsheet\n',
         },
       ],
     },
@@ -44,13 +51,12 @@ export default defineScript({
       readableLineLength: false,
     },
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
   titleCard: {
     text: 'Mouse Actions',
-    subtitle: 'click · right-click · hover · mouse-click',
+    subtitle: 'click · hover · dblclick · mouse-click',
     duration: 3,
   },
 
@@ -71,18 +77,21 @@ export default defineScript({
       ],
     },
 
-    // ── Right-click on editor ──
+    // ── Left-click a rendered link (context menus are NOT demonstrated:
+    // macOS serves them natively, outside the DOM, so the screencast misses
+    // them entirely) ──
     {
-      id: 'right-click',
-      name: 'Right-click — context menu (green highlight)',
+      id: 'click-link',
+      name: 'Click — follow a link (blue highlight)',
       actions: [
-        { type: 'overlay-show', text: 'right-click — green highlight', duration: 2500 },
-        { type: 'focus-editor' },
-        { type: 'wait', ms: 200 },
-        { type: 'right-click', selector: '.cm-editor' },
-        { type: 'wait', ms: 1500 },
-        { type: 'press', key: 'Escape' },
+        { type: 'open-file', name: 'Notes' },
         { type: 'wait', ms: 500 },
+        { type: 'overlay-show', text: 'click — blue highlight', duration: 2500 },
+        { type: 'toggle-view', mode: 'preview' },
+        { type: 'wait-for', selector: '.markdown-preview-view', timeout: 5000 },
+        { type: 'wait', ms: 600 },
+        { type: 'click', selector: '.markdown-reading-view .internal-link' },
+        { type: 'wait', ms: 1200 },
       ],
     },
 
@@ -91,6 +100,9 @@ export default defineScript({
       id: 'hover',
       name: 'Hover — cursor moves without clicking',
       actions: [
+        { type: 'toggle-view', mode: 'source' },
+        { type: 'wait-for', selector: '.markdown-source-view', timeout: 5000 },
+        { type: 'wait', ms: 500 },
         { type: 'overlay-show', text: 'hover — no click', duration: 2500 },
         { type: 'hover', selector: '.task-list-item-checkbox' },
         { type: 'wait', ms: 1000 },
@@ -121,7 +133,7 @@ export default defineScript({
 
   endCard: {
     text: 'Mouse Actions',
-    subtitle: 'click · right-click · hover · mouse-click',
+    subtitle: 'click · hover · dblclick · mouse-click',
     duration: 2,
   },
 });

@@ -67,8 +67,10 @@ obsidian-demo-recorder record demo.ts
 Runnable examples live in `examples/` and import the package by name (like your own scripts would) — build and link first (see [Installation](#install)), then:
 
 ```bash
-obsidian-demo-recorder record examples/hello-world.ts
+obsidian-demo-recorder record examples/showcase/01-morning-planning.ts
 ```
+
+Two tiers: [`examples/showcase/`](examples/showcase) holds four finished, publishable demos (morning planning, research capture, weekly review, and the recorder touring itself) — copy one and make it yours. [`examples/demos/`](examples/demos) is the action-by-action reference, and the [`examples/`](examples) root has utility examples (macros, YAML vault config, stills/verify).
 
 Prefer to see what you scripted? `obsidian-demo-recorder editor examples/hello-world.ts` opens a visual editor at `http://127.0.0.1:9345` — a cutting-room timeline of your scenes and actions, a stills gallery with FRESH/STALE badges, and a RECORD button that runs the same pipeline. Launch with no script at all and pick one in the browser — recents, filesystem browse, or a new starter script — see [docs/editor.md](docs/editor.md).
 

@@ -113,6 +113,7 @@ export default defineConfig({
         text: 'Examples',
         collapsed: false,
         items: [
+          { text: 'Showcase', link: '/examples/showcase' },
           { text: 'Getting Started', link: '/examples/getting-started' },
           { text: 'Plugin Showcase', link: '/examples/plugin-showcase' },
           { text: 'Tutorial Video', link: '/examples/tutorial-video' },

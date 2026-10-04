@@ -94,7 +94,7 @@ Covers advanced patterns: evaluate for custom DOM interactions, conditional logi
     { type: 'open-file', name: 'Project Alpha' },
     { type: 'wait', ms: 500 },
     { type: 'focus-editor' },
-    { type: 'type', text: '# Project Alpha
+    { type: 'type', text: '## Kickoff
 
 TODO Design mockups', delay: 30 },
 
@@ -102,7 +102,7 @@ TODO Design mockups', delay: 30 },
     { type: 'open-file', name: 'Project Beta' },
     { type: 'wait', ms: 500 },
     { type: 'focus-editor' },
-    { type: 'type', text: '# Project Beta
+    { type: 'type', text: '## Kickoff
 
 DOING Write tests', delay: 30 },
 

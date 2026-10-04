@@ -36,7 +36,7 @@ export default defineScript({
       files: [
         {
           path: 'Showcase.md',
-          content: '# Stills showcase\n\n- A seeded task list\n- For element clips\n',
+          content: '- A seeded task list\n- For element clips\n',
         },
       ],
     },

@@ -14,7 +14,7 @@ import { defineScript, macros, SELECTORS } from 'obsidian-demo-recorder';
  *   - SELECTORS constants
  *   - open-file, focus-editor, open-switcher, open-command-palette
  *   - type, press (combos, repeat), fill
- *   - click, hover, right-click, dblclick
+ *   - click, hover, dblclick
  *   - mouse-move (natural + linear), move-cursor-to
  *   - toggle-view (source/preview)
  *   - open-panel, focus-sidebar
@@ -58,15 +58,18 @@ export default defineScript({
         },
         {
           path: 'Project Notes.md',
-          content: '# Project Notes\n\nPlanning and design documents for the project.\n\n## Goals\n\n- Ship v2.0 by end of quarter\n- Improve onboarding experience\n- Add keyboard shortcut support\n\n## Timeline\n\n| Phase | Duration | Status |\n|-------|----------|--------|\n| Design | 2 weeks | ✅ Done |\n| Build | 4 weeks | 🔄 Active |\n| Test | 2 weeks | ⏳ Pending |\n| Launch | 1 week | ⏳ Pending |\n',
+          content:
+            'Planning and design documents for the project.\n\n## Goals\n\n- Ship v2.0 by end of quarter\n- Improve onboarding experience\n- Add keyboard shortcut support\n\n## Timeline\n\n| Phase | Duration | Status |\n|-------|----------|--------|\n| Design | 2 weeks | ✅ Done |\n| Build | 4 weeks | 🔄 Active |\n| Test | 2 weeks | ⏳ Pending |\n| Launch | 1 week | ⏳ Pending |\n',
         },
         {
           path: 'README.md',
-          content: '# Demo Vault\n\nA sample vault for demonstrating obsidian-demo-recorder features.\n\n## Features\n\n- Task management with keyword syntax\n- Wiki-style [[Project Notes|internal links]]\n- Rich markdown with tables, callouts, and code blocks\n\n> [!tip] Pro Tip\n> Use the quick switcher (Cmd+O) to jump between notes.\n',
+          content:
+            'A sample vault for demonstrating obsidian-demo-recorder features.\n\n## Features\n\n- Task management with keyword syntax\n- Wiki-style [[Project Notes|internal links]]\n- Rich markdown with tables, callouts, and code blocks\n\n> [!tip] Pro Tip\n> Use the quick switcher (Cmd+O) to jump between notes.\n',
         },
         {
           path: 'Ideas.md',
-          content: '# Ideas\n\nRandom thoughts and inspiration.\n\n## Feature Ideas\n\n- Cursor trail effects\n- Slide transitions\n- Audio narration support\n\n## Research\n\n- [ ] Compare with Loom\n- [ ] Review OBS Studio integration\n- [ ] Explore WebRTC streaming\n',
+          content:
+            'Random thoughts and inspiration.\n\n## Feature Ideas\n\n- Cursor trail effects\n- Slide transitions\n- Audio narration support\n\n## Research\n\n- [ ] Compare with Loom\n- [ ] Review OBS Studio integration\n- [ ] Explore WebRTC streaming\n',
         },
       ],
     },
@@ -75,7 +78,6 @@ export default defineScript({
       readableLineLength: false,
       showFrontmatter: false,
     },
-    hideRibbon: true,
     hideStatusBar: true,
     hideLeftSidebar: false, // Part 5 moves the cursor across the left sidebar
     hideRightSidebar: false,
@@ -168,7 +170,12 @@ export default defineScript({
         { type: 'wait', ms: 600 },
         { type: 'mouse-move', selector: SELECTORS.EDITOR, movement: 'natural' },
         { type: 'wait', ms: 600 },
-        { type: 'mouse-move', selector: SELECTORS.RIGHT_SIDEBAR, movement: 'natural', duration: 500 },
+        {
+          type: 'mouse-move',
+          selector: SELECTORS.RIGHT_SIDEBAR,
+          movement: 'natural',
+          duration: 500,
+        },
         { type: 'wait', ms: 1000 },
 
         { type: 'overlay-show', text: 'mouse-move — linear (straight line)', duration: 2500 },
@@ -209,11 +216,17 @@ export default defineScript({
         { type: 'dblclick', selector: '.cm-line' },
         { type: 'wait', ms: 1000 },
 
-        { type: 'overlay-show', text: 'right-click — context menu (green highlight)', duration: 2500 },
-        { type: 'right-click', selector: '.cm-editor' },
-        { type: 'wait', ms: 1500 },
-        { type: 'press', key: 'Escape' },
-        { type: 'wait', ms: 500 },
+        {
+          type: 'overlay-show',
+          text: 'click — reading-mode link (blue highlight)',
+          duration: 2500,
+        },
+        { type: 'toggle-view', mode: 'preview' },
+        { type: 'wait', ms: 900 },
+        { type: 'click', selector: '.markdown-reading-view .internal-link' },
+        { type: 'wait', ms: 1200 },
+        { type: 'toggle-view', mode: 'source' },
+        { type: 'wait', ms: 600 },
       ],
     },
 

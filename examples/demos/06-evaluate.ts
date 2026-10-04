@@ -37,7 +37,7 @@ export default defineScript({
         {
           path: 'Project Status.md',
           content:
-            '# Project Status\n\n| Phase | Status | Progress |\n|-------|--------|----------|\n| Design | Complete | 100% |\n| Development | Active | 75% |\n| Testing | Pending | 0% |\n| Deployment | Not Started | 0% |\n',
+            '| Phase | Status | Progress |\n|-------|--------|----------|\n| Design | Complete | 100% |\n| Development | Active | 75% |\n| Testing | Pending | 0% |\n| Deployment | Not Started | 0% |\n',
         },
       ],
     },
@@ -46,7 +46,6 @@ export default defineScript({
       readableLineLength: false,
     },
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -88,7 +87,11 @@ export default defineScript({
       id: 'conditional',
       name: 'evaluate — conditional logic based on DOM state',
       actions: [
-        { type: 'overlay-show', text: 'evaluate — conditional: check sidebar state', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'evaluate — conditional: check sidebar state',
+          duration: 2500,
+        },
         {
           type: 'evaluate',
           fn: `(() => {
@@ -208,7 +211,11 @@ export default defineScript({
       id: 'smooth-scroll',
       name: 'evaluate — smooth scrolling with scrollIntoView',
       actions: [
-        { type: 'overlay-show', text: 'evaluate — smooth scroll via scrollIntoView', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'evaluate — smooth scroll via scrollIntoView',
+          duration: 2500,
+        },
         { type: 'press', key: 'End' },
         { type: 'wait', ms: 500 },
         {

@@ -43,7 +43,6 @@ export default defineScript({
     },
     hideLeftSidebar: true,
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -63,7 +62,7 @@ export default defineScript({
         { type: 'open-file', name: 'Untitled' },
         { type: 'wait', ms: 500 },
         { type: 'focus-editor' },
-        { type: 'type', text: '# Task List\n\n', delay: 50 },
+        { type: 'type', text: '## Task List\n\n', delay: 50 },
         { type: 'type', text: 'Buy groceries\n', delay: 50 },
         { type: 'type', text: 'Write quarterly report', delay: 50 },
         { type: 'wait', ms: 1000 },

@@ -55,19 +55,23 @@ export default defineScript({
       files: [
         {
           path: 'Projects.md',
-          content: '# Projects\n\n## Active\n\n- Alpha: redesign homepage\n  - Status: In progress\n  - Due: March 15\n  - Team: Design + Frontend\n- Beta: API migration\n  - Status: Planning\n  - Due: April 1\n  - Team: Backend\n- Gamma: mobile app\n  - Status: Research\n  - Due: Q2\n  - Team: Full Stack\n\n## Completed\n\n- Delta: auth overhaul\n  - Completed: January 10\n- Epsilon: CI/CD pipeline\n  - Completed: February 5\n- Zeta: monitoring dashboard\n  - Completed: February 20\n\n## Backlog\n\n- Update documentation\n- Performance audit\n- Security review\n- Accessibility audit\n- Load testing\n',
+          content:
+            '## Active\n\n- Alpha: redesign homepage\n  - Status: In progress\n  - Due: March 15\n  - Team: Design + Frontend\n- Beta: API migration\n  - Status: Planning\n  - Due: April 1\n  - Team: Backend\n- Gamma: mobile app\n  - Status: Research\n  - Due: Q2\n  - Team: Full Stack\n\n## Completed\n\n- Delta: auth overhaul\n  - Completed: January 10\n- Epsilon: CI/CD pipeline\n  - Completed: February 5\n- Zeta: monitoring dashboard\n  - Completed: February 20\n\n## Backlog\n\n- Update documentation\n- Performance audit\n- Security review\n- Accessibility audit\n- Load testing\n',
         },
         {
           path: 'Ideas.md',
-          content: '# Ideas\n\nBrainstorming notes and future plans.\n\n## Features\n\n- Dark mode improvements\n- Keyboard shortcut overlay\n- Plugin marketplace\n\n## Research\n\n- Performance benchmarks\n- User feedback analysis\n',
+          content:
+            'Brainstorming notes and future plans.\n\n## Features\n\n- Dark mode improvements\n- Keyboard shortcut overlay\n- Plugin marketplace\n\n## Research\n\n- Performance benchmarks\n- User feedback analysis\n',
         },
         {
           path: 'Daily.md',
-          content: '# Daily Notes\n\nA journal for daily entries.\n\n## Today\n\n- Morning standup\n- Code review session\n- Afternoon planning\n',
+          content:
+            'A journal for daily entries.\n\n## Today\n\n- Morning standup\n- Code review session\n- Afternoon planning\n',
         },
         {
           path: 'Links Demo.md',
-          content: '# Links Demo\n\nThis note demonstrates [[Projects|wiki links]] and navigation.\n\n## References\n\n- See [[Ideas]] for brainstorming\n- Check [[Daily]] for journal entries\n',
+          content:
+            'This note demonstrates [[Projects|wiki links]] and navigation.\n\n## References\n\n- See [[Ideas]] for brainstorming\n- Check [[Daily]] for journal entries\n',
         },
       ],
     },
@@ -77,7 +81,6 @@ export default defineScript({
     },
     hideLeftSidebar: true,
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -247,7 +250,11 @@ export default defineScript({
       id: 'fill-command',
       name: 'fill — set input value directly (no keystrokes)',
       actions: [
-        { type: 'overlay-show', text: 'fill — instant value set, no keystroke simulation', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'fill — instant value set, no keystroke simulation',
+          duration: 2500,
+        },
         { type: 'open-command-palette' },
         { type: 'wait', ms: 500 },
         {

@@ -35,7 +35,8 @@ export default defineScript({
         },
         {
           path: 'Meeting Notes.md',
-          content: '# Meeting Notes\n\n## Agenda\n\n- Budget review\n- Timeline update\n- Action items\n\n## Notes\n\nDiscussed Q3 targets and resource allocation.\n',
+          content:
+            '## Agenda\n\n- Budget review\n- Timeline update\n- Action items\n\n## Notes\n\nDiscussed Q3 targets and resource allocation.\n',
         },
       ],
     },
@@ -46,7 +47,6 @@ export default defineScript({
     },
     hideLeftSidebar: true,
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -66,7 +66,7 @@ export default defineScript({
         { type: 'open-file', name: 'Untitled' },
         { type: 'wait', ms: 500 },
         { type: 'focus-editor' },
-        { type: 'type', text: '# Keyboard Demo', delay: 40 },
+        { type: 'type', text: '## Keyboard Demo', delay: 40 },
         { type: 'press', key: 'Enter' },
         { type: 'press', key: 'Enter' },
         { type: 'type', text: 'Line 1', delay: 40 },

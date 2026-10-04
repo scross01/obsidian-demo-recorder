@@ -20,7 +20,6 @@ export default defineScript({
     settings: {
       themeMode: 'dark',
       hideLeftSidebar: true,
-      hideRibbon: true,
     },
     vault: {
       files: [
@@ -83,15 +82,28 @@ export default defineScript({
       name: 'Set priority via context menu',
       duration: 3,
       actions: [
-        { type: 'type', text: 'Right-click to set priority and dates.', delay: 30 },
+        { type: 'type', text: 'Use the item menu to set priority and dates.', delay: 30 },
         { type: 'wait', ms: 400 },
-        // Right-click task text in sidebar (not the keyword)
+        // Open the plugin's in-app menu with a dispatched contextmenu event.
+        // Do NOT use the `right-click` action here: on macOS the OS context menu
+        // is drawn outside the page and is never captured, so the recording
+        // would show a ripple and then nothing. A plugin menu that renders in
+        // the DOM (like this one) is fine to show — just open it in a way the
+        // screencast can see.
         {
-          type: 'right-click',
-          selector: '.taskflow-task-item[data-raw-text*="groceries"]',
-          offset: { x: 120, y: 10 },
+          type: 'evaluate',
+          fn: `(() => {
+            const item = document.querySelector('.taskflow-task-item[data-raw-text*="groceries"]');
+            if (!item) return 'task not found';
+            const rect = item.getBoundingClientRect();
+            item.dispatchEvent(new MouseEvent('contextmenu', {
+              bubbles: true, cancelable: true, view: window,
+              clientX: rect.left + 120, clientY: rect.top + 10,
+            }));
+            return 'contextmenu dispatched';
+          })()`,
         },
-        { type: 'wait', ms: 1000 },
+        { type: 'wait-for', selector: '.taskflow-context-menu', timeout: 5000 },
         // Hover over Priority A
         {
           type: 'evaluate',

@@ -36,7 +36,8 @@ export default defineScript({
       files: [
         {
           path: 'Demo.md',
-          content: '# Motion Demo\n\nThis file demonstrates cursor motion control.\n\n## Natural vs Linear\n\nObserve the difference between curved and straight cursor paths.\n',
+          content:
+            'This file demonstrates cursor motion control.\n\n## Natural vs Linear\n\nObserve the difference between curved and straight cursor paths.\n',
         },
       ],
     },
@@ -46,7 +47,6 @@ export default defineScript({
     },
     hideLeftSidebar: false,
     hideRightSidebar: true,
-    hideRibbon: true,
     hideStatusBar: true,
   },
 
@@ -134,7 +134,11 @@ export default defineScript({
       id: 'selector-targeting',
       name: 'mouse-move with selector — element-based targeting',
       actions: [
-        { type: 'overlay-show', text: 'mouse-move — selector: .cm-line (first line)', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'mouse-move — selector: .cm-line (first line)',
+          duration: 2500,
+        },
         { type: 'mouse-move', selector: '.cm-line' },
         { type: 'wait', ms: 1000 },
 
@@ -142,7 +146,11 @@ export default defineScript({
         { type: 'mouse-move', selector: '.cm-content' },
         { type: 'wait', ms: 1000 },
 
-        { type: 'overlay-show', text: 'mouse-move — selector: .cm-editor (right edge)', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'mouse-move — selector: .cm-editor (right edge)',
+          duration: 2500,
+        },
         { type: 'mouse-move', selector: '.cm-editor', offset: { x: 400, y: 0 } },
         { type: 'wait', ms: 1000 },
       ],
@@ -158,7 +166,12 @@ export default defineScript({
         { type: 'wait', ms: 800 },
         { type: 'mouse-move', selector: '.cm-editor', offset: { x: 400, y: 200 } },
         { type: 'wait', ms: 800 },
-        { type: 'mouse-move', selector: '.cm-editor', offset: { x: 200, y: 100 }, movement: 'natural' },
+        {
+          type: 'mouse-move',
+          selector: '.cm-editor',
+          offset: { x: 200, y: 100 },
+          movement: 'natural',
+        },
         { type: 'wait', ms: 1000 },
       ],
     },
@@ -168,7 +181,11 @@ export default defineScript({
       id: 'move-cursor-to',
       name: 'move-cursor-to — selector and coordinate targeting',
       actions: [
-        { type: 'overlay-show', text: 'move-cursor-to — selector: .cm-line (first heading)', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'move-cursor-to — selector: .cm-line (first heading)',
+          duration: 2500,
+        },
         { type: 'move-cursor-to', selector: '.cm-line:first-child' },
         { type: 'wait', ms: 800 },
 
@@ -176,7 +193,11 @@ export default defineScript({
         { type: 'move-cursor-to', x: 512, y: 320 },
         { type: 'wait', ms: 800 },
 
-        { type: 'overlay-show', text: 'move-cursor-to — natural with 600ms duration', duration: 2500 },
+        {
+          type: 'overlay-show',
+          text: 'move-cursor-to — natural with 600ms duration',
+          duration: 2500,
+        },
         { type: 'move-cursor-to', x: 200, y: 200, movement: 'natural', duration: 600 },
         { type: 'wait', ms: 500 },
         { type: 'move-cursor-to', x: 800, y: 400, movement: 'natural', duration: 600 },
