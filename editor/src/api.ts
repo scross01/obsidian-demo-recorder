@@ -149,7 +149,9 @@ export const api = {
 
   /** POST /api/record — spawn the record CLI; `stills` and `preview` are
    *  mutually exclusive reduced modes (preview beats stills server-side). */
-  record: async (opts: { stills?: boolean; preview?: boolean } = {}): Promise<{ run: string; events: string }> => {
+  record: async (
+    opts: { stills?: boolean; preview?: boolean } = {},
+  ): Promise<{ run: string; events: string }> => {
     const res = await fetch('/api/record', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

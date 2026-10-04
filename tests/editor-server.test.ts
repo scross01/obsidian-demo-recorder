@@ -882,8 +882,7 @@ describe('editor server open screen (plan 037)', () => {
     reader.cancel().catch(() => {});
 
     const exit = events.find((e) => e.type === 'exit') as
-      | { code: number; artifacts: string[]; preview: boolean }
-      | undefined;
+      { code: number; artifacts: string[]; preview: boolean } | undefined;
     expect(exit).toBeDefined();
     expect(exit!.code).toBe(0);
     expect(exit!.preview).toBe(true);
@@ -892,7 +891,10 @@ describe('editor server open screen (plan 037)', () => {
     // The runs list flags the leftover media instead of crediting the preview:
     // files whose mtime predates the run are from an earlier recording.
     const runsList = (await (await fetch(`${base(s)}/api/runs`)).json()) as {
-      runs: Array<{ run: string; media: Array<{ file: string; fromEarlierRun: boolean; mtime: string }> }>;
+      runs: Array<{
+        run: string;
+        media: Array<{ file: string; fromEarlierRun: boolean; mtime: string }>;
+      }>;
     };
     const media = runsList.runs[0].media;
     expect(media).toHaveLength(2);

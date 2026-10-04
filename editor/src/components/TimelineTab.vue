@@ -348,9 +348,7 @@ function scrubTo(clientX: number, row: HTMLElement | null): void {
   const el = bodyEl.value;
   if (!el) return;
   if (row && row.dataset.sceneIndex !== undefined) {
-    const track = built.value.tracks.find(
-      (t) => t.id === `scene:${row.dataset.sceneIndex}`,
-    );
+    const track = built.value.tracks.find((t) => t.id === `scene:${row.dataset.sceneIndex}`);
     if (track) {
       const rect = row.getBoundingClientRect();
       const relMs = ((clientX - rect.left) / PX_PER_SEC) * 1000;

@@ -429,9 +429,7 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       // so scanning the output directory would report whatever an earlier real
       // run left there — the operator read that as the preview having written
       // files. Preview exits with an empty artifact list instead.
-      run.artifacts = run.preview
-        ? []
-        : collectArtifacts(state.outputDir, run.startedAt);
+      run.artifacts = run.preview ? [] : collectArtifacts(state.outputDir, run.startedAt);
       broadcast(run, {
         type: 'exit',
         code: run.exitCode,
@@ -687,7 +685,8 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
             isDir,
             // Plan 043: OPEN is offered only for .ts files that import from
             // the package — a demo-script header probe, not a full load.
-            isScript: !isDir && e.name.endsWith('.ts') && looksLikeDemoScript(path.join(dir, e.name)),
+            isScript:
+              !isDir && e.name.endsWith('.ts') && looksLikeDemoScript(path.join(dir, e.name)),
           };
         })
         .sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));

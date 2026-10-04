@@ -60,10 +60,8 @@ function statusFor(run: string, file: string | undefined): 'fresh' | 'stale' | '
         class="meta"
         style="color: var(--amber)"
       >
-        {{
-          (entry.media ?? []).filter((m) => m.fromEarlierRun).length
-        }} media file(s) on disk are from an earlier recording — the most recent run did not write
-        them
+        {{ (entry.media ?? []).filter((m) => m.fromEarlierRun).length }} media file(s) on disk are
+        from an earlier recording — the most recent run did not write them
       </p>
 
       <div v-if="entry.manifest?.stills?.length" class="still-grid">

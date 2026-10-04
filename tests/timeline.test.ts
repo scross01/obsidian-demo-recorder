@@ -33,7 +33,10 @@ const model = {
     {
       id: 's2',
       name: 'two',
-      actions: [{ type: 'click', selector: '.x' }, { type: 'wait-for', selector: '.y' }],
+      actions: [
+        { type: 'click', selector: '.x' },
+        { type: 'wait-for', selector: '.y' },
+      ],
     },
   ],
   endCard: { text: 'E', duration: 3 },

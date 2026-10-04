@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  ChevronsDown,
-  ChevronsUp,
-  X,
-} from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, ChevronUp, ChevronsDown, ChevronsUp, X } from 'lucide-vue-next';
 import { estimateActionMs } from '../../../src/action-duration.js';
 import {
   ACTION_FIELDS,
@@ -436,7 +429,11 @@ function onVaultContent(i: number, value: string): void {
         <button class="drawer-toggle" @click="unknownDrawerOpen = !unknownDrawerOpen">
           unknown keys ({{ unknownKeys.length }}) — {{ unacceptedUnknown.length }} block save
           <span class="chev">
-            <component :is="unknownDrawerOpen ? ChevronDown : ChevronRight" :size="12" :stroke-width="2" />
+            <component
+              :is="unknownDrawerOpen ? ChevronDown : ChevronRight"
+              :size="12"
+              :stroke-width="2"
+            />
           </span>
         </button>
         <div v-if="unknownDrawerOpen" class="drawer-body">
@@ -526,7 +523,11 @@ function onVaultContent(i: number, value: string): void {
               :value="file.path"
               @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
             />
-            <button class="btn-mini danger" title="Remove vault file" @click="store.removeVaultFile(i)">
+            <button
+              class="btn-mini danger"
+              title="Remove vault file"
+              @click="store.removeVaultFile(i)"
+            >
               <X :size="12" :stroke-width="2" />
             </button>
           </div>
