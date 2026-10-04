@@ -36,3 +36,22 @@ overlays. When you outgrow the narrative layer, the action-by-action reference
 is [`examples/demos/`](https://github.com/scross01/obsidian-demo-recorder/tree/main/examples/demos)
 (see [Advanced Techniques](./advanced) for `evaluate` and cursor recipes), and
 [Getting Started](./getting-started) walks the minimal script.
+
+## Verifying the demos still record what they declare
+
+```bash
+npm run verify:showcase
+```
+
+Records all four demos against real Obsidian and checks each one against what
+its script declares: the produced resolution equals the declared `width`/
+`height`, the fps matches, the duration lands inside a band derived from the
+script's own actions, every declared scene announces itself, and a stills run
+still passes `verify`. Takes about 2.5 minutes, so it is a pre-release check
+rather than something to run on every save.
+
+It is deliberately *not* a video-review substitute. It catches recordings that
+fail or have the wrong **shape**; it cannot tell you a demo is missing a
+context menu or that a callout got demoted. Those still need watching. See the
+spec header in `e2e/showcase.e2e.test.ts` for the measured tolerances and what
+each assertion does and does not cover.

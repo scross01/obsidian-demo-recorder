@@ -15,6 +15,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 | dev CLI           | `npm run dev -- <args>`                             | tsx `src/cli.ts`                                             |
 | docs build        | `npm run build:docs`                                | VitePress → `docs/.vitepress/dist/`                          |
 | e2e               | `ODR_E2E=1 npm run test:e2e`                        | opt-in; needs Obsidian + ffmpeg + build; CDP port 9344       |
+| showcase verify   | `npm run verify:showcase`                           | records all 4 showcase demos, asserts declared vs produced; ~2.5 min |
 | validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver                                |
 
 CI (`.github/workflows/ci.yml`) and the optional pre-commit hook (`.githooks/`) are **planned, not yet present** — see `plans/008-ci-baseline.md` (TODO). Don't claim them until that plan lands.

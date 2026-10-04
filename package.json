@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "verify:showcase": "ODR_E2E=1 vitest run --config vitest.e2e.config.ts e2e/showcase.e2e.test.ts",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit -p editor",
     "typecheck:editor": "vue-tsc --noEmit -p editor",
     "lint": "eslint src/ tests/ e2e/ editor/",
