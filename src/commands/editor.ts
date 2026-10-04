@@ -37,7 +37,8 @@ import type { VideoScript } from '../types.js';
  * opened scripts persist as recents in `~/.obsidian-demo-recorder/editor.json`.
  */
 
-const DEFAULT_PORT = 9345;
+/** Editor server port; exported so the review command shares one default. */
+export const DEFAULT_PORT = 9345;
 const JSON_BODY_LIMIT = 1024 * 1024; // 1 MB
 const RECENTS_LIMIT = 10;
 
@@ -1217,8 +1218,22 @@ export default defineScript({
 `;
 }
 
+/**
+ * Validate --port once, for every browser-opening command. Throws with the
+ * exact message the editor used to print inline; callers render `✗ ${message}`
+ * and exit 1, so the CLI text is unchanged (plan 064).
+ */
+export function resolvePortOption(value: string | undefined): number {
+  if (value === undefined) return DEFAULT_PORT;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 65535) {
+    throw new Error(`--port must be an integer between 0 and 65535 (got "${value}")`);
+  }
+  return n;
+}
+
 /** Best-effort platform browser open; the URL is always printed regardless. */
-function openBrowser(url: string): void {
+export function openBrowser(url: string): void {
   const cmd =
     process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
   try {
@@ -1233,14 +1248,12 @@ export async function run(
   scriptPath: string | undefined,
   opts: { port?: string; outputDir?: string },
 ): Promise<void> {
-  let port = DEFAULT_PORT;
-  if (opts.port !== undefined) {
-    const n = Number(opts.port);
-    if (!Number.isInteger(n) || n < 0 || n > 65535) {
-      console.error(`✗ --port must be an integer between 0 and 65535 (got "${opts.port}")`);
-      process.exit(1);
-    }
-    port = n;
+  let port: number;
+  try {
+    port = resolvePortOption(opts.port);
+  } catch (err: any) {
+    console.error(`✗ ${err.message}`);
+    process.exit(1);
   }
 
   // Banner before the (possibly slow) server start; an invalid --port stays a

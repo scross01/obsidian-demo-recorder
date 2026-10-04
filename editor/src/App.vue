@@ -24,7 +24,9 @@ import OpenScreen from './components/OpenScreen.vue';
 
 const state = ref<EditorState | null>(null);
 const loadError = ref<string | null>(null);
-// #stills / #runs deep-links open the editor on a given tab.
+// #stills / #runs deep-links open the editor on a given tab; #review also turns
+// Review on (plan 064 — the one deep link that needs more than a tab swap).
+const reviewOn = ref(location.hash === '#review');
 const tab = ref<'timeline' | 'stills' | 'runs'>(
   location.hash === '#stills' || location.hash === '#runs'
     ? (location.hash.slice(1) as 'stills' | 'runs')
@@ -82,13 +84,11 @@ let eventSource: EventSource | null = null;
 // board; a seek is always user-initiated (clip click, scrub, action step) and
 // sets the board itself, so the two never fight.
 
-const reviewOn = ref(location.hash === '#review');
 const media = ref<ReviewMedia[]>([]);
 const chosenFile = ref<string | null>(null);
 const sidecar = ref<Sidecar | null>(null);
 const videoDurationMs = ref(0);
 const player = ref<InstanceType<typeof ReviewPlayer> | null>(null);
-
 const videoFile = computed(
   () => chosenFile.value ?? media.value.find((m) => m.kind === 'video')?.file ?? null,
 );

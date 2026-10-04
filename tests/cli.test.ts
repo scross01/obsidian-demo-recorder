@@ -94,4 +94,21 @@ describe('CLI', () => {
     // Imported as a library, it must not swallow the host's argv.
     expect(isDirectRun('/other/tool.js', self)).toBe(false);
   });
+
+  it('review is registered, and editor kept --port (plan 064)', async () => {
+    const program = await buildProgram();
+    const review = program.commands.find((c: any) => c.name() === 'review');
+    expect(review).toBeDefined();
+    const opts = review!.options.map((o: any) => o.long);
+    expect(opts).toContain('--port');
+    expect(opts).toContain('--output-dir');
+    // The script is REQUIRED here — with no script there is no output
+    // directory to preflight, so the command would have nothing to review.
+    expect(review!.registeredArguments[0].required).toBe(true);
+
+    // editor shares the port validator now; it must keep the flag.
+    const editor = program.commands.find((c: any) => c.name() === 'editor');
+    expect(editor!.options.map((o: any) => o.long)).toContain('--port');
+    expect(editor!.options.map((o: any) => o.long)).toContain('--output-dir');
+  });
 });

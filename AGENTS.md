@@ -26,7 +26,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 ## Architecture map
 
 ```
-cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load-script}
+cli.ts → commands/{record, gif, validate, verify, doctor, editor, review, install-plugin, load-script}
   record.ts      orchestration + module helpers (cache, vault, layout, render,
                  timeline.json timing sidecar)
     → harness.ts   spawn Obsidian, CDP wait, screencast→ffmpeg, ScreencastHandle,

@@ -83,6 +83,21 @@ program
   });
 
 program
+  .command('review')
+  .description('Open a recording synced to its script timeline in the browser')
+  .argument('<script>', 'Path to the demo script')
+  .option('--port <n>', 'HTTP port (default 9345; busy ports fall back to a free one)', '9345')
+  .option(
+    '--output-dir <dir>',
+    'Directory holding this script’s recordings (default: output/<script-name>)',
+  )
+  .action(async (script, opts) => {
+    requireEditorUI();
+    const { run } = await import('./commands/review.js');
+    await run(script, opts);
+  });
+
+program
   .command('verify')
   .description(
     'Check recorded assets are still current (FRESH/STALE/MISSING per still, plus the timing sidecar)',

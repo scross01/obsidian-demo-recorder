@@ -48,6 +48,25 @@ obsidian-demo-recorder validate <script>
 
 Loads the script through the real loader (surfacing TypeScript compilation errors) and checks its basic shape — a script `id` and at least one scene. Action-level errors (unknown action types, unresolvable targets) surface at record time.
 
+### review
+
+Open a recording synced to its script timeline in the browser.
+
+```bash
+obsidian-demo-recorder review <script> [options]
+```
+
+Starts the same editor server as [`editor`](#editor) and opens the browser at `#review`, which lands you straight in [Review mode](/editor#review) with the newest recording loaded — no clicking through the board to find it. The script argument is **required**: with no script there is no output directory to review, so the command would have nothing to say.
+
+Before starting anything it resolves the output directory (`--output-dir`, else `output/<script-name>/`) and prints it, so the directory being reviewed is never a mystery:
+
+- **No recording there** → `✗ No recording to review in <dir>` plus the `record` command that fixes it, exit `1`, and **no browser opens**. The shortcut's real value is not opening an empty player. A directory holding only the `.raw.mp4` cache capture counts as no recording.
+- **Recording found** → one line per take (name, size, mtime), then the timing state from [`verify`'s sidecar check](#verify): `exact (timeline.json)`, `estimates only`, `the script changed since this recording`, or `the sidecar's video is gone`. Every one of those is a warning, not a gate — you can always review a recording whose script no longer matches.
+
+A script that no longer parses is **not** a reason to refuse: the video is the artefact under discussion, so the command warns and opens anyway.
+
+Options: `--port <n>` and `--output-dir <dir>`, both shared with `editor`.
+
 ### verify
 
 Check recorded assets are still current — the stills manifest and the timing sidecar.

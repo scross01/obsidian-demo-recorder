@@ -182,11 +182,12 @@ describe('brand header call sites', () => {
 
   it('editor prints the banner between the port check and the server start', () => {
     const src = readFileSync(new URL('../src/commands/editor.ts', import.meta.url), 'utf8');
-    const portCheck = src.indexOf('✗ --port must be an integer');
+    // Both anchors are call sites, not literals: this test is about ORDERING.
+    // `--port` was validated inline until plan 064 factored the check into
+    // resolvePortOption() so `review` shares it; the exact message string and
+    // the full server argument list moved, the order did not.
+    const portCheck = src.indexOf('resolvePortOption(opts.port)');
     const banner = src.indexOf('printBrandHeader();');
-    // Prefix, not the full argument list: this test is about ORDERING, and an
-    // exact string broke the moment the server call gained an option (plan
-    // 065's --output-dir) without any ordering changing.
     const serverStart = src.indexOf('startEditorServer({ scriptPath');
     expect(portCheck).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(portCheck);
