@@ -15,6 +15,7 @@ import { canonicalJson } from '../../src/editor-schema.js';
 import { EditorStore, type Selection } from './store';
 import HeaderBar from './components/HeaderBar.vue';
 import TimelineTab from './components/TimelineTab.vue';
+import { buildRegions, laneSpanMs } from './regions';
 import StillsTab from './components/StillsTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
@@ -119,6 +120,48 @@ const syncStatus = computed(() => {
 
 /** The clip the video is on, so the board can keep it in view while playing. */
 const activeClipId = computed(() => syncMap.value?.clipAt(playheadMs.value)?.id ?? null);
+
+// ── Measurement lane (plan 063) ─────────────────────────────────────────────
+// The recorded program, drawn under the ruler. Nothing here exists without a
+// sidecar: the board must render pixel-identically when there is no recording
+// to measure against, so every prop below is empty/undefined in that case.
+
+/** A sidecar with markers is the only thing that makes the lane meaningful. */
+const hasSidecar = computed(() => (sidecar.value?.markers?.length ?? 0) > 0);
+
+/** The board's own estimate of where each action starts, keyed by
+ *  "sceneIndex:actionIndex". Read from buildTimeline's own clips rather than
+ *  re-derived from estimateActionMs arithmetic — two derivations would drift
+ *  apart and the drift numbers would become noise. */
+const estimatedStarts = computed(() => {
+  const map = new Map<string, number>();
+  for (const track of builtTimeline.value?.tracks ?? []) {
+    for (const clip of track.clips) {
+      if (clip.kind === 'action') map.set(`${clip.sceneIndex}:${clip.actionIndex}`, clip.startMs);
+    }
+  }
+  return map;
+});
+
+const sceneModel = computed(() => store.value?.model ?? state.value?.script?.model);
+
+const regionModel = computed(() =>
+  buildRegions(sidecar.value?.markers ?? [], {
+    videoDurationMs: videoDurationMs.value || undefined,
+    // NaN is the "unknown estimate" signal, so an action the board has no
+    // clip for reports 0 drift rather than a fabricated number.
+    estimatedStartMs: (sceneIndex, actionIndex) =>
+      estimatedStarts.value.get(`${sceneIndex}:${actionIndex}`) ?? Number.NaN,
+    sceneName: (i) => sceneModel.value?.scenes[i]?.name ?? '',
+  }),
+);
+
+const laneRegions = computed(() => (hasSidecar.value ? regionModel.value.regions : []));
+const laneActionMarks = computed(() => (hasSidecar.value ? regionModel.value.actionMarks : []));
+const laneProgramMs = computed(() =>
+  hasSidecar.value ? laneSpanMs(regionModel.value) : undefined,
+);
+const laneStatus = computed(() => syncMap.value?.status ?? ('estimated' as const));
 
 async function refreshReview(): Promise<void> {
   try {
@@ -462,9 +505,14 @@ async function doClose(): Promise<void> {
               :selection="selection"
               :snap="false"
               :reveal-clip-id="activeClipId"
+              :lanes="laneRegions"
+              :action-marks="laneActionMarks"
+              :program-ms="laneProgramMs"
+              :sync-status="laneStatus"
               @select="onSelect"
               @select-scene="selection = $event"
               @scrub="onScrub"
+              @seek="onScrub"
             />
           </template>
 
@@ -496,9 +544,14 @@ async function doClose(): Promise<void> {
               :snap="snap"
               :store="store"
               :reveal-clip-id="activeClipId"
+              :lanes="laneRegions"
+              :action-marks="laneActionMarks"
+              :program-ms="laneProgramMs"
+              :sync-status="laneStatus"
               @select="onSelect"
               @select-scene="selection = $event"
               @scrub="onScrub"
+              @seek="onScrub"
             />
             <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
             <RunsTab

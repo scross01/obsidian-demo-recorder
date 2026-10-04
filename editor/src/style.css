@@ -355,6 +355,136 @@ input:disabled {
   pointer-events: none;
 }
 
+/* ── Measurement lane (plan 063) ────────────────────────────────────────
+   The lane is an overlay on the same program axis as the ruler, never a
+   re-layout of the rows beneath it: two truths side by side. The header stub
+   and the lane are two columns of the same grid row, so their boxes must
+   match exactly — a 1px difference shifts every row below them. */
+
+.lane-stub,
+.measure-lane {
+  height: 34px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.lane-stub {
+  padding: 5px 12px;
+}
+
+.lane-stub .name {
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.lane-stub .sub {
+  color: var(--ink-dim);
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+/* A lane whose script has since changed is labelled, never authoritative. */
+.lane-stub.is-diverged .name,
+.lane-stub.is-diverged .sub {
+  color: var(--amber);
+}
+
+.measure-lane {
+  position: relative;
+}
+
+.lane-regions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 24px;
+}
+
+.lane-region {
+  position: absolute;
+  top: 0;
+  height: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  background: #232329;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.lane-region.is-card {
+  background: var(--panel);
+  border-color: rgba(167, 139, 250, 0.35);
+}
+
+.lane-region.is-gap {
+  background-color: rgba(255, 255, 255, 0.03);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    rgba(255, 255, 255, 0.05) 6px 8px
+  );
+  border-style: dashed;
+}
+
+.lane-region.is-live {
+  outline: 1px solid var(--amber);
+  outline-offset: -1px;
+}
+
+.measure-lane.is-diverged .lane-region {
+  opacity: 0.7;
+}
+
+.lane-region-label {
+  display: block;
+  line-height: 22px;
+  padding: 0 5px;
+  font-size: 10.5px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.lane-region.is-card .lane-region-label {
+  color: var(--ink);
+}
+
+.lane-ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 24px;
+  height: 10px;
+}
+
+.lane-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  padding: 0;
+  border: none;
+  background: var(--ink-faint);
+  cursor: pointer;
+}
+
+.lane-tick.is-drifted {
+  background: var(--amber);
+}
+
+.lane-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--amber);
+  z-index: 4;
+  pointer-events: none;
+}
+
 /* Clips */
 
 .clip {

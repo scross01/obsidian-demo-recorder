@@ -69,6 +69,12 @@ Clips on the board always stay on their **estimated** layout: drag-reorder and d
 
 Read-only (macro/impure) scripts get the board too — as a **read-only** timeline with no add/delete affordances — since those are the hardest to debug otherwise.
 
+#### The measurement lane
+
+Once a recording with timing data exists, a **RECORDED** lane appears under the ruler: the whole program as one strip, drawn on the same axis as the rows. Blocks are the title card, each scene and the end card; hatched blocks labelled in mono (`gap 1.3s`) are **measured** dead time — the stretches no action covered, including the tail of a scene that ran well past its last action, and the lead-in and encoder tail around the recording. Under them, one tick per action marks where it really started; a tick turns **amber** when that start ran more than 250 ms later than the board's estimate, and hovering it reports the action's type, start, duration and drift. Clicking a block or a tick seeks the video there.
+
+It is an overlay, never a re-layout: the scene rows below keep their estimated geometry, so the mismatch between the lane and the rows is exactly the diagnosis. The lane appears only when a `timeline.json` sidecar is present, and its header stub names the timing state — `real timing`, `timing drift`, or `script changed since this take`, which dims the lane so it cannot be mistaken for authoritative.
+
 ### Stills
 
 Per-run gallery of everything the script captured, read from the [stills manifest](/cli/) (`manifest.json`). Each card carries the stable id, format, pixel dimensions, density, and clip selector, plus a **FRESH / STALE / MISSING** badge computed by the same hash comparison as `obsidian-demo-recorder verify`.

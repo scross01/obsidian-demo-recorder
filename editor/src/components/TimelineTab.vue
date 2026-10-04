@@ -5,27 +5,43 @@ import type { VideoScript } from '../../../src/types.js';
 import { buildTimeline, type Clip, type Track, timecode } from '../timeline';
 import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
+import MeasurementLane from './MeasurementLane.vue';
+import { PX_PER_SEC, type ActionMark, type Region } from '../regions';
+import type { SyncStatus } from '../sync';
 
-const PX_PER_SEC = 106;
 const SNAP_GRID_MS = 1000; // the toggleable 1 s grid (decision 6b)
 
-const props = defineProps<{
-  store: EditorStore | null;
-  model: VideoScript;
-  version: number;
-  playheadMs: number;
-  selectedId: string | null;
-  selection: Selection;
-  snap: boolean;
-  /** Plan 061: the clip the video is currently on, so playback can keep it in
-   *  view. null disables the follow. */
-  revealClipId?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    store: EditorStore | null;
+    model: VideoScript;
+    version: number;
+    playheadMs: number;
+    selectedId: string | null;
+    selection: Selection;
+    snap: boolean;
+    /** Plan 061: the clip the video is currently on, so playback can keep it in
+     *  view. null disables the follow. */
+    revealClipId?: string | null;
+    /** Plan 063: the recorded program, drawn under the ruler. Empty means there
+     *  is nothing measured to show and the board renders exactly as before. */
+    lanes?: Region[];
+    actionMarks?: ActionMark[];
+    /** The recording's real length, so the axis covers the lane and is not
+     *  clipped. Only ever set when a lane is drawn. */
+    programMs?: number;
+    syncStatus?: SyncStatus;
+  }>(),
+  // No lane by default: an absent recording renders exactly as before, and
+  // the template's `lanes.length` guard is then simply false.
+  { lanes: () => [] as Region[], actionMarks: () => [] as ActionMark[] },
+);
 
 const emit = defineEmits<{
   select: [clip: Clip | null];
   selectScene: [selection: Selection];
   scrub: [ms: number];
+  seek: [ms: number];
 }>();
 
 const built = computed(() => {
@@ -33,7 +49,10 @@ const built = computed(() => {
   return buildTimeline(props.model);
 });
 
-const contentMs = computed(() => Math.max(built.value.totalMs, 4000));
+// The rows keep their estimated geometry (plan 063 decision 1) — but the axis
+// has to be long enough to hold what was actually recorded, or the lane would
+// be clipped exactly where the video is longest.
+const contentMs = computed(() => Math.max(built.value.totalMs, props.programMs ?? 0, 4000));
 const contentWidth = computed(() => (contentMs.value / 1000) * PX_PER_SEC + 24);
 
 const ticks = computed(() => {
@@ -42,6 +61,21 @@ const ticks = computed(() => {
     out.push({ s, left: s * PX_PER_SEC });
   }
   return out;
+});
+
+/** What the lane is claiming, in the header stub. A lane drawn from a
+ *  sidecar whose script has since changed must not look authoritative. */
+const laneSub = computed(() => {
+  switch (props.syncStatus) {
+    case 'exact':
+      return 'real timing';
+    case 'drift':
+      return 'timing drift';
+    case 'diverged':
+      return 'script changed since this take';
+    default:
+      return 'estimated timing';
+  }
 });
 
 function clipStyle(clip: Clip, track: Track): Record<string, string> {
@@ -413,6 +447,16 @@ function onPointerUp(): void {
     <div class="timeline-inner" :style="{ width: `${150 + contentWidth}px` }">
       <div ref="headersEl" class="track-headers">
         <div class="headers-spacer" />
+        <!-- Mirrored stub: .lane-stub and .measure-lane must be the same box,
+             or every row below them shifts by the difference. -->
+        <div
+          v-if="lanes.length"
+          class="lane-stub"
+          :class="{ 'is-diverged': syncStatus === 'diverged' }"
+        >
+          <div class="name">RECORDED</div>
+          <div class="sub">{{ laneSub }}</div>
+        </div>
         <div
           v-for="(track, trackIndex) in built.tracks"
           :key="track.id"
@@ -471,6 +515,16 @@ function onPointerUp(): void {
             {{ tick.s }}s
           </div>
         </div>
+
+        <MeasurementLane
+          v-if="lanes.length"
+          :regions="lanes"
+          :action-marks="actionMarks"
+          :width-px="contentWidth"
+          :playhead-ms="playheadMs"
+          :status="syncStatus ?? 'estimated'"
+          @seek="emit('seek', $event)"
+        />
 
         <div
           v-for="(track, trackIndex) in built.tracks"
