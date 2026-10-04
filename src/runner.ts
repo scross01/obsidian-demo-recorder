@@ -22,6 +22,7 @@ import {
   showCursor,
 } from './cursor.js';
 import { formatActionSummary as formatSummary } from './action-summary.js';
+import { showSpotlight, SPOTLIGHT_DEFAULT_DURATION_MS } from './spotlight.js';
 import { normalizeFnString } from './fn-eval.js';
 
 // Plan 034: the summary table moved to src/action-summary.ts (shared with the
@@ -566,7 +567,7 @@ export class SceneRunner {
 
       case 'overlay-show':
         if (this.config.showOverlays) {
-          await showOverlay(this.page, action.text, action.duration);
+          await showOverlay(this.page, action.text, action.duration, action.step, action.total);
         }
         break;
 
@@ -652,6 +653,38 @@ export class SceneRunner {
         );
         break;
       }
+
+      case 'highlight': {
+        // Reuses resolveClipBounds — the same visible-first, text/scope/selector
+        // precedence rule the screenshot clip uses — so a highlight lands on
+        // exactly the element a click or a clipped screenshot would (plan 054
+        // asked to reuse plan 052's resolution, not fork a third copy).
+        const bounds = await resolveClipBounds(this.page, {
+          selector: action.selector,
+          text: action.text,
+          scope: action.scope,
+        });
+        if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+          const detail = action.text
+            ? `text: "${action.text}"`
+            : `selector: ${action.selector ?? '(none given)'}`;
+          throw new Error(
+            `highlight target not found or not visible (${detail}) — give a selector, text, or both`,
+          );
+        }
+        await showSpotlight(this.page, {
+          rect: bounds,
+          // Only selector-targeted spotlights can re-track; a text match would
+          // need the whole two-phase walk re-run per frame for no benefit.
+          selector: action.selector,
+          duration: action.duration ?? SPOTLIGHT_DEFAULT_DURATION_MS,
+        });
+        break;
+      }
+
+      case 'theme':
+        await this.switchTheme(action.mode);
+        break;
 
       case 'focus-sidebar':
         await this.page.evaluate((side: string) => {
@@ -764,6 +797,67 @@ export class SceneRunner {
   /** Show an end card. */
   async showEndCard(card: CardConfig): Promise<void> {
     await renderEndCard(this.page, card);
+  }
+
+  /**
+   * Flip Obsidian's base theme mid-run (plan 053).
+   *
+   * Probed against the installed 1.13 build rather than assumed, because the
+   * obvious implementation is a silent no-op. `app.changeTheme(v)` is
+   * literally `vault.setConfig('theme', v)`, and its valid values are
+   * Obsidian's own config tokens — `'moonstone'` (light), `'obsidian'` (dark),
+   * `'system'`. It does NOT take `'light'`/`'dark'`: measured, an unrecognised
+   * value returns normally, writes nothing usable, and leaves the vault on
+   * whatever theme it already had. `changeTheme('light')` on a dark vault
+   * therefore "works" by accident while `changeTheme('dark')` does nothing at
+   * all — indistinguishable from success unless you check.
+   *
+   * So the flip is verified, never assumed (Invariant 6): wait for the body
+   * theme class to actually match, and throw if it never does. Polling happens
+   * on the Node side so no nested helper is declared inside the page body
+   * (Invariant 2 — an inline arrow assigned to a const gets `__name`-wrapped by
+   * esbuild and dies in the browser as `__name is not defined`).
+   *
+   * Cache: `computeCache` hashes the script source, so adding or removing a
+   * `theme` action changes the key. A run that flips mid-run is one output,
+   * keyed by the script that performs the flips — the key does not and should
+   * not vary by flip position.
+   */
+  private async switchTheme(mode: 'light' | 'dark'): Promise<void> {
+    // Script-facing names → Obsidian config tokens.
+    const value = mode === 'light' ? 'moonstone' : 'obsidian';
+    const expected = mode === 'light' ? 'theme-light' : 'theme-dark';
+
+    await this.page.evaluate(
+      (arg: { value: string; mode: string }) => {
+        // Narrow cast rather than `(window as any)`: the rest of this file uses
+        // `any` for Obsidian's untyped app object, but the theme API has a known
+        // shape, so it can be typed exactly and keeps the warning count flat.
+        const app = (window as { app?: { changeTheme?: (value: string) => void } }).app;
+        if (!app || typeof app.changeTheme !== 'function') {
+          throw new Error(
+            `theme ${arg.mode}: this Obsidian build exposes no app.changeTheme() — runtime theme switching needs an Obsidian build with the app API (check the installed version)`,
+          );
+        }
+        app.changeTheme(arg.value);
+      },
+      { value, mode },
+    );
+
+    // Bounded by attempts AND by wall clock: the attempt cap keeps the loop
+    // from spinning freely if page.waitForTimeout ever resolves immediately.
+    const deadline = Date.now() + 5_000;
+    let current = '';
+    for (let attempt = 0; attempt < 200 && Date.now() < deadline; attempt++) {
+      current = await this.page.evaluate(
+        () => document.body.className.match(/theme-\w+/)?.[0] ?? '',
+      );
+      if (current === expected) return;
+      await this.page.waitForTimeout(25);
+    }
+    throw new Error(
+      `theme ${mode}: Obsidian did not switch (still "${current || 'unset'}", expected "${expected}") — app.changeTheme("${value}") was accepted but had no effect on this vault`,
+    );
   }
 
   /** Run an Obsidian command by ID. */

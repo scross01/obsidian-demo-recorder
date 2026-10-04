@@ -29,11 +29,13 @@ Example: `"Ctrl + Shift + P"` renders as three styled badges separated by `+` si
 
 ### Overlay appearance
 
-- Position: bottom-center of viewport
-- Background: dark with blur (`rgba(0, 0, 0, 0.85)` + `backdrop-filter: blur(10px)`)
-- Text: white, 18px, semibold
-- Border: subtle white border with rounded corners
-- Animation: fade in/out over 300ms
+The overlay sits bottom-center, 40px above the bottom edge, fading in and out
+over 300ms. Its text is 18px semibold in Obsidian's interface font.
+
+Everything else is read from the vault's theme rather than fixed — text color,
+the translucent panel behind it (the theme's background at 88% opacity over a
+10px blur), and the hairline border. A light vault gets a light panel with dark
+text, a dark vault the reverse, from the same script.
 
 ### Disable overlays
 
@@ -61,10 +63,13 @@ endCard: {
 
 ### Title card appearance
 
-- Background: dark (`#1e1e2e`)
-- Title: large purple text (`#cba6f7`), 48px bold
-- Subtitle: lighter text, 24px, 70% opacity
-- Font: system font stack (SF Pro, Inter, Segoe UI)
+Title and end cards are full-screen and centred, styled from the vault's
+theme: the panel takes the theme's primary background, the title its accent
+color, the font is Obsidian's interface font, and the subtitle renders at 70%
+opacity and half the title size (24px against the 48px default).
+
+Every one of those is overridable per card — `background`, `color`,
+`accentColor`, `fontFamily`, `fontSize`. See [`CardConfig`](/reference/config#cardconfig).
 
 ## Future: callout overlays
 

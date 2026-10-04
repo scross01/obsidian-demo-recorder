@@ -31,8 +31,7 @@ obsidian-demo-recorder record examples/showcase/01-morning-planning.ts
 ## Steal this
 
 The fastest start is demo 01: change the seeded vault files, the card text, and
-the typed lines — keep the `wait-for` guards and the short bottom-center
-overlays. When you outgrow the narrative layer, the action-by-action reference
+the typed lines — keep the `wait-for` guards and the short overlay captions. When you outgrow the narrative layer, the action-by-action reference
 is [`examples/demos/`](https://github.com/scross01/obsidian-demo-recorder/tree/main/examples/demos)
 (see [Advanced Techniques](./advanced) for `evaluate` and cursor recipes), and
 [Getting Started](./getting-started) walks the minimal script.
@@ -51,7 +50,7 @@ still passes `verify`. Takes about 2.5 minutes, so it is a pre-release check
 rather than something to run on every save.
 
 It is deliberately *not* a video-review substitute. It catches recordings that
-fail or have the wrong **shape**; it cannot tell you a demo is missing a
-context menu or that a callout got demoted. Those still need watching. See the
-spec header in `e2e/showcase.e2e.test.ts` for the measured tolerances and what
-each assertion does and does not cover.
+fail or have the wrong **shape** — wrong resolution, wrong frame rate, a
+duration that doesn't match what the script declares. It cannot tell you a demo
+is missing a context menu or that a callout got silently demoted to a plain
+blockquote. Those still need watching.

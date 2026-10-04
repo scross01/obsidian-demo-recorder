@@ -37,7 +37,9 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'focus-editor': (action) => `focus-editor${action.position ? ` → ${action.position}` : ''}`,
   scroll: (action) => `scroll ${action.selector} ${action.direction}`,
   'scroll-to': (action) => `scroll-to ${action.selector}`,
-  'overlay-show': (_action) => `overlay-show`,
+  'overlay-show': (action) =>
+    `overlay-show${typeof action.step === 'number' ? ` ${action.step}${typeof action.total === 'number' ? ` / ${action.total}` : ''}` : ''}`,
+  highlight: (action) => `highlight ${action.text ? `"${action.text}"` : (action.selector ?? '?')}`,
   'overlay-hide': (_action) => `overlay-hide`,
   'cursor-hide': (_action) => `cursor-hide`,
   'cursor-show': (_action) => `cursor-show`,
@@ -46,6 +48,7 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'open-command-palette': (_action) => `open-command-palette`,
   'open-switcher': (_action) => `open-switcher`,
   'toggle-view': (action) => `toggle-view${action.mode ? ` → ${action.mode}` : ''}`,
+  theme: (action) => `theme → ${action.mode}`,
   'focus-sidebar': (action) => `focus-sidebar ${action.side ?? 'left'}`,
   'open-panel': (action) => `open-panel ${action.panel}`,
   'open-and-focus': (action) => `open-and-focus "${action.name}"`,

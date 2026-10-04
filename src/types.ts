@@ -71,7 +71,36 @@ export type Action =
     }
   | { type: 'scroll'; selector: string; direction: 'up' | 'down'; amount?: number }
   | { type: 'scroll-to'; selector: string }
-  | { type: 'overlay-show'; text: string; duration?: number }
+  | {
+      /**
+       * Show a keyboard annotation overlay (plan 055 adds the step chip).
+       *
+       * `step` renders a leading chip like the key chips (`3 / 7`), so a demo
+       * stops hard-coding "Step 1:" into its own copy. Additive: hand-written
+       * numbering in `text` stays valid and this stays a no-op when omitted.
+       */
+      type: 'overlay-show';
+      text: string;
+      duration?: number;
+      /** 1-based step number rendered as a leading chip. */
+      step?: number;
+      /** Total steps, rendered as the chip's denominator. */
+      total?: number;
+    }
+  | {
+      /**
+       * Draw a short-lived ring + wash around an element — "look here"
+       * (plan 054). Target resolution is the same visible-first rule clicks and
+       * screenshot clips use, so it lands on the element a click would hit.
+       * Non-blocking: the chrome animates in the page and the run continues.
+       */
+      type: 'highlight';
+      selector?: string;
+      text?: string;
+      scope?: string;
+      /** Lifetime in ms (default 1200). */
+      duration?: number;
+    }
   | { type: 'overlay-hide' }
   | { type: 'cursor-hide' }
   | { type: 'cursor-show' }
@@ -96,6 +125,18 @@ export type Action =
   | { type: 'open-command-palette' }
   | { type: 'open-switcher' }
   | { type: 'toggle-view'; mode?: 'source' | 'preview' }
+  | {
+      /**
+       * Flip Obsidian's base theme mid-run (plan 053). `light`/`dark` are the
+       * script-facing names; they map onto Obsidian's own config tokens
+       * (`moonstone`/`obsidian`) at the call site — see SceneRunner.switchTheme.
+       *
+       * Composes with `setup.settings.themeMode`: the setup value seeds the
+       * vault, and the last `theme` action wins for the rest of the run.
+       */
+      type: 'theme';
+      mode: 'light' | 'dark';
+    }
   | { type: 'focus-sidebar'; side?: 'left' | 'right' }
   | { type: 'open-panel'; panel: string }
   | { type: 'open-and-focus'; name: string }

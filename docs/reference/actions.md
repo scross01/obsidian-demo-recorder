@@ -2,7 +2,7 @@
 
 Every action type available in the scripting DSL, with full parameter documentation.
 
-Every action documented here is form-editable in the [visual editor](/editor) — its inspector form is generated from the same schema.
+Every action documented here is editable in the [visual editor](/editor).
 ## Text Input
 
 ### `type`
@@ -97,8 +97,6 @@ Right-click on an element. Shows green click highlight (suppressed in stills mod
 ::: warning The context menu is NOT captured
 On macOS the right-click menu is drawn by the OS outside the page — it is not
 DOM content, so the screencast records a green ripple followed by nothing.
-(Measured 2026-10-03: after a right-click, `document.querySelectorAll('.menu,
-[role="menu"], .context-menu')` returns zero nodes.)
 
 Prefer alternatives that stay in the DOM for demos and tutorials:
 
@@ -428,6 +426,66 @@ Show a keyboard annotation overlay.
 |-----------|------|---------|----------|-------------|
 | `text` | string | — | ✅ | Text to display (key names auto-styled) |
 | `duration` | number | `2000` | — | Duration in milliseconds |
+| `step` | number | — | — | 1-based step number, rendered as a leading chip |
+| `total` | number | — | — | Denominator for the step chip (`3 / 7`) |
+
+#### Numbered steps
+
+`step` renders a chip ahead of the text, so a tutorial demo does not have to
+hard-code "Step 1:" into its own copy and renumber by hand when a scene moves.
+
+```typescript
+{ type: 'overlay-show', text: 'Open the command palette', step: 2, total: 5 }
+// renders:  [2 / 5]  Open the command palette
+```
+
+`step` alone renders `2`. Both are optional and additive: a script that omits
+them renders exactly as before, so hand-written numbering stays valid. The chip
+uses the same styling and the same 16px size as the key chips, so the overlay
+still shows only two text sizes.
+
+---
+
+### `highlight`
+
+Draw a short-lived ring and soft wash around an element — the "look here"
+affordance.
+
+```typescript
+{ type: 'highlight', selector?: string, text?: string, scope?: string, duration?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `selector` | string | — | — | CSS selector of the element to ring |
+| `text` | string | — | — | Text to find (smallest visible element containing it) |
+| `scope` | string | — | — | Ancestor scope for `text` targeting |
+| `duration` | number | `1200` | — | How long the ring stays up |
+
+Targets the **first visible** match, exactly like `click` and the `screenshot`
+clip, so a highlight lands on the element a click would actually hit — Obsidian
+keeps hidden duplicates mounted, and a plain selector match is often one of
+those invisible copies.
+
+```typescript
+// "Look at the backlinks panel"
+{ type: 'highlight', selector: '.workspace-leaf-content[data-type="backlink"]' }
+
+// …or point at content by what it says
+{ type: 'highlight', text: 'Zettelkasten primer' }
+```
+
+The action is **non-blocking**: the chrome animates in the page and the run
+continues, so a highlight does not stall the demo. Selector-targeted
+highlights re-track their target each frame, so scrolling or typing under a
+live ring does not detach it.
+
+::: tip When to use this over an overlay
+An overlay narrates at the bottom of the frame and cannot point at a specific
+control. When the viewer's eye needs to land on one element — a panel, a
+table, a callout — use `highlight`. Use `overlay-show` to say *what* is
+happening, `highlight` to say *where* to look.
+:::
 
 ---
 
@@ -539,6 +597,42 @@ Open the quick file switcher.
 ```
 
 No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
+
+---
+
+### `theme`
+
+Flip Obsidian's base theme **during** a run — light ↔ dark, in one continuous
+take.
+
+```typescript
+{ type: 'theme', mode: 'light' | 'dark' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `mode` | string | — | ✅ | Target base theme |
+
+Composes with `setup.settings.themeMode`: the setup value seeds the vault
+before recording starts, and the last `theme` action wins for the rest of the
+run.
+
+```typescript
+{ type: 'theme', mode: 'dark' },   // open dark
+// … narrate …
+{ type: 'theme', mode: 'light' },  // flip mid-scene
+```
+
+::: tip Chrome follows the flip
+Annotation colors are read from Obsidian at render time rather than baked into
+the recorder, so flipping the theme flips the annotation bar with it. The same
+script yields the same annotations in light and dark — there is nothing to
+restyle between takes.
+
+The flip is verified, not assumed: the action waits for the theme to actually
+change and fails the run if it never does, so a recording can never silently
+capture the wrong theme.
+:::
 
 ---
 

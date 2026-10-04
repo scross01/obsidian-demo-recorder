@@ -235,6 +235,168 @@ describe('SceneRunner', () => {
     }
   });
 
+  // ── plan 054: `highlight` — "look here" ────────────────────────────────────
+  describe('highlight (plan 054)', () => {
+    it('an unresolvable target fails the run naming the spec', async () => {
+      // resolveClipBounds returns null for a selector that matches nothing.
+      const p = mockPage();
+      p.evaluate = vi.fn().mockResolvedValue(null);
+      const { SceneRunner } = await import('../src/runner.js');
+      const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+      await expect(r.runAction({ type: 'highlight', selector: '.no-such-panel' })).rejects.toThrow(
+        'highlight target not found or not visible (selector: .no-such-panel)',
+      );
+    });
+
+    it('a text target that resolves to a zero-area rect fails loudly', async () => {
+      // A hidden duplicate resolves to a 0x0 rect; highlighting it would put an
+      // invisible ring on screen and read as "nothing happened".
+      const p = mockPage();
+      p.evaluate = vi.fn().mockResolvedValue({ x: 0, y: 0, width: 0, height: 0 });
+      const { SceneRunner } = await import('../src/runner.js');
+      const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+      await expect(r.runAction({ type: 'highlight', text: 'Backlinks' })).rejects.toThrow(
+        /highlight target not found or not visible/,
+      );
+    });
+
+    it('a resolved rect reaches the spotlight module', async () => {
+      const p = mockPage();
+      p.evaluate = vi.fn().mockResolvedValue({ x: 5, y: 6, width: 200, height: 40 });
+      const { SceneRunner } = await import('../src/runner.js');
+      const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+      await r.runAction({ type: 'highlight', selector: '.backlinks-panel', duration: 900 });
+
+      // The spotlight's own evaluate received the resolved rect verbatim.
+      const call = p.evaluate.mock.calls.at(-1) as [(a: unknown) => unknown, unknown];
+      expect((call[1] as { rect: unknown }).rect).toEqual({
+        x: 5,
+        y: 6,
+        width: 200,
+        height: 40,
+      });
+      expect((call[1] as { duration: number }).duration).toBe(900);
+      expect((call[1] as { selector: string | null }).selector).toBe('.backlinks-panel');
+    });
+
+    it('defaults the duration and passes no selector for text targeting', async () => {
+      const p = mockPage();
+      p.evaluate = vi.fn().mockResolvedValue({ x: 1, y: 2, width: 30, height: 10 });
+      const { SceneRunner } = await import('../src/runner.js');
+      const { SPOTLIGHT_DEFAULT_DURATION_MS } = await import('../src/spotlight.js');
+      const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+      await r.runAction({ type: 'highlight', text: 'Weekly review' });
+      const call = p.evaluate.mock.calls.at(-1) as [(a: unknown) => unknown, unknown];
+      expect((call[1] as { duration: number }).duration).toBe(SPOTLIGHT_DEFAULT_DURATION_MS);
+      // Text targets have no selector, so the ring cannot re-track.
+      expect((call[1] as { selector: string | null }).selector).toBeNull();
+    });
+  });
+
+  // ── plan 053: `theme` — runtime light/dark flip ────────────────────────────
+  //
+  // Probed against the installed build, not assumed. `app.changeTheme(v)` is
+  // `vault.setConfig('theme', v)` and takes Obsidian's config tokens —
+  // 'moonstone' / 'obsidian' / 'system' — NOT 'light' / 'dark'. An
+  // unrecognised value is NOT rejected: the call returns normally and the vault
+  // keeps its current theme. So these tests pin two things a mock alone would
+  // happily pass: the VALUE that gets sent, and that the flip is verified
+  // rather than assumed (the silent-fallback failure is invisible otherwise).
+  describe('theme (plan 053)', () => {
+    /** A page whose class-read evaluate() returns `cls`, and applies flips. */
+    function themePage(startCls: string, opts: { applyFlip?: boolean } = {}) {
+      let cls = startCls;
+      const p = mockPage();
+      p.evaluate = vi.fn(async (_fn: unknown, arg: unknown) => {
+        // The changeTheme call passes { value, mode }; the class poll passes nothing.
+        if (arg && typeof arg === 'object' && 'value' in (arg as object)) {
+          const { value } = arg as { value: string };
+          if (opts.applyFlip !== false) {
+            cls = value === 'moonstone' ? 'theme-light' : 'theme-dark';
+          }
+          return null;
+        }
+        return cls;
+      });
+      return p;
+    }
+
+    async function runnerFor(startCls: string, opts?: { applyFlip?: boolean }) {
+      const p = themePage(startCls, opts);
+      const { SceneRunner } = await import('../src/runner.js');
+      return { p, r: new SceneRunner(p as unknown as Page, { showOverlays: false }) };
+    }
+
+    it('mode dark → app.changeTheme("obsidian")', async () => {
+      const { p, r } = await runnerFor('theme-light');
+      const changeTheme = vi.fn();
+      vi.stubGlobal('window', { app: { changeTheme } });
+      vi.stubGlobal('document', { body: { className: 'theme-light' } });
+      try {
+        await r.runAction({ type: 'theme', mode: 'dark' });
+        const call = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        await call[0](call[1]);
+        expect(changeTheme).toHaveBeenCalledWith('obsidian');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('mode light → app.changeTheme("moonstone")', async () => {
+      const { p, r } = await runnerFor('theme-dark');
+      const changeTheme = vi.fn();
+      vi.stubGlobal('window', { app: { changeTheme } });
+      try {
+        await r.runAction({ type: 'theme', mode: 'light' });
+        const call = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        await call[0](call[1]);
+        expect(changeTheme).toHaveBeenCalledWith('moonstone');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a build without app.changeTheme → rejects naming the missing API', async () => {
+      const { p, r } = await runnerFor('theme-dark');
+      vi.stubGlobal('window', { app: {} });
+      try {
+        await r.runAction({ type: 'theme', mode: 'light' });
+        // The mock page does not run evaluate bodies, so execute the captured
+        // callback against the stub to reach the guard it contains.
+        const call = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        await expect(async () => call[0](call[1])).rejects.toThrow('no app.changeTheme()');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    // The regression this guards: changeTheme accepts garbage, returns normally,
+    // and the run sails on producing a video in the wrong theme.
+    it('a flip that never lands → rejects instead of silently continuing', async () => {
+      const { r } = await runnerFor('theme-dark', { applyFlip: false });
+      vi.stubGlobal('window', { app: { changeTheme: vi.fn() } });
+      vi.stubGlobal('document', { body: { className: 'theme-dark' } });
+      try {
+        await expect(r.runAction({ type: 'theme', mode: 'light' })).rejects.toThrow(
+          /did not switch/,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a confirmed flip resolves and stops polling', async () => {
+      const { r } = await runnerFor('theme-dark');
+      vi.stubGlobal('window', { app: { changeTheme: vi.fn() } });
+      vi.stubGlobal('document', { body: { className: 'theme-light' } });
+      try {
+        await expect(r.runAction({ type: 'theme', mode: 'light' })).resolves.toBeUndefined();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it('focus-sidebar right → expands when collapsed, collapses when expanded', async () => {
     await runner.runAction({ type: 'focus-sidebar', side: 'right' });
     const { fn, arg } = await lastEvaluate();

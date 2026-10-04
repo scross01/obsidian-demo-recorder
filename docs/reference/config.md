@@ -74,7 +74,7 @@ resolved size is part of the recording cache key, so changing it re-records.
 ## Stills
 
 Stills capture the UI state only: no cursor, click ripple, or keyboard annotation chrome is
-rendered (R6.1 of the stills requirements).
+rendered. Pass `--screenshots` on a video run if you want the chrome in your stills.
 
 `stills.scale` sets the device scale factor for `screenshot` captures (default `1`).
 `2` is the docs convention — screenshots come out at twice the pixel dimensions of the
@@ -265,7 +265,7 @@ Note: The vault config file provides `files`, `settings`, and `corePlugins`. Plu
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `themeMode` | string | `'dark'` | Base theme: `'light'` or `'dark'` (maps to `appearance.json` `theme`) |
+| `themeMode` | string | `'dark'` | Base theme: `'light'` or `'dark'` (maps to `appearance.json` `theme`). Seeds the vault before recording; the [`theme` action](/reference/actions#theme) flips it mid-run, and the last call wins |
 | `theme` | string | `'obsidian'` | CSS theme name (maps to `appearance.json` `cssTheme`) |
 | `baseFontSize` | number | `16` | Base font size in pixels |
 | `interfaceFontSize` | number | `14` | UI font size in pixels |

@@ -97,7 +97,7 @@ export default defineScript({
         { type: 'wait', ms: 400 },
 
         { type: 'cursor-hide' },
-        { type: 'overlay-show', text: 'Scroll the dashboard', duration: 1800 },
+        { type: 'overlay-show', text: 'Scroll the dashboard', duration: 1800, step: 1, total: 4 },
         { type: 'scroll', selector: SELECTORS.ACTIVE_EDITOR, direction: 'down' },
         { type: 'wait', ms: 600 },
         { type: 'scroll', selector: SELECTORS.ACTIVE_EDITOR, direction: 'down' },
@@ -113,7 +113,7 @@ export default defineScript({
       id: 'rendered',
       name: 'Toggle to reading mode',
       actions: [
-        { type: 'overlay-show', text: 'Ctrl E — reading mode', duration: 1800 },
+        { type: 'overlay-show', text: 'Ctrl E — reading mode', duration: 1800, step: 2, total: 4 },
         { type: 'toggle-view', mode: 'preview' },
         { type: 'wait-for', selector: SELECTORS.PREVIEW_VIEW, timeout: 5000 },
         { type: 'wait', ms: 700 },
@@ -129,17 +129,20 @@ export default defineScript({
     },
 
     // ── Scene 3: The command palette ──
+    // Ends with the palette STILL OPEN. It used to press Escape here, which
+    // landed the scene on exactly the frame scene 2 had finished on — 0.02% of
+    // pixels different, which verify:showcase's scene-progression assertion
+    // (added 2026-10-04) caught. The palette closing is now scene 4's first
+    // beat, so the cut lands on something the viewer has not seen.
     {
       id: 'palette',
       name: 'Open the command palette',
       actions: [
-        { type: 'overlay-show', text: '⌘ P — every command', duration: 1800 },
+        { type: 'overlay-show', text: '⌘ P — every command', duration: 1800, step: 3, total: 4 },
         { type: 'open-command-palette' },
         { type: 'wait-for', selector: SELECTORS.PROMPT_INPUT, timeout: 3000 },
         { type: 'type', text: 'theme', delay: 55 },
-        { type: 'wait', ms: 1000 },
-        { type: 'press', key: 'Escape' },
-        { type: 'wait', ms: 500 },
+        { type: 'wait', ms: 1400 },
       ],
     },
 
@@ -148,13 +151,36 @@ export default defineScript({
       id: 'source',
       name: 'Select a word in source mode',
       actions: [
+        // Close the palette scene 3 left open (see note there).
+        { type: 'press', key: 'Escape' },
+        { type: 'wait', ms: 500 },
         { type: 'toggle-view', mode: 'source' },
         { type: 'wait-for', selector: SELECTORS.SOURCE_VIEW, timeout: 5000 },
         { type: 'focus-editor' },
         { type: 'wait', ms: 400 },
-        { type: 'overlay-show', text: 'Double-click selects a word', duration: 1800 },
-        { type: 'dblclick', selector: SELECTORS.EDITOR_LINE },
+        {
+          type: 'overlay-show',
+          text: 'Double-click selects a word',
+          duration: 1800,
+          step: 4,
+          total: 4,
+        },
+        // Target a line that HAS TEXT. `SELECTORS.EDITOR_LINE` resolves
+        // visible-first `.first()`, and this note's first visible line is blank
+        // (measured) — so the double-click selected nothing and the scene
+        // promised a word it never produced. Caught by the assertion below.
+        { type: 'dblclick', text: 'Status: on track' },
         { type: 'wait', ms: 1200 },
+
+        // Assert the beat landed: the scene promises "Double-click selects a
+        // word", so a selection must actually exist. A dblclick that landed on
+        // the wrong line — or on a hidden duplicate, the failure mode plan 052
+        // documented — records cleanly and demonstrates nothing.
+        {
+          type: 'wait-for',
+          fn: '() => (window.getSelection()?.toString() ?? \'\').trim().length > 0',
+          timeout: 5000,
+        },
       ],
     },
   ],

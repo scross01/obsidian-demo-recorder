@@ -102,6 +102,20 @@ export default defineScript({
         { type: 'cursor-show' },
         { type: 'overlay-show', text: '…and back when it matters', duration: 1800 },
         { type: 'wait', ms: 1600 },
+
+        // Assert the typing landed. The overlay above types "Every take is
+        // identical" into a seeded callout, and the whole point of
+        // `focus-editor position:'end'` (plan 051) is that the caret must not
+        // land inside the callout and demote it to a blockquote. That demotion
+        // is NOT caught here — the text is present either way, and the
+        // source-view callout class is Obsidian-version-specific, so a selector
+        // for it would be fragile. Asserting the text is the robust half; the
+        // callout-survives property still needs watching by eye.
+        {
+          type: 'wait-for',
+          fn: '() => document.querySelector(\'.cm-content\')?.textContent?.includes(\'Every take is identical\') ?? false',
+          timeout: 5000,
+        },
       ],
     },
 

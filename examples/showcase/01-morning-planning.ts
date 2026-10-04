@@ -116,7 +116,7 @@ export default defineScript({
         { type: 'focus-editor' },
         { type: 'wait', ms: 400 },
 
-        { type: 'overlay-show', text: 'Plan the day', duration: 2000 },
+        { type: 'overlay-show', text: 'Plan the day', duration: 2000, step: 1, total: 4 },
         ...macros(typeItem, 'Draft the launch announcement'),
         ...macros(typeItem, 'Review pricing page copy'),
         ...macros(typeItem, '1:1 with Sam at 2pm'),
@@ -129,7 +129,7 @@ export default defineScript({
       id: 'switch-to-project',
       name: 'Jump to the project with the quick switcher',
       actions: [
-        { type: 'overlay-show', text: '⌘ O — quick switcher', duration: 2000 },
+        { type: 'overlay-show', text: '⌘ O — quick switcher', duration: 2000, step: 2, total: 4 },
         { type: 'open-switcher' },
         { type: 'wait-for', selector: SELECTORS.PROMPT_INPUT, timeout: 3000 },
         { type: 'type', text: 'Website', delay: 60 },
@@ -145,24 +145,59 @@ export default defineScript({
       id: 'complete-tasks',
       name: 'Complete tasks in reading mode',
       actions: [
-        { type: 'overlay-show', text: 'Click to complete', duration: 2000 },
+        { type: 'overlay-show', text: 'Click to complete', duration: 2000, step: 3, total: 4 },
         { type: 'toggle-view', mode: 'preview' },
         { type: 'wait-for', selector: SELECTORS.PREVIEW_VIEW, timeout: 5000 },
         { type: 'wait', ms: 500 },
 
-        // Scope to the reading view: Obsidian keeps the hidden source-view
-        // container in the DOM, and its checkboxes are invisible.
-        { type: 'click', selector: '.markdown-reading-view .task-list-item-checkbox' },
+        // Two DIFFERENT checkboxes. These used to both target the bare
+        // `.task-list-item-checkbox`, so plan 052's visible-first `.first()`
+        // resolved the same box twice — check, then uncheck. The scene narrated
+        // "Click to complete" and completed nothing, which produced a perfectly
+        // valid recording. Caught by the end-state assertion below, not by
+        // watching the video.
+        //
+        // `:nth-of-type`, not `:has-text()`: the click path also resolves the
+        // selector with DOM `querySelectorAll` inside page.evaluate, and
+        // `:has-text()` is a Playwright engine feature rather than CSS — it
+        // throws there. nth-of-type is plain CSS and works on both sides.
+        // Measured on this note: 1 → "Pricing page wireframes", 2 → "Hero copy
+        // second draft", each visible and each toggling independently.
+        // Scoped to the reading view: Obsidian keeps the hidden source-view
+        // container mounted and its checkboxes are invisible.
+        {
+          type: 'click',
+          selector:
+            '.markdown-reading-view .task-list-item:nth-of-type(1) .task-list-item-checkbox',
+        },
         { type: 'wait', ms: 700 },
-        { type: 'click', selector: '.markdown-reading-view .task-list-item-checkbox' },
+        {
+          type: 'click',
+          selector:
+            '.markdown-reading-view .task-list-item:nth-of-type(2) .task-list-item-checkbox',
+        },
         { type: 'wait', ms: 900 },
 
         {
           type: 'overlay-show',
           text: 'Everything renders — callouts, links, checkboxes',
           duration: 2500,
+          step: 4,
+          total: 4,
         },
         { type: 'wait', ms: 2000 },
+
+        // Assert the beat landed. The scene promises "Click to complete", so at
+        // least one checkbox in the READING view must actually be checked — a
+        // click that missed, or hit the hidden source-view duplicate, still
+        // produces a valid recording that says nothing. Shape checks in
+        // verify:showcase cannot see this; a failing wait-for takes the run's
+        // exit code with it, which they do check.
+        {
+          type: 'wait-for',
+          fn: '() => document.querySelectorAll(\'.markdown-reading-view .task-list-item-checkbox:checked\').length > 0',
+          timeout: 5000,
+        },
       ],
     },
   ],

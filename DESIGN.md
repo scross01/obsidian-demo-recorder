@@ -162,7 +162,7 @@ The canvas is the script's viewport (default `1024×640` at `30fps`). Chrome pos
 - **Title / end card:** `position: fixed; inset: 0;` full-bleed flex column, centered on both axes. Padding `24px` keeps long titles off the edge.
 - **Keyboard overlay:** pinned `bottom: 40px`, horizontally centered (`left: 50%; translateX(-50%)`), `white-space: nowrap`. It never occupies the middle of the frame.
 - **Cursor:** `position: fixed; top: 0; left: 0;` moved by explicit coordinates (origin top-left), `24×28px`, `pointer-events: none`.
-- **Z-index ceilings:** title card `999999`; overlay and cursor `2147483647` (absolute top — chrome must never lose to app content).
+- **Z-index ceilings:** title card `999999`; spotlight `2147483000`; overlay and cursor `2147483647` (absolute top — chrome must never lose to app content). The spotlight sits in its own band deliberately: above every Obsidian surface, below the cursor, ripple, and overlay, so chrome never dims chrome.
 - **Desktop frame (opt-in):** the capture sits on a padded desktop — default padding `40px` on all sides (per-side override allowed), solid color (e.g. `#2d2d2d`) or wallpaper image, with the window drop shadow (see Elevation). Output dimensions grow by the padding.
 - **Spacing rhythm:** `8 / 12 / 16 / 24 / 40px` — chip gaps at `8`, overlay padding `12×24`, card line gap `16`, frame padding `40`.
 
@@ -212,8 +212,9 @@ The quiet curtain between scenes — full-bleed, theme-driven, nearly empty.
 A floating key prompt that teaches shortcuts without narration.
 
 - **Shape:** fixed `bottom: 40px`, centered; radius `12px`; padding `12px 24px`; `white-space: nowrap`.
-- **Color:** material `rgba(15, 15, 15, 0.85)` + `blur(10px)`; text `#ffffff` at 18px/600; hairline `rgba(255, 255, 255, 0.1)`; shadow `0 4px 20px rgba(0, 0, 0, 0.4)`.
-- **Key chips:** background `rgba(255, 255, 255, 0.2)`, radius `4px`, padding `2px 8px`, margin `0 2px`, 16px text; `+` separators at 50% white. Keys are auto-chipped from the overlay text (`Ctrl`, `Alt`, `Shift`, `Cmd`, `Meta`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, arrows).
+- **Color:** material `color-mix(in srgb, var(--background-primary, #1F1F1F) 88%, transparent)` + `blur(10px)`; text `var(--text-normal, #dadada)` at 18px/600; hairline `var(--background-modifier-border, #333333)`; shadow `0 4px 20px rgba(0, 0, 0, 0.4)`. Theme-first per the Glass Rule — the chip changes with the vault, so a light vault gets a light chip. `color-mix` keeps the translucency (and therefore the glass) that a bare `var()` would flatten.
+- **Key chips:** background `color-mix(in srgb, var(--text-normal, #dadada) 20%, transparent)`, radius `4px`, padding `2px 8px`, margin `0 2px`, 16px text; `+` separators at 50%. Keys are auto-chipped from the overlay text (`Ctrl`, `Alt`, `Shift`, `Cmd`, `Meta`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, arrows).
+- **Step chip (opt-in):** `step` renders a leading chip in the same key-chip material and the same 16px size — `3 / 7`, or `3` without a `total`. Still two text sizes on this surface; no new color, no new position.
 - **Behavior:** fades in (`opacity 0.3s ease`), holds `duration` (default `2000ms`), fades out. Non-blocking — scenes continue while it is visible.
 
 ### Cursor
@@ -232,6 +233,15 @@ Instant, circular feedback at the click point — the system's only light effect
 - **Shape:** ring `40px` circle, `2px` stroke, plus `8px` solid dot, both centered on the click coordinates.
 - **Color:** left click `rgba(2, 122, 255, 0.6)` (`var(--color-blue)` fallback); right click `rgba(68, 207, 110, 0.6)` (`var(--color-green)` fallback).
 - **Behavior:** ring scales `0 → 1` while fading `0.7 → 0` over `0.4s ease-out`; dot scales `1 → 0.6` while fading `0.9 → 0` over `0.35s`; both removed at `450ms`. One frame is awaited so the animation paints before the next action.
+
+### Spotlight
+
+An element-anchored "look here" — the only chrome that attaches to app content rather than the frame.
+
+- **Shape:** a `2px` ring on the target's live rect, radius `8px`, plus a soft wash *inside* the ring and a `4px` halo outside it; `pointer-events: none` so the highlighted element stays clickable.
+- **Color:** ring and halo from `var(--interactive-accent, #7c3aed)`; wash is the same accent at 10%. A ring is neither a background fill nor a large area, so the accent stays a voice. It never borrows the click blue/green — those two hues mean left/right click and nothing else.
+- **Behavior:** fades in, re-reads the target's rect every frame (selector-targeted spotlights only, so a ring under live scrolling or typing does not detach), holds `duration` (default `1200ms`), fades out and removes itself. Non-blocking, and one ring at a time — a second `highlight` replaces the first rather than stacking.
+- **No viewport scrim.** The classic spotlight dims everything else. That is wrong here: a tutorial demo needs the surrounding app to stay legible, and a full-frame scrim would be the loudest thing on screen when the rule is that chrome whispers. The target is lifted; nothing else is touched.
 
 ### Desktop Frame
 

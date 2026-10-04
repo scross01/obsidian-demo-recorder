@@ -118,12 +118,66 @@ describe('keyboard overlay (SEC-02/03)', () => {
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
   });
 
-  it('chips keep the exact legacy inline styles', async () => {
+  // Plan 055: `step`/`total` render a leading progress chip. It must be
+  // additive — omitting them has to leave the DOM byte-identical, because every
+  // existing script relies on that.
+  it('no step chip unless step is given', async () => {
+    const ov = await show('Ctrl+S');
+    // Only key chips and '+' separators are elements; plain copy is text nodes.
+    expect(Array.from(ov.querySelectorAll('span')).map((s) => s.textContent)).toEqual([
+      'Ctrl',
+      '+',
+    ]);
+    expect(ov.textContent).toBe('Ctrl+S');
+  });
+
+  it('renders a "3 / 7" progress chip ahead of the text', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, 'Save', 500, 3, 7);
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    const spans = Array.from(ov.querySelectorAll('span'));
+    expect(spans[0].textContent).toBe('3 / 7');
+    expect(ov.textContent).toContain('Save');
+    // Two-Line Rule: the chip is a chip, so it reuses the 16px chip size.
+    expect(flat(spans[0])).toContain('font-size:16px');
+  });
+
+  it('renders a bare "3" when total is omitted', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, 'Save', 500, 3);
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    expect(Array.from(ov.querySelectorAll('span'))[0].textContent).toBe('3');
+  });
+
+  it('the step chip is text, not HTML', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, '<b>x</b>', 500, 1, 2);
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    expect(ov.querySelector('b')).toBeNull();
+    expect(ov.textContent).toContain('<b>x</b>');
+  });
+
+  // Plan 053 changed this assertion on purpose. The chip was a fixed
+  // `rgba(255,255,255,0.2)` — white at 20% — which is invisible-as-a-chip on a
+  // light vault once the `theme` action can flip the theme mid-run. It is now
+  // derived from --text-normal so it always contrasts with the surface it sits
+  // on. Geometry is unchanged and still pinned; the colour is now pinned to the
+  // rule (variable-first, palette fallback) rather than to a literal.
+  it('chips keep their geometry and derive colour from a theme variable', async () => {
     const ov = await show('Ctrl+S');
     const chip = Array.from(ov.querySelectorAll('span')).find((s) => s.textContent === 'Ctrl');
     expect(chip).toBeDefined();
     const style = flat(chip!);
-    expect(style).toContain('background:rgba(255,255,255,0.2)');
+    expect(style).toContain(
+      'background:color-mix(insrgb,var(--text-normal,#dadada)20%,transparent)',
+    );
+    expect(style).not.toContain('rgba(255,255,255');
     expect(style).toContain('border-radius:4px');
     expect(style).toContain('padding:2px8px');
     expect(style).toContain('font-size:16px');
@@ -135,7 +189,13 @@ describe('DESIGN.md conformance (OBS-02)', () => {
     document.body.innerHTML = '';
   });
 
-  it('overlay material and font follow the spec', async () => {
+  // Plan 053 rewrote the overlay's material. It used to be a hardcoded dark
+  // slab (`#fff` on `rgba(15,15,15,0.85)`) — a Glass Rule violation that was
+  // invisible until `theme` made a light vault reachable mid-run. Now the chip
+  // resolves from Obsidian variables with obsidian.md-palette fallbacks, so
+  // this pins the RULE (variable-first + palette fallback) rather than a
+  // literal, and still pins the geometry and translucency.
+  it('overlay material resolves from theme variables with palette fallbacks', async () => {
     const page = mockPage();
     const { injectOverlay } = await import('../src/overlay.js');
     await injectOverlay(page as unknown as Page);
@@ -145,10 +205,20 @@ describe('DESIGN.md conformance (OBS-02)', () => {
     const ov = document.getElementById('odr-overlay');
     expect(ov).not.toBeNull();
     const style = flat(ov!);
-    expect(style).toContain('background:rgba(15,15,15,0.85)');
+    // Variable-first, with obsidian.md fallbacks (#dadada, #1F1F1F, #333333).
+    expect(style).toContain('color:var(--text-normal,#dadada)');
+    expect(style).toContain(
+      'background:color-mix(insrgb,var(--background-primary,#1F1F1F)88%,transparent)',
+    );
+    expect(style).toContain('border:1pxsolidvar(--background-modifier-border,#333333)');
+    // The hardcoded dark slab must not come back.
+    expect(style).not.toContain('rgba(15,15,15,0.85)');
+    expect(style).not.toContain('color:#fff');
+    // Unchanged geometry / font / lift.
     expect(style).toContain('font-family:var(--font-interface');
-    // Old drift values must be gone
-    expect(style).not.toContain('rgba(0,0,0,0.85)');
+    expect(style).toContain('font-size:18px');
+    expect(style).toContain('bottom:40px');
+    expect(style).toContain('box-shadow:04px20pxrgba(0,0,0,0.4)');
     ov!.remove();
   });
 

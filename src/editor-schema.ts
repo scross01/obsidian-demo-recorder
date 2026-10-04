@@ -63,6 +63,7 @@ type ScreenshotFormat = NonNullable<Extract<Action, { type: 'screenshot' }>['for
 type ToggleViewMode = NonNullable<Extract<Action, { type: 'toggle-view' }>['mode']>;
 type SidebarSide = NonNullable<Extract<Action, { type: 'focus-sidebar' }>['side']>;
 type CaretPosition = NonNullable<Extract<Action, { type: 'focus-editor' }>['position']>;
+type ThemeMode = Extract<Action, { type: 'theme' }>['mode'];
 type ScriptFormat = VideoScript['format'];
 
 /** Select/enum fields of actions, keyed `type.key` — pinned to the TS unions. */
@@ -79,6 +80,7 @@ export const ACTION_ENUM_OPTIONS = {
     'dissolve',
   ]),
   'toggle-view.mode': options<['source', 'preview'], ToggleViewMode>(['source', 'preview']),
+  'theme.mode': options<['light', 'dark'], ThemeMode>(['light', 'dark']),
   'focus-editor.position': options<['start', 'end'], CaretPosition>(['start', 'end']),
   'focus-sidebar.side': options<['left', 'right'], SidebarSide>(['left', 'right']),
   'script.format': options<['gif', 'mp4'], ScriptFormat>(['gif', 'mp4']),
@@ -232,6 +234,30 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
   'overlay-show': [
     { key: 'text', label: 'Text', kind: 'text' },
     { key: 'duration', label: 'Duration (ms)', kind: 'number', optional: true },
+    {
+      key: 'step',
+      label: 'Step',
+      kind: 'number',
+      optional: true,
+      help: '1-based step number, shown as a leading chip (e.g. “3 / 7”).',
+    },
+    {
+      key: 'total',
+      label: 'Total steps',
+      kind: 'number',
+      optional: true,
+      help: 'Denominator for the step chip. Omit to show the number alone.',
+    },
+  ],
+  highlight: [
+    ...MOUSE_TARGET_FIELDS,
+    {
+      key: 'duration',
+      label: 'Duration (ms)',
+      kind: 'number',
+      optional: true,
+      help: 'How long the ring stays up (default 1200).',
+    },
   ],
   'overlay-hide': [],
   'cursor-hide': [],
@@ -280,6 +306,15 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       kind: 'select',
       options: ACTION_ENUM_OPTIONS['toggle-view.mode'],
       optional: true,
+    },
+  ],
+  theme: [
+    {
+      key: 'mode',
+      label: 'Theme',
+      kind: 'select',
+      options: ACTION_ENUM_OPTIONS['theme.mode'],
+      help: 'Flip Obsidian’s base theme mid-run. Composes with setup.settings.themeMode; the last call wins.',
     },
   ],
   'focus-sidebar': [
@@ -395,12 +430,19 @@ export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Actio
   { group: 'Scrolling', types: ['scroll', 'scroll-to'] },
   { group: 'JavaScript Evaluation', types: ['evaluate'] },
   { group: 'Cursor Control', types: ['cursor-hide', 'cursor-show'] },
-  { group: 'Overlays & Annotations', types: ['overlay-show', 'overlay-hide'] },
+  { group: 'Overlays & Annotations', types: ['overlay-show', 'overlay-hide', 'highlight'] },
   { group: 'Screenshots', types: ['screenshot'] },
   { group: 'Transitions', types: ['transition'] },
   {
     group: 'Obsidian-Specific Actions',
-    types: ['open-command-palette', 'open-switcher', 'toggle-view', 'focus-sidebar', 'open-panel'],
+    types: [
+      'open-command-palette',
+      'open-switcher',
+      'toggle-view',
+      'theme',
+      'focus-sidebar',
+      'open-panel',
+    ],
   },
   { group: 'Helper Actions', types: ['open-and-focus', 'type-in-file', 'move-cursor-to'] },
 ];

@@ -1,5 +1,25 @@
 import { Page } from 'playwright';
 
+/**
+ * Keyboard-annotation overlay: one lifted chip, bottom-center.
+ *
+ * Theme-first (DESIGN.md's Glass Rule). The chip used to be a hardcoded dark
+ * slab — `color: #fff` on `rgba(15,15,15,0.85)` — which was invisible as a
+ * defect until the `theme` action (plan 053) made light→dark flips possible
+ * mid-run: the chip stayed dark over a white vault, breaking the Glass Rule's
+ * own wording ("if the vault's theme changes, the chrome changes with it").
+ * Colours now resolve from Obsidian's variables with obsidian.md-palette
+ * fallbacks, per the Fallback Rule.
+ *
+ * `color-mix(… , var(--x) N%, transparent)` keeps the translucency and the
+ * backdrop blur that make it read as glass; a plain `var()` would go opaque.
+ * Measured supported in the shipped Electron (CSS.supports → true).
+ *
+ * Alpha-derived chrome (the key chips and the '+' separators in showOverlay)
+ * uses the same construction so a chip never inverts against the chip it sits
+ * on. Two text sizes only — 18px copy, 16px chips — which is what DESIGN.md's
+ * Two-Line Rule allows ("overlay + chips").
+ */
 export async function injectOverlay(page: Page): Promise<void> {
   await page.evaluate((overlayId) => {
     if (document.getElementById(overlayId)) return;
@@ -16,8 +36,8 @@ export async function injectOverlay(page: Page): Promise<void> {
         font-family: var(--font-interface, -apple-system, BlinkMacSystemFont, 'SF Pro', 'Segoe UI', sans-serif);
         font-size: 18px;
         font-weight: 600;
-        color: #fff;
-        background: rgba(15, 15, 15, 0.85);
+        color: var(--text-normal, #dadada);
+        background: color-mix(in srgb, var(--background-primary, #1F1F1F) 88%, transparent);
         border-radius: 12px;
         padding: 12px 24px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
@@ -26,15 +46,32 @@ export async function injectOverlay(page: Page): Promise<void> {
         white-space: nowrap;
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        border: 1px solid var(--background-modifier-border, #333333);
       `;
     document.body.appendChild(overlay);
   }, 'odr-overlay');
 }
 
-export async function showOverlay(page: Page, text: string, duration = 2000): Promise<void> {
+/**
+ * Show an annotation. `step`/`total` render a leading progress chip (plan 055).
+ *
+ * The chip reuses the existing key-chip styling and the SAME 16px size, so the
+ * overlay surface still shows exactly two text sizes (18px copy, 16px chips) —
+ * DESIGN.md's Two-Line Rule allows "overlay + chips" and nothing more. No new
+ * colour and no new position: the chip is just the first child.
+ *
+ * The progress chip is theme-derived like everything else here, so a light
+ * vault does not get a white-on-white separator.
+ */
+export async function showOverlay(
+  page: Page,
+  text: string,
+  duration = 2000,
+  step?: number,
+  total?: number,
+): Promise<void> {
   await page.evaluate(
-    ({ text, duration, overlayId }) => {
+    ({ text, duration, overlayId, step, total }) => {
       const overlay = document.getElementById(overlayId);
       if (!overlay) return;
 
@@ -59,18 +96,31 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
         /(\b(?:Ctrl|Alt|Shift|Cmd|Meta|Enter|Tab|Escape|Backspace|Delete|Space|↑|↓|←|→)\b|\+)/;
       const parts = text.split(new RegExp(KEY_OR_PLUS.source, 'g'));
       const frag = document.createDocumentFragment();
+      // Step chip, when asked for. `step` alone reads "3"; with `total` it
+      // reads "3 / 7". Nothing is emitted when `step` is absent, so existing
+      // scripts render byte-identically.
+      if (typeof step === 'number' && Number.isFinite(step)) {
+        const chip = document.createElement('span');
+        chip.style.cssText =
+          'display:inline-block;background:color-mix(in srgb, var(--text-normal, #dadada) 20%, transparent);border-radius:4px;padding:2px 8px;margin:0 8px 0 0;font-size:16px;vertical-align:baseline';
+        const label =
+          typeof total === 'number' && Number.isFinite(total) ? `${step} / ${total}` : `${step}`;
+        chip.textContent = label;
+        frag.appendChild(chip);
+      }
       for (const part of parts) {
         if (!part) continue;
         if (part === '+') {
           const s = document.createElement('span');
-          s.style.cssText = 'color:rgba(255,255,255,0.5);margin:0 1px';
+          s.style.cssText =
+            'color:color-mix(in srgb, var(--text-normal, #dadada) 50%, transparent);margin:0 1px';
           s.textContent = '+';
           frag.appendChild(s);
         } else if (KEYS.has(part)) {
           // key chip — same styles as the legacy regex-rendered chips
           const s = document.createElement('span');
           s.style.cssText =
-            'display:inline-block;background:rgba(255,255,255,0.2);border-radius:4px;padding:2px 8px;margin:0 2px;font-size:16px';
+            'display:inline-block;background:color-mix(in srgb, var(--text-normal, #dadada) 20%, transparent);border-radius:4px;padding:2px 8px;margin:0 2px;font-size:16px';
           s.textContent = part;
           frag.appendChild(s);
         } else {
@@ -84,7 +134,7 @@ export async function showOverlay(page: Page, text: string, duration = 2000): Pr
         overlay.style.opacity = '0';
       }, duration);
     },
-    { text, duration, overlayId: 'odr-overlay' },
+    { text, duration, overlayId: 'odr-overlay', step, total },
   );
 }
 

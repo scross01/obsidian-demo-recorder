@@ -72,6 +72,52 @@
 // Cost: ~2.5 minutes for all four demos (measured 2026-10-03, ~30s each plus
 // launch). Deliberately NOT on the pre-commit or push path — plan 008 keeps the
 // push gate fast; this belongs to local pre-release and possibly a nightly job.
+//
+// ── CONTENT ASSERTIONS (added 2026-10-04) ─────────────────────────────────────
+//
+// The checks above all assert SHAPE: a file exists, has the declared size and
+// fps, runs about as long as its own actions predict, and announced one header
+// per scene. Every one of them passed while demo 02's scene 3 clicked a link in
+// the note body while narrating "follow a link" from the backlinks panel it had
+// just highlighted — a recording that is perfectly valid and says the wrong
+// thing. That is the gap these close, as far as pixels without a vision model
+// allow.
+//
+// Two signals, measured rather than guessed:
+//
+//   contrast    — max-min luminance of a 128x128 greyscale reduction. Catches a
+//                 solid/blank frame ("it recorded nothing"). NOT a content check:
+//                 a frame showing only Obsidian's chrome still has high contrast.
+//
+//   progression — fraction of pixels differing between consecutive scene-end
+//                 stills. Catches a scene cut where nothing moved, which reads
+//                 as a stall in the video even though every scene ran.
+//
+// MEASURED 2026-10-04 across all four demos, light and dark, 12 scene stills:
+//
+//   contrast      0.635 – 0.757   → floor 0.20 (3x under the lowest observed,
+//                                    20x above a solid frame's 0.0)
+//   progression   3.34% – 34.00%  → floor 1.0%  (3.3x under the lowest observed
+//                                    real value, 50x above the 0.02% that
+//                                    exposed the demo-03 defect below)
+//
+// The first run of these assertions FAILED on 03-weekly-review: its scenes 2
+// ("Toggle to reading mode") and 3 ("Open the command palette") ended on
+// frames identical except for the cursor — 0.02% of pixels apart. The palette
+// scene opened the palette, typed "theme", then pressed Escape, so it landed
+// back on exactly the frame the previous scene had finished on. Real defect,
+// found by the check rather than by watching the video; fixed by leaving the
+// palette open and closing it at the start of the next scene.
+//
+// WHAT THIS STILL CANNOT DO, stated plainly so nobody assumes otherwise:
+//
+// It cannot tell you the recording is CORRECT, only that it is not blank and
+// not frozen. A demo that renders the wrong note, in the right order, at the
+// right length passes every assertion here. For "did the story land", the only
+// cheap check is for the demo to assert its own end state in-script — a
+// `wait-for` that fails loudly and takes the run's exit code with it. Demo 02
+// does this after following its backlink. That pattern, not this file, is what
+// catches "right shape, wrong story".
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, execSync } from 'child_process';
 import fs from 'fs';
@@ -90,6 +136,12 @@ const BIN = path.resolve('bin/obsidian-demo-recorder');
 const DURATION_BAND = { min: 0.55, max: 1.05 };
 /** Floor in bytes. Smallest showcase recording measured 448 KB. */
 const SIZE_FLOOR = 150_000;
+/** Minimum max-min luminance for a frame to count as "not blank". See header. */
+const MIN_CONTRAST = 0.2;
+/** Minimum fraction of pixels that must change between scene-end frames. */
+const MIN_PROGRESSION = 0.01;
+/** Per-pixel delta counted as "different" (0-255). */
+const PIXEL_EPSILON = 8;
 
 function obsidianPresent(): boolean {
   if (process.platform === 'darwin') {
@@ -144,6 +196,61 @@ function sceneHeaders(log: string): string[] {
   return log.match(/▶ Scene \d+\/\d+:/g) ?? [];
 }
 
+/**
+ * A frame reduced to 128×128 greyscale, as raw bytes.
+ *
+ * Small on purpose: this is a "is anything on screen" and "did anything change"
+ * probe, not an image comparison, and 16 KB per frame keeps the whole suite in
+ * memory trivially. The reduction also makes it cheap to compute.
+ */
+function frameSignature(file: string): Buffer {
+  return execFileSync(
+    'ffmpeg',
+    [
+      '-v',
+      'error',
+      '-i',
+      file,
+      '-vf',
+      'scale=128:128,format=gray',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      '-',
+    ],
+    { maxBuffer: 1 << 22 },
+  );
+}
+
+/** max-min luminance, normalised to 0..1. 0 means a solid frame. */
+function contrast(sig: Buffer): number {
+  let min = 255;
+  let max = 0;
+  for (const v of sig) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return (max - min) / 255;
+}
+
+/** Fraction of pixels differing by more than PIXEL_EPSILON, as 0..1. */
+function progression(a: Buffer, b: Buffer): number {
+  let differing = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (Math.abs(a[i] - b[i]) > PIXEL_EPSILON) differing++;
+  }
+  return differing / a.length;
+}
+
+/** Per-scene stills the recorder wrote with --screenshots, in capture order. */
+function sceneStills(outDir: string): string[] {
+  return fs
+    .readdirSync(outDir)
+    .filter((f) => /^\d+-scene-.*\.png$/.test(f))
+    .sort();
+}
+
 describe.skipIf(!enabled)('e2e: the showcase set records what it declares', () => {
   let tmp: string;
   const demos = discoverDemos();
@@ -192,10 +299,22 @@ describe.skipIf(!enabled)('e2e: the showcase set records what it declares', () =
 
       // --no-cache is load-bearing: without it the run is a cache hit and no
       // recording happens, so this suite would report success having verified
-      // nothing.
+      // nothing. --screenshots is load-bearing for the same reason: the content
+      // assertions below read the per-scene stills, and with the flag off there
+      // are none.
       const log = execFileSync(
         process.execPath,
-        [BIN, 'record', scriptPath, '--no-cache', '--cdp-port', CDP_PORT, '--output-dir', outDir],
+        [
+          BIN,
+          'record',
+          scriptPath,
+          '--no-cache',
+          '--screenshots',
+          '--cdp-port',
+          CDP_PORT,
+          '--output-dir',
+          outDir,
+        ],
         { encoding: 'utf8', timeout: 240_000 },
       );
 
@@ -240,7 +359,32 @@ describe.skipIf(!enabled)('e2e: the showcase set records what it declares', () =
       ).toBe(script.scenes.length);
       expect(log).toContain(`▶ Scene 1/${script.scenes.length}:`);
 
-      // 5. Stills, when the script asks for them, go through the existing
+      // 5. CONTENT: the frame at each scene boundary is not blank, and it
+      //    changed from the last one. Everything above this line is shape.
+      const stills = sceneStills(outDir);
+      expect(
+        stills.length,
+        `${name}: ${stills.length} scene stills for ${script.scenes.length} declared scenes (--screenshots produced no per-scene frames to check)`,
+      ).toBe(script.scenes.length);
+
+      const signatures = stills.map((f) => frameSignature(path.join(outDir, f)));
+      stills.forEach((file, i) => {
+        const c = contrast(signatures[i]);
+        expect(
+          c,
+          `${name}: ${file} is effectively a solid frame (contrast ${c.toFixed(3)} < ${MIN_CONTRAST}) — the scene recorded nothing visible`,
+        ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+      });
+
+      for (let i = 1; i < signatures.length; i++) {
+        const p = progression(signatures[i - 1], signatures[i]);
+        expect(
+          p,
+          `${name}: scenes "${script.scenes[i - 1].id}" and "${script.scenes[i].id}" end on the same frame (${(p * 100).toFixed(2)}% of pixels changed < ${MIN_PROGRESSION * 100}%) — the cut reads as a stall even though every action ran`,
+        ).toBeGreaterThanOrEqual(MIN_PROGRESSION);
+      }
+
+      // 6. Stills, when the script asks for them, go through the existing
       //    verify contract rather than a second freshness notion (plan 032).
       if (script.stills) {
         const manifestPath = path.join(outDir, 'manifest.json');

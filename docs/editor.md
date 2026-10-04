@@ -6,7 +6,7 @@ Preview, **author**, rehearse, and record a demo script from a **cutting-room ti
 obsidian-demo-recorder editor examples/hello-world.ts
 ```
 
-This starts a localhost-only web server (default `http://127.0.0.1:9345`) and opens it in your browser. The server owns the recording pipeline; the browser page is a static app with no server-side rendering.
+This starts a localhost-only web server (default `http://127.0.0.1:9345`) and opens it in your browser. The server owns the recording pipeline and serves the timeline UI.
 
 ## Launching without a script
 
@@ -20,7 +20,7 @@ All three land on the same timeline UI as a CLI-launched script, and opened scri
 
 ## Build wiring
 
-The editor UI is bundled into `dist/editor/`. `npm run build` chains both builds (`tsup && npm run build:editor`), so the documented install flow (`npm install` → `npm run build` → `npm link`) always produces a working editor. If the UI bundle is ever missing, the `editor` command refuses to start before printing any URL:
+The editor UI is bundled alongside the CLI, so the documented install flow (`npm install` → `npm run build` → `npm link`) always produces a working editor. If the UI bundle is ever missing, the `editor` command refuses to start before printing any URL:
 
 ```
 ✗ Editor UI not built — run: npm run build:editor
@@ -56,11 +56,11 @@ Run history for the script's output directory, plus the live view while a record
 
 ## Authoring
 
-Pure-data scripts are editable end to end. Every change goes through a model store; **SAVE** regenerates the whole TypeScript file.
+Pure-data scripts are editable end to end. **SAVE** regenerates the whole TypeScript file.
 
 ### Forms
 
-The 320px inspector shows a schema-driven form for whatever is selected — a clip's action fields, a scene's fields when a track header is clicked, or the script meta (title card, end card, stills, dimensions) when nothing is selected. Select-style fields offer exactly the TS union's members; nested objects (`offset`, `drag.from/to`, `padding`, `settings`) are JSON textareas with inline parse errors. Required fields left empty show an inline error, and the server refuses the save until they are filled.
+The 320px inspector shows a schema-driven form for whatever is selected — a clip's action fields, a scene's fields when a track header is clicked, or the script meta (title card, end card, stills, dimensions) when nothing is selected. Select-style fields offer exactly the values the [action reference](/reference/actions) lists; nested objects (`offset`, `drag.from/to`, `padding`, `settings`) are JSON textareas with inline parse errors. Required fields left empty show an inline error, and the server refuses the save until they are filled.
 
 ### Drag to arrange
 

@@ -4,7 +4,7 @@ Demo Recorder for Obsidian includes a DOM-based cursor overlay that's visible in
 
 ## How it works
 
-A white SVG cursor arrow with a dark outline is injected into the page as a `position: fixed` element. It glides between positions using CSS transitions (150ms ease-out), giving natural-looking mouse movement.
+A white SVG cursor arrow with a dark outline is drawn into the page, because the OS cursor is not part of the captured image. By default it travels along a curved path rather than a straight line, so movement reads as a hand rather than a jump.
 
 ## Cursor visibility
 
@@ -36,10 +36,13 @@ When the cursor clicks, a visual feedback animation plays:
 
 | Click type | Color | Animation |
 |-----------|-------|-----------|
-| **Left click** | Blue (`rgba(96, 165, 250, 0.6)`) | Expanding ripple ring + centre dot |
-| **Right click** | Green (`rgba(74, 222, 128, 0.6)`) | Expanding ripple ring + centre dot |
+| **Left click** | Blue | Expanding ripple ring + centre dot |
+| **Right click** | Green | Expanding ripple ring + centre dot |
 
-The ripple expands from 0 to 40px over 400ms, then fades. The centre dot pulses for 350ms.
+Blue always means left, green always means right, so a viewer's eye learns the
+mapping once and reuses it across every demo. The ripple expands to 40px over
+400ms while the centre dot pulses for 350ms; both are gone within half a
+second, so nothing lingers over the content.
 
 ## Mouse movement
 
@@ -76,9 +79,9 @@ Use `mouse-move` for absolute positioning:
 
 ### Movement speed
 
-Cursor movement uses CSS transitions for smooth animation:
-- **Element targeting**: 150ms ease-out transition
-- **Coordinate movement**: `steps` parameter controls smoothness (more steps = smoother)
+- **Default (`movement: 'natural'`)**: a curved path over about 300ms.
+- **`movement: 'linear'`**: a straight line over 150ms.
+- **Coordinate movement**: `steps` controls smoothness (more steps = smoother).
 
 ## Limitations
 
