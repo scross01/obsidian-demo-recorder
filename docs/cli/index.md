@@ -88,8 +88,10 @@ Opens with the [branded header](#branded-header).
 Open the [visual script editor](/editor) — a localhost web app with the cutting-room timeline, stills review, and run control.
 
 ```bash
-obsidian-demo-recorder editor [script]
+obsidian-demo-recorder editor [script] [options]
 ```
+
+With `--output-dir`, the editor serves that directory instead of `output/<script-name>/` **and** passes the same flag to the recordings it spawns — otherwise RECORD would write to the default directory while the editor displayed yours, and you would review a stale take forever. The override applies to the script given at launch; opening a different script from the browser falls back to `output/<script-name>/` for that script, because a board for one script beside another script’s recordings is a silent mismatch.
 
 Starts an HTTP server bound to `127.0.0.1` (default port `9345`; if busy a free port is chosen and the actual URL is printed), opens the browser, and serves the timeline/stills/runs UI for the given script. The script argument is optional: with no script, the browser opens on the open screen where you can pick a recent script, browse the filesystem, or create a new starter script (see [Visual editor](/editor)). If the editor UI bundle is missing, the command fails fast with `✗ Editor UI not built — run: npm run build:editor` before printing a URL. The RECORD button spawns the same pipeline as `record`; the stills badges reuse the `verify` hash comparison. Pure-data scripts are editable — SAVE regenerates the TypeScript file with a load-back round-trip check. See [Visual editor](/editor).
 
@@ -185,6 +187,7 @@ For smaller files prefer `--preset medium` (encode time up, size often 3–5× d
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--port <n>` | number | `9345` | HTTP port; if busy, a free port is chosen and the actual URL is printed |
+| `--output-dir <dir>` | string | `output/<script-name>/` | Directory holding this script’s recordings — the same value `record --output-dir` takes, and it also redirects recordings started from the editor’s RECORD button |
 
 ## Examples
 

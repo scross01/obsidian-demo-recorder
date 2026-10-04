@@ -184,7 +184,10 @@ describe('brand header call sites', () => {
     const src = readFileSync(new URL('../src/commands/editor.ts', import.meta.url), 'utf8');
     const portCheck = src.indexOf('✗ --port must be an integer');
     const banner = src.indexOf('printBrandHeader();');
-    const serverStart = src.indexOf('startEditorServer({ scriptPath, port })');
+    // Prefix, not the full argument list: this test is about ORDERING, and an
+    // exact string broke the moment the server call gained an option (plan
+    // 065's --output-dir) without any ordering changing.
+    const serverStart = src.indexOf('startEditorServer({ scriptPath');
     expect(portCheck).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(portCheck);
     expect(serverStart).toBeGreaterThan(banner);

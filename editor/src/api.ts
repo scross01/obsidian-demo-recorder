@@ -21,6 +21,9 @@ export interface EditorState {
   script: EditorScriptInfo | null;
   scriptError?: string;
   outputDir: string;
+  /** True when `outputDir` came from `--output-dir` rather than the derived
+   *  `output/<script-name>/` (plan 065). */
+  outputDirIsOverride: boolean;
   /** Most-recent-first opened scripts (plan 037); always present. */
   recents: RecentEntry[];
 }

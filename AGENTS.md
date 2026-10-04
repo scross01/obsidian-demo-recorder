@@ -38,7 +38,9 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
     → vault.ts     temp vault fixtures
   editor.ts → localhost server + SSE → dist/editor SPA (editor/);
               record-CLI spawning + read-only stills/manifest review (127.0.0.1 only);
-              Review playback: /api/media, range-capable /api/video, /api/timeline
+              Review playback: /api/media, range-capable /api/video, /api/timeline;
+              --output-dir override (consumed by the launch script, threaded
+              into the spawned record so both agree)
   editor-schema.ts  hand-written FieldSpec table per action type (Record over the union);
                     validateScriptModel + canonicalJson power the save path
   codegen.ts        model → TypeScript source (ts.factory + prettier), the editor's SAVE

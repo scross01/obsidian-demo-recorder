@@ -110,6 +110,9 @@ The **RECORD** button (header and transport) spawns the same pipeline as `obsidi
 
 ## Options
 
+- `--port <n>` — the editor's HTTP port (default `9345`; a busy port falls back to a free one and prints the real URL).
+- `--output-dir <dir>` — the directory holding this script's recordings, instead of `output/<script-name>/`. It applies to the script given at launch, **and** to recordings started from the editor's RECORD button, so what you see is always what was just recorded. Opening a different script from the browser falls back to `output/<script-name>/` for that script. The same value [`record --output-dir`](/cli/index#record) takes.
+
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `--port <n>` | number | `9345` | HTTP port; if busy, a free port is chosen and the actual URL is printed |

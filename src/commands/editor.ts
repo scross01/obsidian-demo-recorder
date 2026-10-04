@@ -62,6 +62,10 @@ export interface EditorState {
   script: EditorScriptInfo | null;
   scriptError?: string;
   outputDir: string;
+  /** True when `outputDir` came from --output-dir rather than the derived
+   *  `output/<script-name>/` (plan 065) — so the UI can say so instead of
+   *  implying it is looking in the obvious place. */
+  outputDirIsOverride: boolean;
   /** Most-recent-first opened scripts (plan 037); always present. */
   recents: RecentEntry[];
 }
@@ -85,6 +89,14 @@ interface RunInfo {
 export interface EditorServerOptions {
   /** Script file to load; omit for a script-less editor (runs list only). */
   scriptPath?: string;
+  /** Explicit output directory (plan 065) — the same value `record
+   *  --output-dir` takes, used verbatim (no `<script-name>` appended, because
+   *  record does not append one either). Overrides the derived
+   *  `output/<script-name>/` for the script loaded at launch, and is threaded
+   *  into the spawned `record` so a recording started from the editor lands
+   *  where the editor is looking. Consumed by that script: opening a different
+   *  script falls back to the derived default. */
+  outputDir?: string;
   /** Listen port; default 9345. 0 picks an ephemeral port (tests). */
   port?: number;
   /** Base dir for `output/` resolution and the record spawn cwd (tests inject this). */
@@ -374,13 +386,28 @@ function loadScriptInfo(resolvedPath: string, options: EditorServerOptions): Edi
   return info;
 }
 
+/**
+ * The directory a script's assets live in: an explicit --output-dir wins,
+ * otherwise the historical `output/<script-name>/` (plan 065). `resolved` is
+ * the script path, or null when no script is loaded. Every site that decides
+ * `state.outputDir` calls THIS, so the media list, the stills, the verify
+ * check and the record spawn can never end up looking in different places.
+ */
+function resolveScriptOutputDir(cwd: string, resolved: string | null, override?: string): string {
+  if (override && resolved) return path.resolve(override);
+  return resolved
+    ? path.join(cwd, 'output', path.basename(resolved, path.extname(resolved)))
+    : path.join(cwd, 'output');
+}
+
 /** Build the editor state: resolve + load the script when a path is given. */
 function buildState(options: EditorServerOptions, recentsPath: string): EditorState {
   const cwd = options.cwd ?? process.cwd();
   const state: EditorState = {
     odrVersion: readOdrVersion(),
     script: null,
-    outputDir: path.join(cwd, 'output'),
+    outputDir: resolveScriptOutputDir(cwd, null),
+    outputDirIsOverride: false,
     recents: readRecents(recentsPath),
   };
 
@@ -388,11 +415,8 @@ function buildState(options: EditorServerOptions, recentsPath: string): EditorSt
     const resolvedPath = path.resolve(options.scriptPath);
     try {
       state.script = loadScriptInfo(resolvedPath, options);
-      state.outputDir = path.join(
-        cwd,
-        'output',
-        path.basename(resolvedPath, path.extname(resolvedPath)),
-      );
+      state.outputDir = resolveScriptOutputDir(cwd, resolvedPath, options.outputDir);
+      state.outputDirIsOverride = Boolean(options.outputDir);
     } catch (err: any) {
       state.scriptError = err.message;
     }
@@ -488,6 +512,12 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     const args = ['record', scriptPath];
     if (opts.preview) args.push('--preview');
     else if (opts.stills) args.push('--stills');
+    // Plan 065: a recording started from an editor that is serving a custom
+    // --output-dir must land in THAT directory. Without this the editor shows
+    // /tmp/my-takes/demo.mp4 while every RECORD writes to output/demo/ — you
+    // would review a stale take forever. Appended ONLY in the override case so
+    // the default spawn arguments stay byte-identical (plan 047 pins them).
+    if (state.outputDirIsOverride) args.push('--output-dir', state.outputDir);
     const spawnFn = options.recordCommand ?? defaultRecordCommand;
     run.child = spawnFn(args, cwd);
     activeRun = run;
@@ -562,11 +592,12 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
     }
     state.script = info;
     delete state.scriptError;
-    state.outputDir = path.join(
-      cwd,
-      'output',
-      path.basename(resolvedPath, path.extname(resolvedPath)),
-    );
+    // Plan 065: the --output-dir override is CONSUMED by the launch script.
+    // Carrying it over to a different script would put that script's board
+    // beside the first one's stills and recordings, with nothing on screen
+    // saying the two do not belong together.
+    state.outputDir = resolveScriptOutputDir(cwd, resolvedPath);
+    state.outputDirIsOverride = false;
     state.recents = recordRecent(recentsPath, resolvedPath);
     sendJson(res, 200, { ok: true, script: info });
     return true;
@@ -922,8 +953,10 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       delete state.scriptError;
       // Restore the default output root: stills serving falls back to
       // state.outputDir when no script is loaded, so a stale per-script
-      // root would leak the closed project's stills into the next one.
-      state.outputDir = path.join(cwd, 'output');
+      // root would leak the closed project's stills into the next one. The
+      // --output-dir override went with the closed script (plan 065).
+      state.outputDir = resolveScriptOutputDir(cwd, null);
+      state.outputDirIsOverride = false;
       sendJson(res, 200, { ok: true });
       return;
     }
@@ -1196,7 +1229,10 @@ function openBrowser(url: string): void {
   }
 }
 
-export async function run(scriptPath: string | undefined, opts: { port?: string }): Promise<void> {
+export async function run(
+  scriptPath: string | undefined,
+  opts: { port?: string; outputDir?: string },
+): Promise<void> {
   let port = DEFAULT_PORT;
   if (opts.port !== undefined) {
     const n = Number(opts.port);
@@ -1211,7 +1247,7 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
   // bare error above (plan 048).
   printBrandHeader();
 
-  const editor = await startEditorServer({ scriptPath, port });
+  const editor = await startEditorServer({ scriptPath, port, outputDir: opts.outputDir });
 
   if (editor.state.scriptError) {
     console.error(`! Script failed to load: ${editor.state.scriptError}`);
@@ -1220,6 +1256,11 @@ export async function run(scriptPath: string | undefined, opts: { port?: string 
   console.log(`▸ Editor: ${url}`);
   if (editor.state.script) {
     console.log(`   Script: ${editor.state.script.scriptPath}`);
+    // Say which directory the assets come from whenever it is NOT the obvious
+    // one — otherwise a custom --output-dir looks like an empty project.
+    if (editor.state.outputDirIsOverride) {
+      console.log(`   Output: ${editor.state.outputDir} (--output-dir)`);
+    }
   } else {
     console.log('Open or create a script in the browser.');
   }

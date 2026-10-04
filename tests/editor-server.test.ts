@@ -1239,3 +1239,189 @@ describe('editor Review media (plan 061)', () => {
     expect(body.script.hash).toBe('abc');
   });
 });
+
+/**
+ * `--output-dir` (plan 065). `record --output-dir` and `verify --output-dir`
+ * already existed; the editor hardcoded `output/<script-name>/` in four places,
+ * so "record into a custom directory, then look at it" was broken in the
+ * middle. The load-bearing case is the SPAWN: without threading the flag into
+ * the spawned record, the editor would show /tmp/my-takes/demo.mp4 while every
+ * RECORD wrote to output/demo/.
+ */
+describe('editor --output-dir (plan 065)', () => {
+  const servers: EditorServer[] = [];
+
+  afterEach(async () => {
+    while (servers.length) {
+      await servers.pop()?.close();
+    }
+  });
+
+  interface Spawned {
+    args: string[];
+  }
+
+  async function startWith(
+    fx: Fixture,
+    opts: { outputDir?: string; spawned?: Spawned[] } = {},
+  ): Promise<EditorServer> {
+    const server = await startEditorServer({
+      port: 0,
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      outputDir: opts.outputDir,
+      // A fake pipeline that records the argv it was handed.
+      recordCommand: ((args: string[]) => {
+        opts.spawned?.push({ args });
+        return { stdout: null, stderr: null, on: () => {}, kill: () => {} };
+      }) as never,
+    });
+    servers.push(server);
+    return server;
+  }
+
+  it('serves the override directory and says it is an override', async () => {
+    const fx = makeFixture();
+    const custom = path.join(fx.root, 'takes');
+    fs.mkdirSync(custom, { recursive: true });
+    fs.writeFileSync(path.join(custom, 'shot.png'), 'custom-bytes');
+
+    const s = await startWith(fx, { outputDir: custom });
+    const state = (await (await fetch(`http://127.0.0.1:${s.port}/api/state`)).json()) as {
+      outputDir: string;
+      outputDirIsOverride: boolean;
+    };
+
+    expect(state.outputDir).toBe(custom);
+    expect(state.outputDirIsOverride).toBe(true);
+    // The still in the override directory is what gets served.
+    const res = await fetch(
+      `http://127.0.0.1:${s.port}/api/stills?file=${encodeURIComponent('shot.png')}`,
+    );
+    expect(await res.text()).toBe('custom-bytes');
+  });
+
+  it('threads the override into the spawned record', async () => {
+    const fx = makeFixture();
+    const custom = path.join(fx.root, 'takes');
+    fs.mkdirSync(custom, { recursive: true });
+    const spawned: Spawned[] = [];
+    const s = await startWith(fx, { outputDir: custom, spawned });
+
+    await fetch(`http://127.0.0.1:${s.port}/api/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].args).toContain('--output-dir');
+    expect(spawned[0].args).toContain(custom);
+  });
+
+  it('REGRESSION: without the flag the spawn args carry no --output-dir', async () => {
+    // Plan 047 pins the default spawn arguments; the flag must be purely
+    // additive, so the common path is byte-identical to before.
+    const fx = makeFixture();
+    const spawned: Spawned[] = [];
+    const s = await startWith(fx, { spawned });
+
+    await fetch(`http://127.0.0.1:${s.port}/api/record`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0].args).toEqual(['record', fx.scriptPath]);
+    expect(spawned[0].args.join(' ')).not.toContain('--output-dir');
+  });
+
+  it('opening a SECOND script drops the override', async () => {
+    // Otherwise script B's board would sit beside script A's recordings with
+    // nothing on screen saying the two do not belong together.
+    const fx = makeFixture();
+    const custom = path.join(fx.root, 'takes');
+    fs.mkdirSync(custom, { recursive: true });
+    const s = await startWith(fx, { outputDir: custom });
+
+    const other = path.join(fx.root, 'other.ts');
+    fs.writeFileSync(other, PURE_SCRIPT);
+    await fetch(`http://127.0.0.1:${s.port}/api/open`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: other }),
+    });
+
+    const state = (await (await fetch(`http://127.0.0.1:${s.port}/api/state`)).json()) as {
+      outputDir: string;
+      outputDirIsOverride: boolean;
+    };
+    expect(state.outputDir).toBe(path.join(fx.root, 'output', 'other'));
+    expect(state.outputDirIsOverride).toBe(false);
+  });
+
+  it('close resets the directory too', async () => {
+    const fx = makeFixture();
+    const custom = path.join(fx.root, 'takes');
+    fs.mkdirSync(custom, { recursive: true });
+    const s = await startWith(fx, { outputDir: custom });
+
+    await fetch(`http://127.0.0.1:${s.port}/api/close`, { method: 'POST' });
+
+    const state = (await (await fetch(`http://127.0.0.1:${s.port}/api/state`)).json()) as {
+      outputDir: string;
+      outputDirIsOverride: boolean;
+    };
+    expect(state.outputDir).toBe(path.join(fx.root, 'output'));
+    expect(state.outputDirIsOverride).toBe(false);
+  });
+
+  it('resolves a RELATIVE override against the shell cwd, and still refuses traversal', async () => {
+    const fx = makeFixture();
+    // A relative path a user typed means "relative to where I ran the command"
+    // — same as `record --output-dir`, which hands it to fs untouched. (The
+    // server's `cwd` option is a test seam for the DERIVED root, not for a
+    // user-supplied path.)
+    const s = await startWith(fx, { outputDir: 'takes' });
+
+    const state = (await (await fetch(`http://127.0.0.1:${s.port}/api/state`)).json()) as {
+      outputDir: string;
+    };
+    expect(state.outputDir).toBe(path.resolve(process.cwd(), 'takes'));
+  });
+
+  it('the served root follows the flag, and traversal inside it is still refused', async () => {
+    const fx = makeFixture();
+    const custom = path.join(fx.root, 'takes');
+    fs.mkdirSync(custom, { recursive: true });
+    const s = await startWith(fx, { outputDir: custom });
+
+    const res = await fetch(
+      `http://127.0.0.1:${s.port}/api/stills?file=${encodeURIComponent('../../secret.png')}`,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it('a script-less launch ignores the override until a script is loaded', async () => {
+    const fx = makeFixture();
+    const s = await startEditorServer({
+      port: 0,
+      cwd: fx.root,
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+      outputDir: path.join(fx.root, 'takes'),
+    });
+    servers.push(s);
+
+    const state = (await (await fetch(`http://127.0.0.1:${s.port}/api/state`)).json()) as {
+      outputDir: string;
+      outputDirIsOverride: boolean;
+    };
+    expect(state.outputDir).toBe(path.join(fx.root, 'output'));
+    expect(state.outputDirIsOverride).toBe(false);
+  });
+});

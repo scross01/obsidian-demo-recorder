@@ -102,20 +102,32 @@ program
     await run();
   });
 
+/**
+ * Fail fast BEFORE printing a URL that would render {"error":"not found"} —
+ * tsup's clean step wipes dist/editor on every rebuild, so the UI must be
+ * (re)built for the editor to serve anything (plan 037). Shared by every
+ * browser-opening command: the guard belongs to both, and the message is part
+ * of what someone muscle-memorises.
+ */
+function requireEditorUI(): void {
+  const editorIndex = path.join(__dirname, '..', 'dist', 'editor', 'index.html');
+  if (!existsSync(editorIndex)) {
+    console.error('✗ Editor UI not built — run: npm run build:editor');
+    process.exit(1);
+  }
+}
+
 program
   .command('editor')
   .description('Open the visual script editor (timeline, run, review)')
   .argument('[script]', 'Path to the demo script')
   .option('--port <n>', 'HTTP port (default 9345; busy ports fall back to a free one)', '9345')
+  .option(
+    '--output-dir <dir>',
+    'Directory holding this script’s recordings (default: output/<script-name>)',
+  )
   .action(async (script, opts) => {
-    // Plan 037: fail fast BEFORE printing a URL that would render
-    // {"error":"not found"} — tsup's clean step wipes dist/editor on every
-    // rebuild, so the UI must be (re)built for the editor to serve anything.
-    const editorIndex = path.join(__dirname, '..', 'dist', 'editor', 'index.html');
-    if (!existsSync(editorIndex)) {
-      console.error('✗ Editor UI not built — run: npm run build:editor');
-      process.exit(1);
-    }
+    requireEditorUI();
     const { run } = await import('./commands/editor.js');
     await run(script, opts);
   });
