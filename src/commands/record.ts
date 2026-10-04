@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
 import { launchObsidian, renderWithBackground } from '../harness.js';
-import { SceneRunner } from '../runner.js';
+import { SceneRunner, type ActionTiming } from '../runner.js';
 import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
 import { installPlugins, installThemes } from './install-plugin.js';
@@ -400,6 +400,84 @@ async function writeStillsManifest(
   const manifestPath = path.join(outputDir, 'manifest.json');
   await fs.promises.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   log('normal', `▸ Manifest: ${relPath(manifestPath)} (${stills.length} stills)`);
+}
+
+/** One measured card span (title/end), as absolute wall-clock ms. */
+interface CardSpan {
+  kind: 'titleCard' | 'endCard';
+  startAt: number;
+  endAt: number;
+}
+
+/**
+ * Timing sidecar (plan 061): the REAL wall-clock span of every scene, action
+ * and card, relative to video t=0 (the startRecording() call), plus the
+ * script hash so the editor's Review mode can tell "this recording matches the
+ * script on disk" from "the script moved on".
+ *
+ * Written only for video runs, and only after renderOutput() succeeded — a
+ * sidecar must never outlive the mp4 it describes (Invariant 6). Preview never
+ * calls startRecording() and stills-only runs capture no video, so neither
+ * writes one. A cache hit returns long before here: the cached raw.mp4 is
+ * byte-identical, so the sidecar the original run wrote stays valid. A
+ * recording made before this existed simply has none, and the editor falls
+ * back to estimated clip positions with a visible label.
+ */
+async function writeTimelineSidecar(args: {
+  script: VideoScript;
+  resolvedPath: string;
+  outputDir: string;
+  videoFile: string;
+  captureStartedAt: number;
+  timings: readonly ActionTiming[];
+  cards: readonly CardSpan[];
+  log: Log;
+}): Promise<void> {
+  const { script, resolvedPath, outputDir, videoFile, captureStartedAt, timings, cards, log } =
+    args;
+  // Two different clocks meet here. Card spans are captured as ABSOLUTE
+  // wall-clock ms in run(), so they are rebased onto the capture origin.
+  // Runner timings are ALREADY relative to it (the runner stores
+  // `Date.now() - captureStartMs`) — rebasing those a second time would
+  // subtract the epoch twice and clamp every marker to 0.
+  const rebase = (ms: number): number => Math.max(0, Math.round(ms - captureStartedAt));
+  const asIs = (ms: number): number => Math.max(0, Math.round(ms));
+  const markers: Array<Record<string, unknown>> = cards.map((c) => ({
+    kind: c.kind,
+    sceneIndex: -1,
+    actionIndex: -1,
+    startMs: rebase(c.startAt),
+    endMs: rebase(c.endAt),
+  }));
+  for (const t of timings) {
+    markers.push({
+      kind: t.kind,
+      sceneIndex: t.sceneIndex,
+      actionIndex: t.actionIndex,
+      ...(t.type ? { type: t.type } : {}),
+      startMs: asIs(t.startMs),
+      endMs: asIs(t.endMs),
+    });
+  }
+  // Ascending by start time so a consumer can walk the markers in one pass.
+  markers.sort((a, b) => (a.startMs as number) - (b.startMs as number));
+  const captureMs = markers.reduce((max, m) => Math.max(max, m.endMs as number), 0);
+  const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
+  const timeline = {
+    odrVersion: readOdrVersion(),
+    generatedAt: new Date().toISOString(),
+    script: {
+      id: script.id,
+      file: path.basename(resolvedPath),
+      // Same recipe as the stills manifest's script hash.
+      hash: crypto.createHash('sha256').update(scriptContent).digest('hex'),
+    },
+    video: { file: videoFile, captureMs },
+    markers,
+  };
+  const timelinePath = path.join(outputDir, 'timeline.json');
+  await fs.promises.writeFile(timelinePath, `${JSON.stringify(timeline, null, 2)}\n`, 'utf8');
+  log('normal', `▸ Timeline: ${relPath(timelinePath)} (${markers.length} markers)`);
 }
 
 /**
@@ -994,6 +1072,10 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     // Inject cursor overlay and keyboard overlay before recording
     await runner.init();
 
+    // Plan 061: video t=0 — the moment the screencast starts. Every measured
+    // span is relative to this. Stills-only and preview never call
+    // startRecording(), so they leave it null and write no sidecar.
+    let captureStartedAt: number | null = null;
     if (!stillsOnly) {
       // If the script has a title card, inject it into the DOM. Video mode
       // waits for the browser to paint it before starting the screencast
@@ -1005,20 +1087,28 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
           await page.waitForTimeout(200);
           // Start the screencast
           await launchResult.startRecording();
+          captureStartedAt = Date.now();
         }
       } else if (!previewMode) {
         // Start the screencast
         await launchResult.startRecording();
+        captureStartedAt = Date.now();
       }
     }
 
+    if (captureStartedAt !== null) runner.markCaptureStart(captureStartedAt);
+
     const startTime = Date.now();
 
+    // Card spans are absolute wall-clock; writeTimelineSidecar rebases them.
+    const cardSpans: CardSpan[] = [];
     if (!stillsOnly && script.titleCard) {
       // Hold the title card for its configured duration (removal happens here —
       // in video mode the element was painted before the screencast started;
       // in preview there is no capture, the hold is the rehearsal).
+      const cardStart = Date.now();
       await runner.waitForTitleCard(script.titleCard);
+      cardSpans.push({ kind: 'titleCard', startAt: cardStart, endAt: Date.now() });
     }
 
     for (let i = 0; i < script.scenes.length; i++) {
@@ -1028,7 +1118,9 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     }
 
     if (!stillsOnly && script.endCard) {
+      const cardStart = Date.now();
       await runner.showEndCard(script.endCard);
+      cardSpans.push({ kind: 'endCard', startAt: cardStart, endAt: Date.now() });
     }
 
     logSummary(script, Date.now() - startTime, log);
@@ -1053,6 +1145,22 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         log,
       );
       await writeCache(state!);
+      // Plan 061: the timing sidecar, written only once the mp4 exists — a
+      // sidecar describing a video that was never rendered is worse than none.
+      // Deliberately NOT part of the cache key: a cache hit re-renders the same
+      // raw.mp4 byte-for-byte, so the original run's sidecar stays correct.
+      if (captureStartedAt !== null) {
+        await writeTimelineSidecar({
+          script,
+          resolvedPath,
+          outputDir,
+          videoFile: path.basename(outputPath),
+          captureStartedAt,
+          timings: runner.timings,
+          cards: cardSpans,
+          log,
+        });
+      }
     }
 
     // Stills manifest (plan 032): written for both stills-only and combined

@@ -6,15 +6,18 @@ import {
   type EditorState,
   type LogEvent,
   type ExitEvent,
+  type ReviewMedia,
   type RunEntry,
 } from './api';
 import { buildTimeline, type Clip } from './timeline';
+import { buildSyncMap, type Sidecar } from './sync';
 import { canonicalJson } from '../../src/editor-schema.js';
 import { EditorStore, type Selection } from './store';
 import HeaderBar from './components/HeaderBar.vue';
 import TimelineTab from './components/TimelineTab.vue';
 import StillsTab from './components/StillsTab.vue';
 import RunsTab from './components/RunsTab.vue';
+import ReviewPlayer from './components/ReviewPlayer.vue';
 import Inspector from './components/Inspector.vue';
 import Transport from './components/Transport.vue';
 import OpenScreen from './components/OpenScreen.vue';
@@ -74,6 +77,68 @@ const runs = ref<RunEntry[]>([]);
 const stillsRefreshKey = ref(0);
 let eventSource: EventSource | null = null;
 
+// ── Review (plan 061) ─────────────────────────────────────────────────────
+// One shared playhead between the board and the video. Time flows video →
+// board; a seek is always user-initiated (clip click, scrub, action step) and
+// sets the board itself, so the two never fight.
+
+const reviewOn = ref(location.hash === '#review');
+const media = ref<ReviewMedia[]>([]);
+const chosenFile = ref<string | null>(null);
+const sidecar = ref<Sidecar | null>(null);
+const videoDurationMs = ref(0);
+const player = ref<InstanceType<typeof ReviewPlayer> | null>(null);
+
+const videoFile = computed(
+  () => chosenFile.value ?? media.value.find((m) => m.kind === 'video')?.file ?? null,
+);
+const videoSrc = computed(() => (videoFile.value ? api.videoUrl(videoFile.value) : ''));
+
+const builtTimeline = computed(() => {
+  const model = store.value?.model ?? state.value?.script?.model;
+  return model ? buildTimeline(model) : null;
+});
+
+const syncMap = computed(() => {
+  const built = builtTimeline.value;
+  if (!built) return null;
+  return buildSyncMap(built, sidecar.value, {
+    videoDurationMs: videoDurationMs.value || undefined,
+    recordedScriptHash: sidecar.value?.script?.hash,
+    currentScriptHash: state.value?.script?.hash,
+    fps: store.value?.model.fps ?? state.value?.script?.model.fps,
+  });
+});
+
+/** Status shown by the player: the sync map's verdict, or 'none' when there
+ *  is no recording at all to describe. */
+const syncStatus = computed(() => {
+  if (!videoFile.value) return 'none' as const;
+  return syncMap.value?.status ?? ('estimated' as const);
+});
+
+/** The clip the video is on, so the board can keep it in view while playing. */
+const activeClipId = computed(() => syncMap.value?.clipAt(playheadMs.value)?.id ?? null);
+
+async function refreshReview(): Promise<void> {
+  try {
+    const [list, side] = await Promise.all([api.media(), api.timeline()]);
+    media.value = list;
+    sidecar.value = side;
+    if (!list.some((m) => m.file === chosenFile.value)) {
+      chosenFile.value = list.find((m) => m.kind === 'video')?.file ?? null;
+    }
+  } catch {
+    // Review is best-effort: the board works without it (same posture as the
+    // runs list).
+  }
+}
+
+function seekVideo(ms: number): void {
+  if (!reviewOn.value) return;
+  player.value?.seekTo(ms);
+}
+
 async function refreshRuns(): Promise<void> {
   try {
     runs.value = (await api.runs()).runs;
@@ -87,6 +152,7 @@ onMounted(async () => {
   try {
     state.value = await api.state();
     await refreshRuns();
+    await refreshReview();
     loadStore();
   } catch (e) {
     loadError.value = (e as Error).message;
@@ -109,6 +175,14 @@ function onSelect(clip: Clip | null): void {
   if (!clip) {
     selection.value = null;
     return;
+  }
+  // Review: clicking a clip seeks the video to where that clip really began.
+  // Only action clips have a measured start; cards and dead time fall back to
+  // the board's own position.
+  const target = syncMap.value?.seekTo(clip);
+  if (target !== null && target !== undefined) {
+    playheadMs.value = target;
+    seekVideo(target);
   }
   if (clip.kind === 'action') {
     selection.value = {
@@ -190,6 +264,17 @@ async function startRecord(stills = false, preview = false): Promise<void> {
         eventSource?.close();
         eventSource = null;
         void refreshRuns();
+        void refreshReview();
+        // A finished recording is the moment to look at it: land in Review on
+        // the take that was just written (unless the run was a preview, which
+        // writes nothing).
+        const fresh = event.artifacts.find((a) => a.endsWith('.mp4'));
+        if (fresh) {
+          chosenFile.value = pathBasename(fresh);
+          reviewOn.value = true;
+          tab.value = 'timeline';
+          playheadMs.value = 0;
+        }
       }
     };
     eventSource.onerror = () => {
@@ -210,6 +295,46 @@ async function stopRecord(): Promise<void> {
 
 function onScrub(ms: number): void {
   playheadMs.value = ms;
+  // Dragging the board's playhead drags the video — the other half of the
+  // shared timeline.
+  seekVideo(ms);
+}
+
+/** Video → board. */
+function onVideoTime(ms: number): void {
+  playheadMs.value = ms;
+}
+
+function onVideoDuration(ms: number): void {
+  videoDurationMs.value = ms;
+}
+
+function toggleReview(): void {
+  reviewOn.value = !reviewOn.value;
+}
+
+/** Step the video one action boundary at a time (Review's debugging loop). */
+function stepAction(dir: 1 | -1): void {
+  const sync = syncMap.value;
+  if (!sync) return;
+  const target = sync.step(dir, playheadMs.value);
+  if (target === null) return;
+  playheadMs.value = target;
+  seekVideo(target);
+}
+
+function pickTake(file: string): void {
+  chosenFile.value = file;
+  playheadMs.value = 0;
+  // A different take is a different video: its duration decides the drift
+  // check, so reset it and let metadata set the real one again.
+  videoDurationMs.value = 0;
+  sidecar.value = null;
+  void refreshReview();
+}
+
+function pathBasename(p: string): string {
+  return p.replace(/\\/g, '/').split('/').pop() ?? p;
 }
 
 /**
@@ -267,10 +392,13 @@ async function doClose(): Promise<void> {
       :dirty="dirty"
       :can-save="canSave"
       :saving="saving"
+      :review="reviewOn"
+      :has-recording="media.length > 0"
       @record="startRecord(false)"
       @save="save"
       @close="closeScript"
       @preview="startRecord(false, true)"
+      @review="toggleReview"
     />
 
     <nav class="tabs">
@@ -301,7 +429,7 @@ async function doClose(): Promise<void> {
     </div>
 
     <div class="workarea">
-      <main class="main">
+      <main class="main" :class="{ review: reviewOn }">
         <p v-if="loadError" class="placeholder">Editor server unreachable: {{ loadError }}</p>
 
         <template v-else-if="state">
@@ -311,16 +439,53 @@ async function doClose(): Promise<void> {
 
           <OpenScreen v-else-if="!state.script" :recents="state.recents" @opened="onOpened" />
 
-          <div v-else-if="state.script?.lossy" class="lossy-banner">
-            <h2>Read-only preview</h2>
-            <p>{{ state.script.lossyReason ?? 'this script is not editable' }}</p>
-            <p v-if="state.script.lossyLine" class="mono">
-              first offense: <span class="line-ref">line {{ state.script.lossyLine }}</span>
-            </p>
-            <p>Record still works. Editable scripts are pure-data defineScript object literals.</p>
-          </div>
+          <template v-else-if="state.script?.lossy">
+            <div class="lossy-banner">
+              <h2>Read-only preview</h2>
+              <p>{{ state.script.lossyReason ?? 'this script is not editable' }}</p>
+              <p v-if="state.script.lossyLine" class="mono">
+                first offense: <span class="line-ref">line {{ state.script.lossyLine }}</span>
+              </p>
+              <p>
+                Record still works. Editable scripts are pure-data defineScript object literals.
+              </p>
+            </div>
+            <!-- Plan 061: lossy scripts get the board too, read-only. They are
+                 exactly the scripts you cannot easily debug otherwise, so
+                 hiding the timeline from them was backwards. -->
+            <TimelineTab
+              :store="null"
+              :model="state.script.model"
+              :version="0"
+              :playhead-ms="playheadMs"
+              :selected-id="selectedId"
+              :selection="selection"
+              :snap="false"
+              :reveal-clip-id="activeClipId"
+              @select="onSelect"
+              @select-scene="selection = $event"
+              @scrub="onScrub"
+            />
+          </template>
 
           <template v-else-if="state.script && store">
+            <ReviewPlayer
+              v-if="reviewOn"
+              ref="player"
+              :src="videoSrc"
+              :file-name="videoFile ?? ''"
+              :takes="media"
+              :sync="syncMap"
+              :status="syncStatus"
+              :duration-ms="videoDurationMs"
+              :running="running"
+              @time="onVideoTime"
+              @duration="onVideoDuration"
+              @seek="seekVideo"
+              @step="stepAction"
+              @pick="pickTake"
+              @record="startRecord(false)"
+            />
             <TimelineTab
               v-show="tab === 'timeline'"
               :model="store.model"
@@ -330,6 +495,7 @@ async function doClose(): Promise<void> {
               :selection="selection"
               :snap="snap"
               :store="store"
+              :reveal-clip-id="activeClipId"
               @select="onSelect"
               @select-scene="selection = $event"
               @scrub="onScrub"

@@ -27,7 +27,8 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 
 ```
 cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load-script}
-  record.ts      orchestration + module helpers (cache, vault, layout, render)
+  record.ts      orchestration + module helpers (cache, vault, layout, render,
+                 timeline.json timing sidecar)
     → harness.ts   spawn Obsidian, CDP wait, screencast→ffmpeg, ScreencastHandle,
                    signal-handler cleanup, launch is deferred until startRecording()
     → runner.ts    action execution, performClick, title/end cards, delays
@@ -36,10 +37,13 @@ cli.ts → commands/{record, gif, validate, doctor, editor, install-plugin, load
     → movement.ts  the ONLY home of natural-path math (shared PathPoint[])
     → vault.ts     temp vault fixtures
   editor.ts → localhost server + SSE → dist/editor SPA (editor/);
-              record-CLI spawning + read-only stills/manifest review (127.0.0.1 only)
+              record-CLI spawning + read-only stills/manifest review (127.0.0.1 only);
+              Review playback: /api/media, range-capable /api/video, /api/timeline
   editor-schema.ts  hand-written FieldSpec table per action type (Record over the union);
                     validateScriptModel + canonicalJson power the save path
   codegen.ts        model → TypeScript source (ts.factory + prettier), the editor's SAVE
+  editor/src/timeline.ts + sync.ts  board model + the Review video↔script mapping
+                   (both Vue-free so node vitest can test them)
   load-script.ts  tsx subprocess; findToolRoot walks up to package.json;
                   bare `obsidian-demo-recorder` → dist/index.js (src/index.ts fallback)
 ```

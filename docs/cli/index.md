@@ -169,7 +169,7 @@ For smaller files prefer `--preset medium` (encode time up, size often 3–5× d
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `--output-dir <path>` | string | `./output/<script-name>/` | Directory containing `manifest.json` |
+| `--output-dir <path>` | string | `./output/<script-name>/` | Directory containing `manifest.json` and `timeline.json` |
 
 ### editor options
 
@@ -269,6 +269,7 @@ output/
     ├── .cache-render-hash       # Render hash (recording hash + render settings)
     ├── .cache-stills-hash       # Stills hash (stills-only runs; never touched by video runs)
     ├── manifest.json            # Stills manifest (written by any run that captured stills)
+    ├── timeline.json            # Timing sidecar (plan 061): measured per-action spans
     ├── 001-open-file.png        # Screenshots (if --screenshots)
     ├── 002-type-tasks.png
     ├── 003-sidebar.png

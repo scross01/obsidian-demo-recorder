@@ -46,6 +46,29 @@ The default view. A row per scene — each on its **own scene-relative timeline 
 
 Scripts that aren't pure data — macros, helper functions, template literals, spreads, any identifier reference in the `defineScript({...})` literal — load as a **read-only preview** with a banner naming the first offending line. Recording still works, and the save path refuses them server-side too: the editor never writes a script it could not load back identically.
 
+### Review
+
+**Review** plays a recording against the board with one shared playhead. It is a *mode* of the Timeline tab, not a fourth tab: the player is pinned above the scene rows and the rows scroll independently underneath, so the whole script stays readable while the video plays.
+
+- Toggle it with **REVIEW** in the header. The button is disabled until the script's output directory contains a recording.
+- **Both directions.** Click an action clip and the video seeks to where that action really began; press play and the playhead advances with the video, highlighting the active clip and scrolling its scene row into view. Dragging the board's playhead scrubs the video; dragging the video's own scrubber moves the board's.
+- **Prev / next action** buttons (in the strip under the player) step the video one action boundary at a time — the fastest way to inspect a single beat.
+- **Newest take loads automatically**, with a picker for any other recording in the directory (GIFs are listed but not reviewable: they have no seekable timeline).
+- A finished **RECORD** switches straight into Review on the take it just wrote.
+
+**Four timing states**, shown as a chip in the strip. The honest one is the point:
+
+| State | Meaning |
+|---|---|
+| `exact timing` | The recording carries a `timeline.json` sidecar, so clip positions are the **measured** spans from that run. |
+| `estimated` | No sidecar — the recording predates it, or it was a `--stills` run. Clip positions are the board's estimates and will not line up exactly. |
+| `timing drift` | The sidecar's total and the video's real duration disagree by more than two frames. The numbers are reported, never quietly rescaled. |
+| `script changed` | The script on disk no longer matches the one that was recorded. The mapping is kept as recorded and flagged, so you can still watch what happened. |
+
+Clips on the board always stay on their **estimated** layout: drag-reorder and drag-to-retime are computed from those numbers, and geometry that shifted under the pointer would make the editor worse. The mismatch between the playhead and the clips is the diagnostic, not a defect.
+
+Read-only (macro/impure) scripts get the board too — as a **read-only** timeline with no add/delete affordances — since those are the hardest to debug otherwise.
+
 ### Stills
 
 Per-run gallery of everything the script captured, read from the [stills manifest](/cli/) (`manifest.json`). Each card carries the stable id, format, pixel dimensions, density, and clip selector, plus a **FRESH / STALE / MISSING** badge computed by the same hash comparison as `obsidian-demo-recorder verify`.

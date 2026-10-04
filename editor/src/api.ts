@@ -4,6 +4,7 @@
  * discipline).
  */
 import type { VideoScript } from '../../src/types.js';
+import type { Sidecar } from './sync';
 
 export interface EditorScriptInfo {
   model: VideoScript;
@@ -80,6 +81,14 @@ export interface RunEntry {
   } | null;
 }
 
+/** One recording Review can play (plan 061). */
+export interface ReviewMedia {
+  file: string;
+  bytes: number;
+  mtime: string;
+  kind: 'video' | 'gif';
+}
+
 export interface VerifyEntry {
   label: string;
   file: string;
@@ -146,6 +155,24 @@ export const api = {
 
   stillsUrl: (run: string, file: string): string =>
     `/api/stills?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`,
+
+  // ── Review (plan 061) ──────────────────────────────────────────────
+
+  /** Recordable media in the script's output directory, newest first. */
+  media: async (): Promise<ReviewMedia[]> =>
+    (await getJson<{ media: ReviewMedia[] }>('/api/media')).media,
+
+  /** The measured timing sidecar. A 404 means "no sidecar" — an expected
+   *  state for recordings made before 061, not a failure. */
+  timeline: async (): Promise<Sidecar | null> => {
+    const res = await fetch('/api/timeline');
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`/api/timeline → ${res.status}`);
+    return (await res.json()) as Sidecar;
+  },
+
+  /** Seekable media URL (the server answers range requests). */
+  videoUrl: (file: string): string => `/api/video?file=${encodeURIComponent(file)}`,
 
   /** POST /api/record — spawn the record CLI; `stills` and `preview` are
    *  mutually exclusive reduced modes (preview beats stills server-side). */

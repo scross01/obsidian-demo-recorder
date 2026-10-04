@@ -17,6 +17,9 @@ const props = defineProps<{
   selectedId: string | null;
   selection: Selection;
   snap: boolean;
+  /** Plan 061: the clip the video is currently on, so playback can keep it in
+   *  view. null disables the follow. */
+  revealClipId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -211,6 +214,32 @@ onBeforeUnmount(() => {
   sortables = [];
 });
 
+// ── Follow the playhead (plan 061) ────────────────────────────────────────
+
+/** The scene row containing a clip, so follow-scroll can bring it into view. */
+function scrollClipIntoView(clipId: string): void {
+  const scroll = bodyEl.value?.closest('.timeline-scroll') as HTMLElement | null;
+  const el = bodyEl.value?.querySelector<HTMLElement>(`[data-clip-id="${clipId}"]`);
+  if (!scroll || !el) return;
+  const top = el.offsetTop;
+  const bottom = top + el.offsetHeight;
+  // Only move when the clip is actually out of view — scrolling on every
+  // frame of playback would make the board unusable.
+  if (top < scroll.scrollTop || bottom > scroll.scrollTop + scroll.clientHeight) {
+    scroll.scrollTo({
+      top: Math.max(0, top - scroll.clientHeight / 3),
+      behavior: 'smooth',
+    });
+  }
+}
+
+watch(
+  () => props.revealClipId,
+  (id) => {
+    if (id) scrollClipIntoView(id);
+  },
+);
+
 // ── Add / delete scenes and actions ───────────────────────────────────────
 
 async function addAction(sceneIndex: number): Promise<void> {
@@ -404,7 +433,7 @@ function onPointerUp(): void {
             <div class="name">{{ track.name }}</div>
             <div class="sub">{{ track.sub }}</div>
           </div>
-          <span v-if="track.id.startsWith('scene:')" class="header-actions">
+          <span v-if="track.id.startsWith('scene:') && store" class="header-actions">
             <button
               class="btn-mini"
               title="Add action to this scene"
@@ -421,7 +450,7 @@ function onPointerUp(): void {
             </button>
           </span>
         </div>
-        <button class="btn-add-scene" @click="addScene">+ add scene</button>
+        <button v-if="store" class="btn-add-scene" @click="addScene">+ add scene</button>
       </div>
 
       <div
@@ -463,6 +492,7 @@ function onPointerUp(): void {
               'is-action': clip.kind === 'action',
             }"
             :data-action-index="clip.actionIndex"
+            :data-clip-id="clip.id"
             :style="clipStyle(clip, track)"
             @click.stop="onClipClick(clip)"
           >

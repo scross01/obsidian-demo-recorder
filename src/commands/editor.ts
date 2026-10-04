@@ -121,7 +121,14 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.map': 'application/json',
+  // Plan 061: Review plays the recording in the browser. Without a correct
+  // video type the <video> element refuses the file.
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
 };
+
+/** Extensions Review will serve as playable media (plan 061). */
+const REVIEW_VIDEO_EXT = new Set(['.mp4', '.webm', '.gif']);
 
 const TOOL_ROOT = findToolRoot(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -225,6 +232,93 @@ function collectMediaWithProvenance(dir: string, startedAt: number | null): Medi
   } catch {
     return [];
   }
+}
+
+/**
+ * Recordings Review can play (plan 061), newest first. Deliberately a
+ * DIFFERENT selection from collectMediaWithProvenance: `*.raw.mp4` is the
+ * un-rendered capture the cache keeps, not a recording anyone should watch —
+ * offering it as "the recording" would misdescribe what was rendered. Exported
+ * so the `review` CLI command preflights against exactly this rule instead of
+ * re-implementing it.
+ */
+export function collectReviewMedia(dir: string): Array<{
+  file: string;
+  bytes: number;
+  mtime: string;
+  kind: 'video' | 'gif';
+}> {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((f) => REVIEW_VIDEO_EXT.has(path.extname(f).toLowerCase()))
+    .filter((f) => !f.toLowerCase().endsWith('.raw.mp4'))
+    .map((f) => {
+      const filePath = path.join(dir, f);
+      let bytes = 0;
+      let mtimeMs = 0;
+      try {
+        const st = fs.statSync(filePath);
+        bytes = st.size;
+        mtimeMs = st.mtimeMs;
+      } catch {
+        // Vanished between readdir and stat — report zeros; it reads as empty,
+        // which is the safe direction.
+      }
+      return {
+        file: f,
+        bytes,
+        mtime: new Date(mtimeMs).toISOString(),
+        kind: path.extname(f).toLowerCase() === '.gif' ? ('gif' as const) : ('video' as const),
+      };
+    })
+    .sort((a, b) => b.mtime.localeCompare(a.mtime) || a.file.localeCompare(b.file));
+}
+
+/**
+ * Serve a file with HTTP Range support so a <video> element can seek (plan
+ * 061). 200 + Accept-Ranges for a plain GET, 206 + Content-Range for a range,
+ * 416 when the start offset is past EOF. A malformed Range header is ignored
+ * (full 200) rather than refused. Streams — a recording is never read whole
+ * into memory the way a still is.
+ */
+function serveFileWithRange(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  filePath: string,
+): void {
+  const ext = path.extname(filePath).toLowerCase();
+  const size = fs.statSync(filePath).size;
+  const headers: Record<string, string> = {
+    'Content-Type': MIME[ext] ?? 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+  };
+  const range = req.headers.range;
+  const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  if (!range || !match) {
+    res.writeHead(200, { ...headers, 'Content-Length': String(size) });
+    fs.createReadStream(filePath).pipe(res);
+    return;
+  }
+  const [, rawStart, rawEnd] = match;
+  const start = rawStart === '' ? size - Number(rawEnd) : Number(rawStart);
+  const end = rawStart === '' || rawEnd === '' ? size - 1 : Number(rawEnd);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
+    res.end();
+    return;
+  }
+  const last = Math.min(end, size - 1);
+  res.writeHead(206, {
+    ...headers,
+    'Content-Range': `bytes ${start}-${last}/${size}`,
+    'Content-Length': String(last - start + 1),
+  });
+  fs.createReadStream(filePath, { start, end: last }).pipe(res);
 }
 
 /**
@@ -626,6 +720,60 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       const ext = path.extname(filePath).toLowerCase();
       res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream' });
       res.end(fs.readFileSync(filePath));
+      return;
+    }
+
+    // ── GET /api/media (plan 061) — what Review can play, newest first ──
+    if (req.method === 'GET' && url.pathname === '/api/media') {
+      sendJson(res, 200, { media: collectReviewMedia(state.outputDir) });
+      return;
+    }
+
+    // ── GET /api/video?file=<name> (plan 061) — seekable media ───────────
+    // Range support is the whole point: without 206 responses a browser can
+    // play a video but cannot scrub it.
+    if (req.method === 'GET' && url.pathname === '/api/video') {
+      const root = resolveRunRoot(url.searchParams.get('run'));
+      const file = url.searchParams.get('file');
+      if (!root || !file) {
+        sendJson(res, 400, { error: 'invalid run or file path' });
+        return;
+      }
+      // Extension whitelist BEFORE touching the filesystem, then the same
+      // root confinement as /api/stills (Invariant 6).
+      if (!REVIEW_VIDEO_EXT.has(path.extname(file).toLowerCase())) {
+        sendJson(res, 400, { error: 'not a reviewable video file' });
+        return;
+      }
+      const filePath = resolveInsideRoot(root, file);
+      if (!filePath) {
+        sendJson(res, 400, { error: 'path traversal rejected' });
+        return;
+      }
+      if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+        sendJson(res, 404, { error: 'video not found' });
+        return;
+      }
+      serveFileWithRange(req, res, filePath);
+      return;
+    }
+
+    // ── GET /api/timeline (plan 061) — the measured timing sidecar ───────
+    // 404 when absent is NOT a failure: recordings made before the sidecar
+    // existed (and every stills-only run) have none, and the client falls back
+    // to estimated clip positions with a visible label.
+    if (req.method === 'GET' && url.pathname === '/api/timeline') {
+      const root = resolveRunRoot(url.searchParams.get('run'));
+      if (!root) {
+        sendJson(res, 400, { error: 'invalid run path' });
+        return;
+      }
+      try {
+        const raw = fs.readFileSync(path.join(root, 'timeline.json'), 'utf8');
+        sendJson(res, 200, JSON.parse(raw));
+      } catch {
+        sendJson(res, 404, { error: 'no timing sidecar for this recording' });
+      }
       return;
     }
 

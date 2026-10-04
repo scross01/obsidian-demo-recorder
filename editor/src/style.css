@@ -248,6 +248,25 @@ input:disabled {
   overflow: auto;
 }
 
+/* ── Review mode (plan 061) ─────────────────────────────────────────────
+   The player is pinned and the board scrolls under it. This is the whole
+   layout ask, and it is deliberately CSS-only: `.timeline-scroll` is
+   absolutely positioned against `.main` today, so switching `.main` to a
+   flex column and the scroll region to a static flex child is enough — no
+   DOM moves, and the board renders identically when Review is off. */
+.main.review {
+  display: flex;
+  flex-direction: column;
+}
+
+.main.review .timeline-scroll {
+  position: static;
+  inset: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 .timeline-inner {
   position: relative;
   display: grid;

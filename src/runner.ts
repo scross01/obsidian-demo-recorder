@@ -50,6 +50,20 @@ const DEFAULT_CONFIG: RecorderConfig = {
 /** Padding around a screenshot clip: uniform number or per-edge (BackgroundPadding semantics). */
 export type ClipPadding = number | { top?: number; bottom?: number; left?: number; right?: number };
 
+/**
+ * One measured span on the capture clock (plan 061). `kind: 'action'` markers
+ * carry the action's type; scene markers use actionIndex -1. Times are
+ * milliseconds from video t=0 (the startRecording() call).
+ */
+export interface ActionTiming {
+  kind: 'scene' | 'action';
+  sceneIndex: number;
+  actionIndex: number;
+  type?: string;
+  startMs: number;
+  endMs: number;
+}
+
 export interface ClipRect {
   x: number;
   y: number;
@@ -198,6 +212,36 @@ export class SceneRunner {
     clipSelector: string | null;
   }> = [];
 
+  /**
+   * Real wall-clock spans of every scene and action (plan 061), measured from
+   * the capture clock origin set by markCaptureStart() — that is, video t=0,
+   * the moment startRecording() was called. record.ts turns these into
+   * `timeline.json`, which is what lets the editor's Review mode map the
+   * board's ESTIMATED clip durations onto real video time. Estimates alone
+   * drift (a click is assumed 400ms), so this is the difference between
+   * "roughly where" and "where".
+   *
+   * A scene's span covers everything that scene consumed — its actions, its
+   * hold, its per-scene screenshot and the trailing scene delay — so scenes
+   * are contiguous and a gap between markers is real un-scripted time.
+   */
+  readonly timings: ActionTiming[] = [];
+
+  /** Video t=0. Set by record.ts via markCaptureStart right after the
+   *  screencast starts; until then every span would be relative to
+   *  construction time, which means nothing. */
+  private captureStartMs = 0;
+
+  /** Per-run scene counter. Deliberately NOT the caller's `index` argument:
+   *  passing that in would rename every screenshot (`scene-01-<id>` vs
+   *  `scene-<id>`), changing every still file name and every manifest. */
+  private sceneCursor = 0;
+
+  /** Declare the capture clock origin (video t=0). */
+  markCaptureStart(atMs: number): void {
+    this.captureStartMs = atMs;
+  }
+
   constructor(page: Page, config: Partial<RecorderConfig> = {}) {
     this.page = page;
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -248,9 +292,25 @@ export class SceneRunner {
 
   /** Run a single scene. */
   async runScene(scene: Scene, index?: number): Promise<void> {
-    for (const action of scene.actions) {
+    // Plan 061: measured spans for Review. The scene index comes from this
+    // runner's own cursor, not the caller's `index` (see sceneCursor).
+    const sceneIndex = this.sceneCursor++;
+    const sceneStart = Date.now() - this.captureStartMs;
+
+    for (const [actionIndex, action] of scene.actions.entries()) {
+      const startMs = Date.now() - this.captureStartMs;
       await this.runAction(action);
+      // The trailing actionDelay is real recorded time — it stays INSIDE the
+      // action's span, so the next action starts exactly where this one ended.
       await this.page.waitForTimeout(this.config.actionDelay);
+      this.timings.push({
+        kind: 'action',
+        sceneIndex,
+        actionIndex,
+        type: action.type,
+        startMs,
+        endMs: Date.now() - this.captureStartMs,
+      });
     }
 
     if (scene.duration) {
@@ -266,6 +326,16 @@ export class SceneRunner {
     }
 
     await this.page.waitForTimeout(this.config.sceneDelay);
+
+    // Closed last so the span covers the hold, the screenshot and the scene
+    // delay — i.e. everything this scene put on the tape.
+    this.timings.push({
+      kind: 'scene',
+      sceneIndex,
+      actionIndex: -1,
+      startMs: sceneStart,
+      endMs: Date.now() - this.captureStartMs,
+    });
   }
 
   /** Format a brief summary of an action for CLI output. */

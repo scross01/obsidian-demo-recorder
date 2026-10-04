@@ -1096,3 +1096,146 @@ describe('editor server open screen (plan 037)', () => {
     expect(Array.isArray(scriptLess.recents)).toBe(true);
   });
 });
+
+/**
+ * Review media endpoints (plan 061). A browser cannot seek a video the server
+ * refuses to serve in ranges, and a video served with the wrong Content-Type
+ * is not playable at all — so the 206 path and the MIME type are the load-
+ * bearing behaviours here, not conveniences.
+ */
+describe('editor Review media (plan 061)', () => {
+  const servers: EditorServer[] = [];
+  const base = (s: EditorServer) => `http://127.0.0.1:${s.port}`;
+
+  afterEach(async () => {
+    while (servers.length) {
+      await servers.pop()?.close();
+    }
+  });
+
+  async function startWith(fx: Fixture): Promise<EditorServer> {
+    const server = await startEditorServer({
+      port: 0,
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: () => model(),
+      editorDistDir: fx.root,
+      recentsPath: path.join(fx.root, 'recents.json'),
+    });
+    servers.push(server);
+    return server;
+  }
+
+  /** 1024 bytes of distinguishable content, so a range's bytes are provable. */
+  function writeVideo(fx: Fixture, name = 'demo.mp4'): string {
+    const bytes = Buffer.alloc(1024);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+    fs.writeFileSync(path.join(fx.runDir, name), bytes);
+    return bytes.toString('base64');
+  }
+
+  it('GET /api/media lists mp4 + gif newest first and EXCLUDES the raw capture', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    writeVideo(fx, 'demo.mp4');
+    fs.writeFileSync(path.join(fx.runDir, 'demo.raw.mp4'), 'raw'); // the cache's capture
+    fs.writeFileSync(path.join(fx.runDir, 'loop.gif'), 'gif');
+    // Make the gif the NEWEST so ordering is actually asserted, not incidental.
+    const future = new Date(Date.now() + 60_000);
+    fs.utimesSync(path.join(fx.runDir, 'loop.gif'), future, future);
+
+    const res = await fetch(`${base(s)}/api/media`);
+    expect(res.status).toBe(200);
+    const { media } = (await res.json()) as {
+      media: Array<{ file: string; bytes: number; kind: string }>;
+    };
+    // The raw capture is not a recording anyone should watch — offering it as
+    // "the recording" would misdescribe what was rendered.
+    expect(media.map((m) => m.file)).toEqual(['loop.gif', 'demo.mp4']);
+    expect(media.map((m) => m.kind)).toEqual(['gif', 'video']);
+    expect(media[1].bytes).toBe(1024);
+  });
+
+  it('GET /api/video serves the whole file with Accept-Ranges and a video type', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    const b64 = writeVideo(fx);
+
+    const res = await fetch(`${base(s)}/api/video?file=demo.mp4`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('accept-ranges')).toBe('bytes');
+    expect(res.headers.get('content-type')).toBe('video/mp4');
+    expect(Buffer.from(await res.arrayBuffer()).toString('base64')).toBe(b64);
+  });
+
+  it('GET /api/video answers a Range request with 206 and exactly those bytes', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    writeVideo(fx);
+
+    const res = await fetch(`${base(s)}/api/video?file=demo.mp4`, {
+      headers: { Range: 'bytes=0-99' },
+    });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe('bytes 0-99/1024');
+    expect(res.headers.get('content-length')).toBe('100');
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(body).toHaveLength(100);
+    // Seekability is the whole point — prove the bytes are the right ones.
+    expect(body[0]).toBe(0);
+    expect(body[99]).toBe(99);
+  });
+
+  it('GET /api/video with a start past EOF → 416', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    writeVideo(fx);
+
+    const res = await fetch(`${base(s)}/api/video?file=demo.mp4`, {
+      headers: { Range: 'bytes=1024-' },
+    });
+    expect(res.status).toBe(416);
+    expect(res.headers.get('content-range')).toBe('bytes */1024');
+  });
+
+  it('GET /api/video refuses traversal and non-video extensions', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    fs.writeFileSync(path.join(fx.root, 'secret.txt'), 'nope');
+
+    // Traversal outside the whitelisted output dir.
+    expect((await fetch(`${base(s)}/api/video?file=../../secret.txt`)).status).toBe(400);
+    // Right inside the root, wrong type — rejected before any filesystem read.
+    expect((await fetch(`${base(s)}/api/video?file=manifest.json`)).status).toBe(400);
+    // A still is not reviewable media.
+    expect((await fetch(`${base(s)}/api/video?file=shot.png`)).status).toBe(400);
+    // Existing but not a video name.
+    expect((await fetch(`${base(s)}/api/video?file=missing.mp4`)).status).toBe(404);
+  });
+
+  it('GET /api/timeline returns the sidecar, and 404 when there is none', async () => {
+    const fx = makeFixture();
+    const s = await startWith(fx);
+    // A recording made before the sidecar existed must not look like a failure.
+    expect((await fetch(`${base(s)}/api/timeline`)).status).toBe(404);
+
+    const sidecar = {
+      odrVersion: '0.2.0',
+      generatedAt: '2026-10-04T00:00:00.000Z',
+      script: { id: 'demo', file: 'demo.ts', hash: 'abc' },
+      video: { file: 'demo.mp4', captureMs: 4200 },
+      markers: [
+        { kind: 'action', sceneIndex: 0, actionIndex: 0, type: 'wait', startMs: 0, endMs: 800 },
+      ],
+    };
+    fs.writeFileSync(path.join(fx.runDir, 'timeline.json'), JSON.stringify(sidecar));
+
+    const res = await fetch(`${base(s)}/api/timeline`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as typeof sidecar;
+    expect(body.video.captureMs).toBe(4200);
+    expect(body.markers[0].type).toBe('wait');
+    // The script hash is what lets the client say "the script moved on".
+    expect(body.script.hash).toBe('abc');
+  });
+});

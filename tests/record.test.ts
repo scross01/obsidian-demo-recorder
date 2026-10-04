@@ -28,6 +28,18 @@ const runnerInstance = {
   waitForTitleCard: vi.fn(),
   runScene: vi.fn(),
   showEndCard: vi.fn(),
+  // Plan 061: record.run declares the capture clock origin (video t=0) right
+  // after startRecording() and then hands the runner's measured spans to
+  // writeTimelineSidecar.
+  markCaptureStart: vi.fn(),
+  timings: [] as Array<{
+    kind: 'scene' | 'action';
+    sceneIndex: number;
+    actionIndex: number;
+    type?: string;
+    startMs: number;
+    endMs: number;
+  }>,
   // Plan 032: record.run reads runner.captures after a successful run — the
   // mock world starts with nothing captured (video-only runs write no manifest).
   captures: [] as Array<{
@@ -1065,6 +1077,45 @@ describe('record.run orchestration (TEST-02)', () => {
       clipSelector: '.some-panel',
       sha256: sha256('numbered-bytes'),
     });
+  });
+
+  it('plan 061: a video run writes the timing sidecar; reduced modes write none', async () => {
+    // A sidecar is what lets the editor's Review mode map the board's
+    // estimated clips onto real video time, so it must exist exactly when a
+    // video does — and never for a run that captured nothing.
+    const timelinePath = () => path.join(outputDir, 'timeline.json');
+    const readTimeline = () => JSON.parse(fs.readFileSync(timelinePath(), 'utf8'));
+
+    runnerInstance.timings = [
+      { kind: 'action', sceneIndex: 0, actionIndex: 0, type: 'open-file', startMs: 0, endMs: 530 },
+      { kind: 'action', sceneIndex: 0, actionIndex: 1, type: 'wait', startMs: 530, endMs: 1330 },
+      { kind: 'scene', sceneIndex: 0, actionIndex: -1, startMs: 0, endMs: 1630 },
+    ];
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    const timeline = readTimeline();
+    expect(timeline.video.file).toBe(path.basename(outPath()));
+    expect(timeline.video.captureMs).toBe(1630);
+    // The script hash is the same recipe the stills manifest uses, which is
+    // how the editor tells "matches the script on disk" from "script moved on".
+    expect(timeline.script.hash).toBe(sha256(fs.readFileSync(scriptPath, 'utf8')));
+    // Markers are emitted in ascending time order so a consumer walks them once.
+    const starts = timeline.markers.map((m: any) => m.startMs);
+    expect(starts).toEqual([...starts].sort((a: number, b: number) => a - b));
+    expect(timeline.markers.filter((m: any) => m.kind === 'action')).toHaveLength(2);
+    expect(timeline.markers.filter((m: any) => m.kind === 'scene')).toHaveLength(1);
+
+    // --preview never calls startRecording(), so it must write no sidecar.
+    fs.rmSync(timelinePath(), { force: true });
+    runnerInstance.timings = [];
+    await runRecord({ preview: true });
+    expect(fs.existsSync(timelinePath())).toBe(false);
+
+    // --stills captures no video either.
+    await runRecord({ stills: true });
+    expect(fs.existsSync(timelinePath())).toBe(false);
   });
 
   it('stills cache hit skips relaunch AND does not rewrite the manifest', async () => {

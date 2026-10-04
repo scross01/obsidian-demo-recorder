@@ -12,9 +12,18 @@ const props = defineProps<{
   dirty: boolean;
   canSave: boolean;
   saving: boolean;
+  /** Plan 061: Review mode is on, and whether a recording exists to review. */
+  review: boolean;
+  hasRecording: boolean;
 }>();
 
-const emit = defineEmits<{ record: []; save: []; close: []; preview: [] }>();
+const emit = defineEmits<{
+  record: [];
+  save: [];
+  close: [];
+  preview: [];
+  review: [];
+}>();
 
 const scriptName = computed(() =>
   props.state?.script ? props.state.script.scriptPath.split('/').pop() : null,
@@ -61,6 +70,19 @@ const modeLabel = computed(() => {
       @click="emit('save')"
     >
       {{ saving ? 'SAVING…' : 'SAVE' }}
+    </button>
+    <button
+      class="btn-preview"
+      :class="{ on: props.review }"
+      :disabled="!state?.script || running || !props.hasRecording"
+      :title="
+        props.hasRecording
+          ? 'Review — play the recording against the script timeline'
+          : 'Review — no recording in this script’s output directory yet; record one first'
+      "
+      @click="emit('review')"
+    >
+      REVIEW
     </button>
     <button
       class="btn-preview"
