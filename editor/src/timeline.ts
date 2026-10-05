@@ -25,9 +25,10 @@ export interface Track {
   id: string;
   name: string;
   sub: string;
-  /** Absolute-time origin of this row's x-axis, in ms. Scene rows run on
-   *  scene-relative timelines (plan 045): the view subtracts this when
-   *  positioning clips. The Titles row is the program row — startMs 0. */
+  /** Absolute-time origin of this row's content, in ms. The board runs on ONE
+   *  program axis (plan 067): the view positions clips at their absolute
+   *  startMs, and this value names where the row's window begins (shown in
+   *  the header). The Titles row starts at 0. */
   startMs: number;
   clips: Clip[];
 }

@@ -32,13 +32,13 @@ The editor UI is bundled alongside the CLI, so the documented install flow (`npm
 
 ### Timeline
 
-The default view. A row per scene — each on its **own scene-relative timeline starting at 0**, so identical action prefixes align vertically across rows — plus a **Titles** row when the script has a title or end card (the one row on absolute program time, alongside the ruler and the transport timecode):
+The default view. A row per scene on **one shared program axis**, running left to right for the whole script alongside the ruler and the transport timecode — a scene's row begins where that scene begins in the program, and each header names its absolute window (e.g. `12.1–20.6s · 8 actions`):
 
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
-- Keyboard-overlay clips render inside their scene row at their scene-relative time.
+- Keyboard-overlay clips render inside their scene row at their absolute time.
 - Waits and dead time (scene holds + inter-scene gaps) render hatched.
 - Click a clip to edit its action in the right-hand inspector (see [Authoring](#authoring)).
-- The amber playhead scrubs with the pointer — dragging inside a scene row scrubs that scene's axis; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
+- The amber playhead is **one continuous line** through every row — and the lane's line sits at the same x — so the program reads as a single thing. Scrubbing anywhere on the board maps to the same program time; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
 
 - **Close** — the header's close control returns to the open screen without restarting the CLI; unsaved changes prompt a confirm, an active run must be stopped first, and read-only (lossy) scripts can be closed too.
@@ -73,7 +73,7 @@ Read-only (macro/impure) scripts get the board too — as a **read-only** timeli
 
 Once a recording with timing data exists, a **RECORDED** lane appears under the ruler: the whole program as one strip, drawn on the same axis as the rows. Blocks are the title card, each scene and the end card; hatched blocks labelled in mono (`gap 1.3s`) are **measured** dead time — the stretches no action covered, including the tail of a scene that ran well past its last action, and the lead-in and encoder tail around the recording. Under them, one tick per action marks where it really started; a tick turns **amber** when that start ran more than 250 ms later than the board's estimate, and hovering it reports the action's type, start, duration and drift. Clicking a block or a tick seeks the video there.
 
-It is an overlay, never a re-layout: the scene rows below keep their estimated geometry, so the mismatch between the lane and the rows is exactly the diagnosis. The lane appears only when a `timeline.json` sidecar is present, and its header stub names the timing state — `real timing`, `timing drift`, or `script changed since this take`, which dims the lane so it cannot be mistaken for authoritative.
+It is an overlay, never a re-layout: the scene rows keep their estimated geometry on the shared program axis, so a lane block sits directly above the row it describes and the mismatch between the measured span and the estimated clips is exactly the diagnosis. The lane appears only when a `timeline.json` sidecar is present, and its header stub names the timing state — `real timing`, `timing drift`, or `script changed since this take`, which dims the lane so it cannot be mistaken for authoritative.
 
 ### Stills
 

@@ -78,29 +78,32 @@ const laneSub = computed(() => {
   }
 });
 
-function clipStyle(clip: Clip, track: Track): Record<string, string> {
-  // Plan 045: scene rows run on scene-relative timelines — position each clip
-  // against its row's own origin. The Titles row (startMs 0) stays absolute.
+function clipStyle(clip: Clip): Record<string, string> {
+  // One axis for the whole board (plan 067): clip.startMs is already absolute
+  // — buildTimeline never resets its per-scene cursor — so a scene row sits
+  // where it sits in the program and the RECORDED lane above it lines up.
   return {
-    left: `${((clip.startMs - track.startMs) / 1000) * PX_PER_SEC}px`,
+    left: `${(clip.startMs / 1000) * PX_PER_SEC}px`,
     width: `${Math.max((clip.durationMs / 1000) * PX_PER_SEC, 36)}px`,
   };
 }
 
-/** Absolute end of a row's content, in ms (its last clip's end). */
+/** Absolute end of a row's content, in ms (its last clip's end). Used by the
+ *  header's window label (plan 067) — the one remaining consumer. */
 function rowEndMs(track: Track): number {
   return track.clips.reduce((max, c) => Math.max(max, c.startMs + c.durationMs), track.startMs);
 }
 
-/**
- * Playhead offset within a row's own axis, or null when the playhead sits
- * outside the row (scene rows only light up while the playhead is inside
- * their span). Non-scene rows are the program axis — always show.
- */
-function rowPlayheadMs(track: Track): number | null {
-  if (!track.id.startsWith('scene:')) return props.playheadMs;
-  const rel = props.playheadMs - track.startMs;
-  return rel >= 0 && rel < rowEndMs(track) - track.startMs ? rel : null;
+/** The row's own extent on the program axis, for the header. "3.1–9.0s". */
+function rowWindow(track: Track): string {
+  const start = track.startMs / 1000;
+  const end = rowEndMs(track) / 1000;
+  return `${start.toFixed(1)}–${end.toFixed(1)}s`;
+}
+
+/** The scene index a track id carries, or undefined for non-scene rows. */
+function trackSceneIndex(track: Track): number | undefined {
+  return track.id.startsWith('scene:') ? Number(track.id.slice(6)) : undefined;
 }
 
 function onClipClick(clip: Clip): void {
@@ -402,24 +405,13 @@ function hasRetime(clip: Clip): boolean {
 
 // ── Scrub: pointer down anywhere on the timeline body drags the playhead ──
 
-// The row the scrub started in — scene rows map the pointer to their own
-// scene-relative axis (plan 045); null means the program axis (ruler, cards
-// row, or bare body).
-let scrubRow: HTMLElement | null = null;
-
-function scrubTo(clientX: number, row: HTMLElement | null): void {
+function scrubTo(clientX: number): void {
   const el = bodyEl.value;
   if (!el) return;
-  if (row && row.dataset.sceneIndex !== undefined) {
-    const track = built.value.tracks.find((t) => t.id === `scene:${row.dataset.sceneIndex}`);
-    if (track) {
-      const rect = row.getBoundingClientRect();
-      const relMs = ((clientX - rect.left) / PX_PER_SEC) * 1000;
-      const clamped = Math.max(0, Math.min(relMs, rowEndMs(track) - track.startMs));
-      emit('scrub', track.startMs + clamped);
-      return;
-    }
-  }
+  // One axis (plan 067): every row shares .timeline-main's left edge, so a
+  // scrub anywhere on the board maps to the same program time. Clicking the
+  // dead space right of a scene moves the playhead PAST that scene — which is
+  // where that time actually is.
   const rect = el.getBoundingClientRect();
   const ms = ((clientX - rect.left) / PX_PER_SEC) * 1000;
   emit('scrub', Math.max(0, Math.min(ms, contentMs.value)));
@@ -430,16 +422,13 @@ function onPointerDown(e: PointerEvent): void {
   // dragover targets under the real pointer — a scrub capture here would
   // retarget every event to the source clip and strand the drag.
   if ((e.target as HTMLElement).closest('.clip')) return;
-  scrubRow = (e.target as HTMLElement).closest<HTMLElement>('.track-body');
-  scrubRow?.setPointerCapture?.(e.pointerId);
-  scrubTo(e.clientX, scrubRow);
+  bodyEl.value?.setPointerCapture?.(e.pointerId);
+  scrubTo(e.clientX);
 }
 function onPointerMove(e: PointerEvent): void {
-  if (scrubRow) scrubTo(e.clientX, scrubRow);
+  scrubTo(e.clientX);
 }
-function onPointerUp(): void {
-  scrubRow = null;
-}
+function onPointerUp(): void {}
 </script>
 
 <template>
@@ -475,7 +464,13 @@ function onPointerUp(): void {
             @click="track.id.startsWith('scene:') && selectScene(Number(track.id.slice(6)))"
           >
             <div class="name">{{ track.name }}</div>
-            <div class="sub">{{ track.sub }}</div>
+            <!-- One axis (plan 067): a scene row's header names its window on
+                 the program axis, so the space to its left reads as position
+                 rather than as a gap. -->
+            <div v-if="track.id.startsWith('scene:')" class="sub">
+              {{ rowWindow(track) }} · {{ track.sub.split(' · ')[1] }}
+            </div>
+            <div v-else class="sub">{{ track.sub }}</div>
           </div>
           <span v-if="track.id.startsWith('scene:') && store" class="header-actions">
             <button
@@ -531,9 +526,20 @@ function onPointerUp(): void {
           :key="track.id"
           class="track-body"
           :class="{ 'is-scene-track': track.id.startsWith('scene:') }"
-          :data-scene-index="track.id.startsWith('scene:') ? track.id.slice(6) : undefined"
+          :data-scene-index="trackSceneIndex(track)"
           :style="{ width: `${contentWidth}px` }"
         >
+          <!-- Plan 067: a scene row's own extent on the program axis, so the
+               space to its left reads as position rather than as a gap. -->
+          <span
+            v-if="track.id.startsWith('scene:')"
+            class="track-window"
+            aria-hidden="true"
+            :style="{
+              left: `${(track.startMs / 1000) * PX_PER_SEC}px`,
+              width: `${((rowEndMs(track) - track.startMs) / 1000) * PX_PER_SEC}px`,
+            }"
+          />
           <div
             v-for="clip in track.clips"
             :key="clip.id"
@@ -547,7 +553,7 @@ function onPointerUp(): void {
             }"
             :data-action-index="clip.actionIndex"
             :data-clip-id="clip.id"
-            :style="clipStyle(clip, track)"
+            :style="clipStyle(clip)"
             @click.stop="onClipClick(clip)"
           >
             <div class="glyph"><component :is="clipIcon(clip)" :size="13" :stroke-width="2" /></div>
@@ -563,13 +569,10 @@ function onPointerUp(): void {
             />
           </div>
 
-          <!-- Plan 045: each row draws its own playhead segment on its own
-               axis; the timecode flag rides the first row (program axis). -->
-          <div
-            v-if="rowPlayheadMs(track) !== null"
-            class="playhead"
-            :style="{ left: `${((rowPlayheadMs(track) as number) / 1000) * PX_PER_SEC}px` }"
-          >
+          <!-- One axis (plan 067): the same amber line in every row, so the
+               program reads as one thing. The timecode flag rides the first
+               row only. -->
+          <div class="playhead" :style="{ left: `${(playheadMs / 1000) * PX_PER_SEC}px` }">
             <span v-if="trackIndex === 0" class="flag">{{ timecode(playheadMs) }}</span>
           </div>
         </div>
