@@ -1,12 +1,47 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { api, type RunEntry, type VerifyEntry } from '../api';
+import StillLightbox from './StillLightbox.vue';
 
 const props = defineProps<{ refreshKey: number }>();
 
 const runs = ref<RunEntry[]>([]);
 const statuses = ref<Record<string, VerifyEntry[]>>({});
 const error = ref<string | null>(null);
+
+// ── Lightbox (plan 070) ───────────────────────────────────────────────────
+// A thumbnail is a *scan* surface; the enlarged view is where a still is
+// actually *read*. The tab owns the open state; the component owns the modal.
+
+interface OpenStill {
+  run: string;
+  file: string;
+  title: string;
+  meta: string;
+  status: 'fresh' | 'stale' | 'missing' | null;
+}
+const lightbox = ref<OpenStill | null>(null);
+
+type StillEntry = NonNullable<RunEntry['manifest']>['stills'] extends (infer S)[] | undefined
+  ? S
+  : never;
+
+function openStill(entry: RunEntry, still: StillEntry): void {
+  if (!still.file) return;
+  const chips = [
+    still.format,
+    still.width ? `${still.width}×${still.height}` : null,
+    still.density && still.density > 1 ? `${still.density}×` : null,
+    still.clipSelector ?? null,
+  ].filter(Boolean);
+  lightbox.value = {
+    run: entry.run,
+    file: still.file,
+    title: String(still.id ?? still.name ?? still.file),
+    meta: chips.join(' · '),
+    status: statusFor(entry.run, still.file),
+  };
+}
 
 onMounted(refresh);
 watch(() => props.refreshKey, refresh);
@@ -70,12 +105,21 @@ function statusFor(run: string, file: string | undefined): 'fresh' | 'stale' | '
           :key="(still.id ?? still.name) as string"
           class="still-card"
         >
-          <img
+          <!-- Plan 070: the thumbnail is a button that opens the enlarged view
+               — a real control, keyboard-reachable, with a pressed affordance. -->
+          <button
             v-if="still.file"
-            :src="api.stillsUrl(entry.run, still.file)"
-            :alt="still.id ?? still.name ?? 'still'"
-            loading="lazy"
-          />
+            class="lightbox-thumb"
+            type="button"
+            :title="`View ${still.id ?? still.name ?? still.file} full size`"
+            @click="openStill(entry, still)"
+          >
+            <img
+              :src="api.stillsUrl(entry.run, still.file)"
+              :alt="still.id ?? still.name ?? 'still'"
+              loading="lazy"
+            />
+          </button>
           <div class="body">
             <div class="title">
               <span class="id">{{ still.id ?? still.name ?? still.file }}</span>
@@ -99,5 +143,14 @@ function statusFor(run: string, file: string | undefined): 'fresh' | 'stale' | '
         </figure>
       </div>
     </section>
+
+    <StillLightbox
+      :file="lightbox?.file ?? null"
+      :run="lightbox?.run ?? null"
+      :title="lightbox?.title ?? ''"
+      :meta="lightbox?.meta ?? ''"
+      :status="lightbox?.status ?? null"
+      @close="lightbox = null"
+    />
   </div>
 </template>

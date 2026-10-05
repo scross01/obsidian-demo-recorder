@@ -37,7 +37,7 @@ The default view. A row per scene on **one shared program axis**, running left t
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
 - Keyboard-overlay clips render inside their scene row at their absolute time.
 - Waits and dead time (scene holds + inter-scene gaps) render hatched.
-- Click a clip to edit its action in the right-hand inspector (see [Authoring](#authoring)).
+- Click a clip to edit its action in the inspector (see [Authoring](#authoring)).
 - The amber playhead is **one continuous line** through every row — and the lane's line sits at the same x — so the program reads as a single thing. Scrubbing anywhere on the board maps to the same program time; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
 
@@ -77,7 +77,7 @@ It is an overlay, never a re-layout: the scene rows keep their estimated geometr
 
 ### Stills
 
-Per-run gallery of everything the script captured, read from the [stills manifest](/cli/) (`manifest.json`). Each card carries the stable id, format, pixel dimensions, density, and clip selector, plus a **FRESH / STALE / MISSING** badge computed by the same hash comparison as `obsidian-demo-recorder verify`.
+Per-run gallery of everything the script captured, read from the [stills manifest](/cli/) (`manifest.json`). Each card carries the stable id, format, pixel dimensions, density, and clip selector, plus a **FRESH / STALE / MISSING** badge computed by the same hash comparison as `obsidian-demo-recorder verify`. **Click a thumbnail** to read it full size: the enlarged view is a modal dialog (Esc, click-outside or the × closes it; focus returns to the thumbnail) with the id, status badge and capture metadata in a mono caption.
 
 ### Runs
 

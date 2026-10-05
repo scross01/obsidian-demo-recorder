@@ -830,6 +830,92 @@ input:disabled {
   background: var(--well);
 }
 
+/* ── Still lightbox (plan 070) ─────────────────────────────────────────────
+   A native <dialog> modal: Esc closes, focus is trapped while open and
+   restored to the invoker on close. No shadow — the design's one shadow is
+   the floating transport; the backdrop carries the separation. */
+.lightbox-thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: var(--well);
+  cursor: zoom-in;
+}
+
+.lightbox-thumb img {
+  display: block;
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: var(--well);
+}
+
+.lightbox-thumb:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+}
+
+.lightbox {
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0;
+  max-width: min(92vw, 1100px);
+  max-height: 88vh;
+}
+
+.lightbox::backdrop {
+  background: rgba(10, 10, 12, 0.78);
+}
+
+.lightbox-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.lightbox-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lightbox-meta {
+  flex: 1;
+  text-align: right;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.lightbox-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.lightbox-close:hover {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(88vh - 46px);
+  object-fit: contain;
+  background: var(--well);
+  border-radius: 0 0 8px 8px;
+}
+
 .still-card .body {
   padding: 9px 11px;
 }
