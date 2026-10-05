@@ -17,6 +17,10 @@ export type Selection =
   | { kind: 'meta' }
   | null;
 
+/** Which context the inspector's panel is showing (plan 068). Placement-
+ *  independent: the tabs exist in the right rail and the bottom dock alike. */
+export type PanelTab = 'script' | 'scene' | 'action';
+
 export interface ActionRef {
   sceneIndex: number;
   actionIndex: number;

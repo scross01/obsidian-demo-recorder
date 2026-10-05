@@ -89,7 +89,9 @@ Pure-data scripts are editable end to end. **SAVE** regenerates the whole TypeSc
 
 ### Forms
 
-The 320px inspector shows a schema-driven form for whatever is selected — a clip's action fields, a scene's fields when a track header is clicked, or the script meta (title card, end card, stills, dimensions) when nothing is selected. Select-style fields offer exactly the values the [action reference](/reference/actions) lists; nested objects (`offset`, `drag.from/to`, `padding`, `settings`) are JSON textareas with inline parse errors. Required fields left empty show an inline error, and the server refuses the save until they are filled.
+The inspector shows a schema-driven form organized by **tabs — Script / Scene / Action**. Selecting a clip opens its Action tab; clicking the **Scene** tab then edits the scene that action belongs to (the same jump works from the Scene tab back to the action). With nothing selected, only the Script tab (script meta: title card, end card, stills, dimensions) is available. Select-style fields offer exactly the values the [action reference](/reference/actions) lists; nested objects (`offset`, `drag.from/to`, `padding`, `settings`) are JSON textareas with inline parse errors. Required fields left empty show an inline error, and the server refuses the save until they are filled.
+
+The panel docks on the **right** by default; the tab strip's **Right / Bottom** toggle docks it at the bottom of the page instead, where the fields lay out in columns. The choice is remembered per browser. In both placements the tabs behave identically, and the floating transport stays above the board, clear of the panel.
 
 ### Drag to arrange
 

@@ -21,6 +21,7 @@ import StillsTab from './components/StillsTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
 import Inspector from './components/Inspector.vue';
+import type { PanelTab } from './store';
 import Transport from './components/Transport.vue';
 import OpenScreen from './components/OpenScreen.vue';
 
@@ -41,6 +42,30 @@ const store = shallowRef<EditorStore | null>(null);
 const selection = ref<Selection>(null);
 const version = computed(() => store.value?.version ?? 0);
 const snap = ref(true); // snap retime drags to the 1 s grid
+
+// ── Inspector placement (plan 068) ──────────────────────────────────────────
+// The approved right rail by default; bottom docking opt-in. Persisted per
+// browser; a localStorage failure (private mode, file://) must not break the
+// editor.
+type Placement = 'right' | 'bottom';
+const PANEL_KEY = 'odr.panel';
+const panel = ref<Placement>(readPlacement());
+
+function readPlacement(): Placement {
+  try {
+    return localStorage.getItem(PANEL_KEY) === 'bottom' ? 'bottom' : 'right';
+  } catch {
+    return 'right';
+  }
+}
+function setPlacement(next: Placement): void {
+  panel.value = next;
+  try {
+    localStorage.setItem(PANEL_KEY, next);
+  } catch {
+    // Non-fatal: the toggle still works for this session.
+  }
+}
 const saving = ref(false);
 const saveBanner = ref<string | null>(null);
 const saveError = ref<string | null>(null);
@@ -464,6 +489,24 @@ async function doClose(): Promise<void> {
       <label v-if="store" class="snap-toggle" title="Snap retiming drags to the 1 s grid">
         <input v-model="snap" type="checkbox" /> snap 1s
       </label>
+      <span class="panel-toggle" role="group" aria-label="Inspector placement">
+        <button
+          class="panel-toggle-btn"
+          :class="{ on: panel === 'right' }"
+          title="Inspector on the right (default)"
+          @click="setPlacement('right')"
+        >
+          Right
+        </button>
+        <button
+          class="panel-toggle-btn"
+          :class="{ on: panel === 'bottom' }"
+          title="Inspector docked at the bottom"
+          @click="setPlacement('bottom')"
+        >
+          Bottom
+        </button>
+      </span>
       <span v-if="saveBanner" class="save-banner ok">{{ saveBanner }}</span>
       <span v-if="saveError" class="save-banner err">
         {{ saveError }}
@@ -477,7 +520,7 @@ async function doClose(): Promise<void> {
       </ul>
     </div>
 
-    <div class="workarea">
+    <div class="workarea" :class="{ 'is-bottom': panel === 'bottom' }">
       <main class="main" :class="{ review: reviewOn }">
         <p v-if="loadError" class="placeholder">Editor server unreachable: {{ loadError }}</p>
 
@@ -605,7 +648,7 @@ async function doClose(): Promise<void> {
         />
       </main>
 
-      <Inspector :store="store" :selection="selection" :version="version" />
+      <Inspector :store="store" :selection="selection" :version="version" :placement="panel" />
     </div>
 
     <div v-if="reloadDialog" class="dialog-backdrop">

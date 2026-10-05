@@ -10,7 +10,7 @@ import {
   defaultAction,
   type FieldSpec,
 } from '../../../src/editor-schema.js';
-import type { EditorStore, Selection } from '../store';
+import type { EditorStore, PanelTab, Selection } from '../store';
 
 /**
  * Schema-driven inspector (plan 035, Design decision 6): the selected clip's
@@ -20,23 +20,70 @@ import type { EditorStore, Selection } from '../store';
  * removed or accepted ("keep as-is — emitted verbatim").
  */
 
-const props = defineProps<{
-  store: EditorStore | null;
-  selection: Selection;
-  version: number;
-}>();
+const props = withDefaults(
+  defineProps<{
+    store: EditorStore | null;
+    selection: Selection;
+    version: number;
+    /** Plan 068: where the panel docks — the approved right rail or the bottom
+     *  of the page. Pure layout; the tabs behave identically in both. */
+    placement?: 'right' | 'bottom';
+  }>(),
+  { placement: 'right' },
+);
 
 const emit = defineEmits<{ navigate: [selection: Selection] }>();
 
-// ── Context (kicker) ──────────────────────────────────────────────────────
+// ── Panel tabs (plan 068) ─────────────────────────────────────────────────
 
-const sel = computed(() => {
-  void props.version;
-  return props.selection;
+const panelTab = ref<PanelTab>('script');
+
+/** The scene the Scene tab edits — the selected scene, or the scene an
+ *  action belongs to. This is the whole point of the tab strip. */
+const contextSceneIndex = computed<number | null>(() => {
+  const s = props.selection;
+  if (s?.kind === 'scene') return s.sceneIndex;
+  if (s?.kind === 'action') return s.sceneIndex;
+  return null;
 });
 
+/** The action the Action tab edits, if the selection is one. */
+const contextAction = computed(() => {
+  const s = props.selection;
+  return s?.kind === 'action' ? s : null;
+});
+
+// ── Context (kicker) ──────────────────────────────────────────────────────
+
+/**
+ * The context the panel is editing: the ACTIVE TAB resolved against the
+ * selection. Selection decides *what is available*; the tab decides *what is
+ * shown*. Everything below this line reads `ctx`, never `props.selection`.
+ */
+const ctx = computed<Selection>(() => {
+  void props.version;
+  const tab = panelTab.value;
+  if (tab === 'action') return contextAction.value; // null → "select an action"
+  if (tab === 'scene') {
+    const i = contextSceneIndex.value;
+    return i === null ? null : { kind: 'scene', sceneIndex: i };
+  }
+  return { kind: 'meta' }; // the Script tab is always available
+});
+
+/** A new selection activates its own tab; a deliberate tab click is an
+ *  override that survives until the selection changes again. */
+watch(
+  () => props.selection,
+  (s) => {
+    if (s?.kind === 'action') panelTab.value = 'action';
+    else if (s?.kind === 'scene') panelTab.value = 'scene';
+    else panelTab.value = 'script';
+  },
+);
+
 const kicker = computed(() => {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || !s) return ['SCRIPT'];
   if (s.kind === 'meta') return ['SCRIPT'];
   if (s.kind === 'scene')
@@ -48,7 +95,7 @@ const kicker = computed(() => {
 });
 
 const actionType = computed(() => {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return null;
   return props.store.action(s.sceneIndex, s.actionIndex).type;
 });
@@ -71,13 +118,13 @@ function metaValue(key: string): unknown {
 }
 
 function sceneValue(key: string): unknown {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'scene') return undefined;
   return (props.store.scene(s.sceneIndex) as unknown as Record<string, unknown>)[key];
 }
 
 function actionValue(key: string): unknown {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return undefined;
   return (props.store.action(s.sceneIndex, s.actionIndex) as unknown as Record<string, unknown>)[
     key
@@ -90,7 +137,7 @@ function actionValue(key: string): unknown {
 const rawText = ref<Record<string, string>>({});
 const fieldErrors = ref<Record<string, string>>({});
 
-watch(sel, () => {
+watch(ctx, () => {
   rawText.value = {};
   fieldErrors.value = {};
 });
@@ -114,7 +161,7 @@ function fieldError(key: string): string | null {
 const fieldList = computed<
   Array<{ field: FieldSpec; value: unknown; prefix: string; error: string | null }>
 >(() => {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store) return [];
   if (s?.kind === 'action' && actionType.value) {
     const prefix = `a:${s.sceneIndex}:${s.actionIndex}`;
@@ -143,13 +190,13 @@ const fieldList = computed<
 });
 
 function isMeta(): boolean {
-  const s = sel.value;
+  const s = ctx.value;
   return !s || s.kind === 'meta';
 }
 
 function applyValue(field: FieldSpec, value: unknown): void {
   // "Nothing selected" IS the script-meta selection (decision 6).
-  const s = sel.value ?? { kind: 'meta' as const };
+  const s = ctx.value ?? { kind: 'meta' as const };
   if (!props.store) return;
   const patch = { [field.key]: value };
   if (s.kind === 'action') props.store.patchAction(s.sceneIndex, s.actionIndex, patch);
@@ -158,7 +205,7 @@ function applyValue(field: FieldSpec, value: unknown): void {
 }
 
 function prefixFor(): string {
-  const s = sel.value;
+  const s = ctx.value;
   if (!s) return 'meta';
   if (s.kind === 'action') return `a:${s.sceneIndex}:${s.actionIndex}`;
   if (s.kind === 'scene') return `scene:${s.sceneIndex}`;
@@ -246,16 +293,16 @@ const unknownDrawerOpen = ref(false);
 const unknownKeys = computed(() => {
   void props.version;
   if (!props.store) return [];
-  return props.store.unknownKeysAt(sel.value);
+  return props.store.unknownKeysAt(ctx.value);
 });
 const unacceptedUnknown = computed(() => {
   void props.version;
   if (!props.store) return [];
-  return props.store.unacceptedUnknownKeys(sel.value);
+  return props.store.unacceptedUnknownKeys(ctx.value);
 });
 
 function removeUnknownKey(key: string): void {
-  const s = sel.value ?? { kind: 'meta' as const };
+  const s = ctx.value ?? { kind: 'meta' as const };
   if (!props.store) return;
   if (s.kind === 'action')
     props.store.patchAction(s.sceneIndex, s.actionIndex, { [key]: undefined });
@@ -264,13 +311,13 @@ function removeUnknownKey(key: string): void {
 }
 
 function acceptUnknown(): void {
-  props.store?.acceptUnknownAt(sel.value);
+  props.store?.acceptUnknownAt(ctx.value);
 }
 
 // ── Move / duplicate / delete (decisions 5 + 7) ───────────────────────────
 
 function moveWithin(delta: -1 | 1): void {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return;
   const to = s.actionIndex + delta;
   if (to < 0 || to >= props.store.scene(s.sceneIndex).actions.length) return;
@@ -282,7 +329,7 @@ function moveWithin(delta: -1 | 1): void {
 }
 
 function moveAcross(delta: -1 | 1): void {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return;
   const target = s.sceneIndex + delta;
   if (target < 0 || target >= props.store.model.scenes.length) return;
@@ -295,21 +342,21 @@ function moveAcross(delta: -1 | 1): void {
 }
 
 function duplicate(): void {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return;
   const newIndex = props.store.duplicateAction(s.sceneIndex, s.actionIndex);
   emit('navigate', { kind: 'action', sceneIndex: s.sceneIndex, actionIndex: newIndex });
 }
 
 function deleteAction(): void {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return;
   props.store.deleteAction(s.sceneIndex, s.actionIndex);
   emit('navigate', null);
 }
 
 function duplicateCopyId(): string | null {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store || s?.kind !== 'action') return null;
   const action = props.store.action(s.sceneIndex, s.actionIndex) as { id?: string };
   return typeof action.id === 'string' ? props.store.nextCopyId(action.id) : null;
@@ -320,7 +367,7 @@ function duplicateCopyId(): string | null {
 const pickerOpen = ref(false);
 
 function addOf(type: keyof typeof ACTION_FIELDS): void {
-  const s = sel.value;
+  const s = ctx.value;
   if (!props.store) return;
   const sceneIndex = s?.kind === 'scene' ? s.sceneIndex : s?.kind === 'action' ? s.sceneIndex : 0;
   const index = props.store.scene(sceneIndex).actions.length;
@@ -357,7 +404,25 @@ function onVaultContent(i: number, value: string): void {
 </script>
 
 <template>
-  <aside class="inspector">
+  <aside class="inspector" :class="{ 'is-bottom': placement === 'bottom' }">
+    <!-- Plan 068: Script / Scene / Action tabs. Placement-independent. With
+         nothing selected, Scene and Action have nothing to edit — they grey
+         out rather than vanish, so the strip stays learnable. -->
+    <div v-if="store" class="panel-tabs" role="tablist">
+      <button
+        v-for="t in ['script', 'scene', 'action'] as const"
+        :key="t"
+        class="panel-tab"
+        role="tab"
+        :aria-selected="panelTab === t"
+        :disabled="
+          t === 'scene' ? contextSceneIndex === null : t === 'action' && contextAction === null
+        "
+        @click="panelTab = t"
+      >
+        {{ t === 'script' ? 'Script' : t === 'scene' ? 'Scene' : 'Action' }}
+      </button>
+    </div>
     <template v-if="store">
       <p class="kicker mono">
         <template v-for="(part, i) in kicker" :key="i">
@@ -366,61 +431,64 @@ function onVaultContent(i: number, value: string): void {
         </template>
       </p>
 
-      <!-- Schema form -->
-      <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
-        <label>
-          {{ entry.field.label.toUpperCase() }}
-          <em v-if="entry.field.optional" class="opt">opt</em>
-        </label>
+      <!-- Schema form. One wrapper so bottom mode can lay the fields out in
+           columns (plan 068); the drawers and op-rows below stay full-width. -->
+      <div class="fields">
+        <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
+          <label>
+            {{ entry.field.label.toUpperCase() }}
+            <em v-if="entry.field.optional" class="opt">opt</em>
+          </label>
 
-        <select
-          v-if="controlKind(entry.field) === 'select'"
-          :value="entry.value === undefined ? '' : String(entry.value)"
-          @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-if="entry.field.optional" value="">—</option>
-          <option v-for="opt in entry.field.options" :key="opt" :value="opt">{{ opt }}</option>
-        </select>
+          <select
+            v-if="controlKind(entry.field) === 'select'"
+            :value="entry.value === undefined ? '' : String(entry.value)"
+            @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
+          >
+            <option v-if="entry.field.optional" value="">—</option>
+            <option v-for="opt in entry.field.options" :key="opt" :value="opt">{{ opt }}</option>
+          </select>
 
-        <textarea
-          v-else-if="controlKind(entry.field) === 'textarea'"
-          :class="{ 'raw-err': entry.error }"
-          :value="
-            entry.field.kind === 'raw'
-              ? rawTextFor(entry.prefix, entry.field, entry.value)
-              : String(entry.value ?? '')
-          "
-          rows="2"
-          @change="commitField(entry.field, ($event.target as HTMLTextAreaElement).value)"
-          @input="
-            entry.field.kind === 'raw' &&
-            (rawText[rawKey(entry.prefix, entry.field)] = (
-              $event.target as HTMLTextAreaElement
-            ).value)
-          "
-        />
+          <textarea
+            v-else-if="controlKind(entry.field) === 'textarea'"
+            :class="{ 'raw-err': entry.error }"
+            :value="
+              entry.field.kind === 'raw'
+                ? rawTextFor(entry.prefix, entry.field, entry.value)
+                : String(entry.value ?? '')
+            "
+            rows="2"
+            @change="commitField(entry.field, ($event.target as HTMLTextAreaElement).value)"
+            @input="
+              entry.field.kind === 'raw' &&
+              (rawText[rawKey(entry.prefix, entry.field)] = (
+                $event.target as HTMLTextAreaElement
+              ).value)
+            "
+          />
 
-        <input
-          v-else-if="entry.field.kind === 'number'"
-          type="number"
-          step="any"
-          :value="entry.value === undefined ? '' : Number(entry.value)"
-          @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
-        />
+          <input
+            v-else-if="entry.field.kind === 'number'"
+            type="number"
+            step="any"
+            :value="entry.value === undefined ? '' : Number(entry.value)"
+            @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+          />
 
-        <input
-          v-else
-          type="text"
-          :class="{ 'raw-err': entry.error }"
-          :value="entry.value === undefined ? '' : String(entry.value)"
-          @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
-        />
+          <input
+            v-else
+            type="text"
+            :class="{ 'raw-err': entry.error }"
+            :value="entry.value === undefined ? '' : String(entry.value)"
+            @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+          />
 
-        <p v-if="entry.error" class="field-error">{{ entry.error }}</p>
-        <p v-else-if="entry.field.help" class="field-help">{{ entry.field.help }}</p>
+          <p v-if="entry.error" class="field-error">{{ entry.error }}</p>
+          <p v-else-if="entry.field.help" class="field-help">{{ entry.field.help }}</p>
+        </div>
       </div>
 
-      <p v-if="sel?.kind === 'action' && ACTION_FIELDS[actionType!]?.length === 0" class="hint">
+      <p v-if="ctx?.kind === 'action' && ACTION_FIELDS[actionType!]?.length === 0" class="hint">
         This action has no editable fields.
       </p>
 
@@ -455,11 +523,11 @@ function onVaultContent(i: number, value: string): void {
       </div>
 
       <!-- Action move / duplicate / delete (decisions 5 + 7) -->
-      <div v-if="sel?.kind === 'action'" class="op-row">
+      <div v-if="ctx?.kind === 'action'" class="op-row">
         <button
           class="btn-mini"
           title="Move up in track"
-          :disabled="sel.actionIndex === 0"
+          :disabled="ctx.actionIndex === 0"
           @click="moveWithin(-1)"
         >
           <ChevronUp :size="12" :stroke-width="2" />
@@ -467,7 +535,7 @@ function onVaultContent(i: number, value: string): void {
         <button
           class="btn-mini"
           title="Move down in track"
-          :disabled="sel.actionIndex >= store.scene(sel.sceneIndex).actions.length - 1"
+          :disabled="ctx.actionIndex >= store.scene(ctx.sceneIndex).actions.length - 1"
           @click="moveWithin(1)"
         >
           <ChevronDown :size="12" :stroke-width="2" />
@@ -475,7 +543,7 @@ function onVaultContent(i: number, value: string): void {
         <button
           class="btn-mini"
           title="Move to previous scene"
-          :disabled="sel.sceneIndex === 0"
+          :disabled="ctx.sceneIndex === 0"
           @click="moveAcross(-1)"
         >
           <ChevronsUp :size="12" :stroke-width="2" />
@@ -483,7 +551,7 @@ function onVaultContent(i: number, value: string): void {
         <button
           class="btn-mini"
           title="Move to next scene"
-          :disabled="sel.sceneIndex >= store.model.scenes.length - 1"
+          :disabled="ctx.sceneIndex >= store.model.scenes.length - 1"
           @click="moveAcross(1)"
         >
           <ChevronsDown :size="12" :stroke-width="2" />
@@ -492,12 +560,12 @@ function onVaultContent(i: number, value: string): void {
         <button class="btn-mini" @click="duplicate">duplicate</button>
         <button class="btn-mini danger" @click="deleteAction">delete</button>
       </div>
-      <p v-if="sel?.kind === 'action' && duplicateCopyId()" class="hint mono">
+      <p v-if="ctx?.kind === 'action' && duplicateCopyId()" class="hint mono">
         next copy id: {{ duplicateCopyId() }}
       </p>
 
       <!-- Add action picker -->
-      <div v-if="sel && sel.kind !== 'meta'" class="add-action">
+      <div v-if="ctx && ctx.kind !== 'meta'" class="add-action">
         <button class="btn" @click="pickerOpen = !pickerOpen">+ add action</button>
         <div v-if="pickerOpen" class="picker">
           <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
