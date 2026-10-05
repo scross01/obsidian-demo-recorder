@@ -222,7 +222,40 @@ export function renderWithBackground(
 
 export interface ScreencastHandle {
   getFrameCount(): number;
+  stats(): CaptureStats;
+  /**
+   * Resolves with the first frame's wall-clock time once it has been written —
+   * the video's true t=0. Rejects if no frame arrives within `timeoutMs`,
+   * because a recording that never captured a frame is not a recording.
+   */
+  firstFrame(timeoutMs?: number): Promise<number>;
+  /**
+   * Write the frames owed since the last one — the tail. Called at stop: the
+   * gap between the final frame and closing the pipe is real elapsed time, and
+   * leaving it out shortens the video against every timestamp in it.
+   */
+  flushTail(): void;
   detach(): void;
+}
+
+/**
+ * What the capture actually covered, in the terms the timing sidecar needs.
+ *
+ * The video's timeline is a frame COUNT at a nominal rate (image2pipe reads
+ * each frame as 1/fps), so it only agrees with the wall clock because
+ * catch-up duplication fills every gap. These numbers are what make the two
+ * clocks comparable — and what makes a failure to compare them visible
+ * instead of silent.
+ */
+export interface CaptureStats {
+  /** Wall-clock ms of the first frame written — video t=0. Set once it lands. */
+  startedAt: number | null;
+  /** Wall-clock ms the capture ended. Set by stopScreencast, after the tail. */
+  endedAt: number | null;
+  /** Frames written to ffmpeg, catch-up duplicates included. */
+  frames: number;
+  /** Frames PERF-05's 2 s clamp refused to duplicate, and so lost. */
+  clampLostFrames: number;
 }
 
 export async function startScreencast(
@@ -234,6 +267,9 @@ export async function startScreencast(
   let frameCount = 0;
   let lastFrameTime: number | null = null;
   let lastFrameBuffer: Buffer | null = null;
+  let firstFrameAt: number | null = null;
+  let endedAt: number | null = null;
+  let clampLostFrames = 0;
   const frameIntervalMs = 1000 / fps;
   // Backpressure: when ffmpeg's stdin buffers up (write returns false), stop
   // duplicating until 'drain'. The NEW frame is still written — dropping it
@@ -245,30 +281,60 @@ export async function startScreencast(
     });
   }
 
+  let settleFirstFrame: ((at: number) => void) | null = null;
+  const firstFramePromise = new Promise<number>((resolve) => {
+    settleFirstFrame = resolve;
+  });
+
+  const writeFrame = (buffer: Buffer): void => {
+    if (!ffmpeg.stdin || ffmpeg.stdin.destroyed) return;
+    if (!ffmpeg.stdin.write(buffer)) stdinReady = false;
+    frameCount++;
+  };
+
+  /**
+   * Frames owed between the last frame and `atMs`, clamped, with anything the
+   * clamp dropped counted rather than forgotten.
+   *
+   * ROUND, not floor. Truncating loses half a frame on every gap; across the
+   * few hundred gaps in a demo that is most of a second of video, and it
+   * accumulates, so every timestamp after it drifts later. Rounding makes the
+   * error a coin flip per gap instead of a one-way ratchet.
+   */
+  const owedFrames = (atMs: number): number => {
+    if (!frameDuplication || lastFrameTime === null || lastFrameBuffer === null) return 0;
+    const expected = Math.round((atMs - lastFrameTime) / frameIntervalMs);
+    // PERF-05: clamp catch-up duplicates to 2 s of frames (fps * 2). After a
+    // stall, an unbounded synchronous write burst delays the screencast ack;
+    // Chromium then throttles the screencast and frames stutter or drop
+    // entirely. Losing far-past duplicates is the lesser cost — recording
+    // quality is the product. Do NOT remove the clamp. It does cost real
+    // time, so the loss is counted here and reported in the sidecar.
+    const capped = Math.min(expected, fps * 2);
+    if (expected > capped) clampLostFrames += expected - capped;
+    return capped;
+  };
+
   const onFrame = async (params: any) => {
     const { data, sessionId } = params;
     const pngBuffer = Buffer.from(data, 'base64');
     const now = Date.now();
 
     if (ffmpeg.stdin && !ffmpeg.stdin.destroyed) {
-      if (frameDuplication && lastFrameTime !== null && lastFrameBuffer !== null && stdinReady) {
-        const elapsedMs = now - lastFrameTime;
-        // PERF-05: clamp catch-up duplicates to 2 s of frames (fps * 2).
-        // After a stall, an unbounded synchronous write burst delays the
-        // screencast ack; Chromium then throttles the screencast and frames
-        // stutter or drop entirely. Losing far-past duplicates is the lesser
-        // cost — recording quality is the product. Do NOT remove the clamp.
-        const expectedFrames = Math.min(Math.floor(elapsedMs / frameIntervalMs), fps * 2);
+      if (stdinReady) {
+        const expectedFrames = owedFrames(now);
         for (let i = 1; i < expectedFrames; i++) {
-          if (!ffmpeg.stdin.write(lastFrameBuffer)) stdinReady = false;
-          frameCount++;
+          writeFrame(lastFrameBuffer!);
         }
       }
       // Always write the new frame, even when backpressured.
-      if (!ffmpeg.stdin.write(pngBuffer)) stdinReady = false;
-      frameCount++;
+      writeFrame(pngBuffer);
       lastFrameTime = now;
       lastFrameBuffer = pngBuffer;
+      if (firstFrameAt === null) {
+        firstFrameAt = now;
+        settleFirstFrame?.(now);
+      }
     }
 
     // Ack stays AFTER synchronous processing (current position): acking first
@@ -288,15 +354,67 @@ export async function startScreencast(
     everyNthFrame: 1,
   });
 
+  const stats = (): CaptureStats => ({
+    startedAt: firstFrameAt,
+    endedAt,
+    frames: frameCount,
+    clampLostFrames,
+  });
+
   return {
     getFrameCount: () => frameCount,
+
+    // A fresh snapshot each call: the sidecar is written after cleanup, so it
+    // must see `endedAt`, which only exists once the tail has been flushed.
+    stats,
+
+    firstFrame: (timeoutMs = 3_000) =>
+      firstFrameAt !== null
+        ? Promise.resolve(firstFrameAt)
+        : new Promise<number>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              reject(
+                new Error(
+                  `Obsidian sent no screencast frame within ${timeoutMs}ms — ` +
+                    'the capture never started. Check that the window is visible ' +
+                    'and not minimised, then record again.',
+                ),
+              );
+            }, timeoutMs);
+            firstFramePromise.then((at) => {
+              clearTimeout(timer);
+              resolve(at);
+            });
+          }),
+
+    // The tail flush IS the end of the capture: it pays for every frame owed
+    // since the last one, and the instant it does is the instant the video
+    // stops covering time.
+    flushTail: () => {
+      const now = Date.now();
+      if (lastFrameBuffer !== null) {
+        const owed = owedFrames(now);
+        for (let i = 0; i < owed; i++) writeFrame(lastFrameBuffer);
+      }
+      lastFrameTime = now;
+      endedAt = now;
+    },
+
     detach: () => session.off('Page.screencastFrame', onFrame),
   };
 }
 
-export async function stopScreencast(session: CDPSession, ffmpeg: ChildProcess): Promise<void> {
+export async function stopScreencast(
+  session: CDPSession,
+  ffmpeg: ChildProcess,
+  handle?: ScreencastHandle,
+): Promise<void> {
   await session.send('Page.stopScreencast').catch(() => {});
   await sleep(200);
+
+  // Frames may still be in flight above; pay for the tail before the pipe
+  // closes, or the video comes up short by however long this last gap was.
+  handle?.flushTail();
 
   if (ffmpeg.stdin && !ffmpeg.stdin.destroyed) {
     ffmpeg.stdin.end();
@@ -319,7 +437,11 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
   browser: Browser;
   page: Page;
   cleanup: () => Promise<void>;
-  startRecording: () => Promise<void>;
+  /** Resolves with the capture's stats once frames are flowing; null when the
+   *  pipeline was already running. Final stats (with `endedAt`) are available
+   *  from `getCaptureStats()` after cleanup. */
+  startRecording: () => Promise<CaptureStats | null>;
+  getCaptureStats: () => CaptureStats | null;
 }> {
   const log = createLogger(config.logLevel ?? 'normal');
 
@@ -371,6 +493,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
   let ffmpegProcess: ChildProcess | null = null;
   let browser: Browser | null = null;
   let screencast: ScreencastHandle | null = null;
+  let captureStats: CaptureStats | null = null;
 
   // Closure helper: TypeScript cannot narrow captured `let` bindings inside
   // nested functions, so the catch path can safely detach from any state.
@@ -460,8 +583,8 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     cdpSession = await page.context().newCDPSession(page);
 
     /** Start the screencast + ffmpeg pipeline. */
-    const doStartRecording = async () => {
-      if (!cdpSession || ffmpegProcess) return; // already started or no session
+    const doStartRecording = async (): Promise<CaptureStats | null> => {
+      if (!cdpSession || ffmpegProcess) return null; // already started or no session
       ffmpegProcess = startFfmpeg(config.outputPath, config.fps, config.width, config.height, {
         crf: config.crf,
         preset: config.preset,
@@ -481,12 +604,17 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
         config.fps,
         config.frameDuplication,
       );
+      // "Recording has started" means frames are FLOWING, not that we asked.
+      // The first frame's wall clock is the video's real t=0 — stamping any
+      // earlier would charge the video for time it never captured.
+      await screencast.firstFrame();
       log(
         'normal',
         `▸ Screencast started (${config.fps}fps${config.frameDuplication ? ', frame duplication enabled' : ''})`,
       );
       const rel = path.relative(process.cwd(), config.outputPath);
       log('normal', `▸ Output → ${path.isAbsolute(rel) ? rel : `./${rel}`}`);
+      return screencast.stats();
     };
 
     log('normal', '✓ Obsidian ready for recording');
@@ -494,9 +622,20 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     const cleanup = async () => {
       if (cdpSession && ffmpegProcess) {
         log('normal', '▸ Stopping recording...');
-        await stopScreencast(cdpSession, ffmpegProcess);
+        await stopScreencast(cdpSession, ffmpegProcess, screencast ?? undefined);
         if (screencast) {
-          log('verbose', `▸ Captured ${screencast.getFrameCount()} frames`);
+          const stats = screencast.stats();
+          log('verbose', `▸ Captured ${stats.frames} frames`);
+          // Catch-up the clamp refused is the one honest measure of time the
+          // recording does not contain — say so rather than let the video look
+          // like the capture did not happen.
+          if (stats.clampLostFrames > 0) {
+            log(
+              'normal',
+              `▸ Catch-up clamp dropped ~${(stats.clampLostFrames / config.fps).toFixed(1)}s of frames`,
+            );
+          }
+          captureStats = stats;
           screencast.detach();
           screencast = null;
         }
@@ -535,7 +674,13 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     process.on('SIGTERM', handleSignal);
     process.on('SIGINT', handleSignal);
 
-    return { browser, page, cleanup, startRecording: doStartRecording };
+    return {
+      browser,
+      page,
+      cleanup,
+      startRecording: doStartRecording,
+      getCaptureStats: () => captureStats,
+    };
   } catch (err) {
     if (cdpSession && ffmpegProcess) {
       await stopScreencast(cdpSession, ffmpegProcess).catch(() => {});

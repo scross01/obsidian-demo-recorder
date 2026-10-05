@@ -27,7 +27,18 @@ export interface Sidecar {
   odrVersion?: string;
   generatedAt?: string;
   script?: { id?: string; file?: string; hash?: string };
-  video?: { file?: string; captureMs?: number };
+  video?: {
+    file?: string;
+    /** The wall-clock window the capture covered — the interval the frames
+     *  were written to cover, NOT the last marker's end. */
+    captureMs?: number;
+    /** Frames written to the encoder. The video's length is frames × 1/fps. */
+    frames?: number;
+    fps?: number;
+    /** Time the recorder's catch-up clamp refused to send as frames. It is
+     *  time the wall clock charged for and the video does not contain. */
+    clampLostMs?: number;
+  };
   markers?: SidecarMarker[];
 }
 
@@ -43,6 +54,12 @@ export interface SyncMap {
   status: SyncStatus;
   /** Measured gap between the sidecar's captureMs and the video's duration. */
   driftMs: number;
+  /**
+   * How much of that gap the recorder's catch-up clamp is known to explain
+   * (frames it refused to send because a stall was too long to catch up on).
+   * 0 for any sidecar written before the clamp was reported.
+   */
+  clampLostMs: number;
   /** The program's real length — the video's own duration when known. */
   totalMs: number;
   /** True when a sidecar supplied this clip's time rather than an estimate. */
@@ -91,6 +108,7 @@ export function buildSyncMap(
 
   const videoDurationMs = opts.videoDurationMs;
   const captureMs = sidecar?.video?.captureMs;
+  const clampLostMs = sidecar?.video?.clampLostMs ?? 0;
   const tolerance = Math.max((2 * 1000) / (opts.fps ?? 30), 250);
   const driftMs =
     typeof videoDurationMs === 'number' && typeof captureMs === 'number'
@@ -119,6 +137,7 @@ export function buildSyncMap(
   return {
     status,
     driftMs,
+    clampLostMs,
     totalMs:
       typeof videoDurationMs === 'number'
         ? Math.round(videoDurationMs)

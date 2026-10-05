@@ -282,6 +282,114 @@ describe('harness', () => {
     nowSpy.mockRestore();
   });
 
+  it('catch-up rounds to the nearest frame, so gaps do not shave time off the video', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(3_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload); // first frame: 1 write, no catch-up possible yet
+    expect(write).toHaveBeenCalledTimes(1);
+
+    // 50ms is 1.5 frames. Truncating writes 1 frame and silently loses 17ms of
+    // the video; rounding writes 2. The error becomes a coin flip per gap
+    // instead of a one-way ratchet — which is what made every recorded marker
+    // drift later than the frame it names.
+    nowSpy.mockReturnValue(3_000_000 + 50);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(write).toHaveBeenCalledTimes(3); // 2 frames for this gap + the first
+
+    // A gap shorter than one frame still costs exactly one frame.
+    nowSpy.mockReturnValue(3_000_000 + 50 + 10);
+    await cb({ ...framePayload, sessionId: 3 });
+    expect(write).toHaveBeenCalledTimes(4);
+
+    nowSpy.mockRestore();
+  });
+
+  it('stats: origin is the first frame, and the clamp counts what it dropped', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(4_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    // Nothing captured yet: no origin, no end, no frames. Reporting a start
+    // time here would be the head-gap bug all over again.
+    expect(handle.stats()).toMatchObject({ startedAt: null, endedAt: null, frames: 0 });
+
+    const cb = listeners['Page.screencastFrame'][0];
+    await cb(framePayload);
+    expect(handle.stats().startedAt).toBe(4_000_000);
+
+    // A 5s stall: 150 frames are owed, PERF-05 sends 60. The other 90 are
+    // real seconds the wall clock charged for and the video does not hold.
+    nowSpy.mockReturnValue(4_000_000 + 5_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(handle.stats().frames).toBe(1 + 60);
+    expect(handle.stats().clampLostFrames).toBe(150 - 60);
+
+    nowSpy.mockRestore();
+  });
+
+  it('flushTail pays for the gap since the last frame and ends the capture', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(5_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+    await cb(framePayload);
+    expect(handle.stats().endedAt).toBeNull(); // still capturing
+
+    // 200ms of tail, then the pipe closes: those 6 frames are time the video
+    // covers and the timestamps describe.
+    nowSpy.mockReturnValue(5_000_200);
+    handle.flushTail();
+    expect(handle.stats().frames).toBe(1 + 6);
+    expect(handle.stats().endedAt).toBe(5_000_200);
+
+    // Idempotent: a second flush must not pay for the same gap twice.
+    handle.flushTail();
+    expect(handle.stats().frames).toBe(1 + 6);
+
+    nowSpy.mockRestore();
+  });
+
+  it('firstFrame resolves with the frame clock, and rejects when none arrives', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(6_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const pending = handle.firstFrame(50);
+    const cb = listeners['Page.screencastFrame'][0];
+    nowSpy.mockReturnValue(6_000_042);
+    await cb(framePayload);
+
+    await expect(pending).resolves.toBe(6_000_042);
+    // Already satisfied afterwards — no second wait.
+    await expect(handle.firstFrame(50)).resolves.toBe(6_000_042);
+    nowSpy.mockRestore();
+
+    // A capture that never gets a frame is a failure, not a silent zero-length
+    // video: say so in a sentence the user can act on.
+    const idle = makeFrameSession();
+    const idle2 = makeFfmpeg(() => true);
+    const never = await startScreencast(
+      idle.session as unknown as CDPSession,
+      idle2.ffmpeg,
+      30,
+      true,
+    );
+    await expect(never.firstFrame(20)).rejects.toThrow(/no screencast frame within 20ms/);
+  });
+
   it('backpressure: write false → next frame skips duplication until drain (PERF-05)', async () => {
     const { startScreencast } = await import('../src/harness.js');
     const { listeners, session } = makeFrameSession();

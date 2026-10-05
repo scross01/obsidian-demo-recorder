@@ -138,6 +138,14 @@ describe('launchObsidian (TEST-03)', () => {
     off: ReturnType<typeof vi.fn>;
     send: ReturnType<typeof vi.fn>;
   };
+  /** Listeners registered on the fake CDP session, so a test can deliver the
+   *  screencast frame startRecording() now waits for before resolving. */
+  const sessionListeners = new Map<string, Array<(p: unknown) => unknown>>();
+  const emitScreencastFrame = async (): Promise<void> => {
+    for (const cb of sessionListeners.get('Page.screencastFrame') ?? []) {
+      await cb({ data: Buffer.from('png').toString('base64'), sessionId: 1 });
+    }
+  };
 
   beforeAll(async () => {
     killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
@@ -156,7 +164,13 @@ describe('launchObsidian (TEST-03)', () => {
       waitFor: vi.fn().mockRejectedValue(new Error('hidden')),
       click: vi.fn().mockResolvedValue(undefined),
     };
-    session = { on: vi.fn(), off: vi.fn(), send: vi.fn(async () => ({})) };
+    session = {
+      on: vi.fn((ev: string, cb: (p: unknown) => unknown) => {
+        (sessionListeners.get(ev) ?? sessionListeners.set(ev, []).get(ev)!).push(cb);
+      }),
+      off: vi.fn(),
+      send: vi.fn(async () => ({})),
+    };
     page = {
       setViewportSize: vi.fn(async () => {}),
       evaluate: vi.fn(async () => []),
@@ -241,7 +255,14 @@ describe('launchObsidian (TEST-03)', () => {
     const b = await launchObsidian(makeConfig(tmp, 'b'));
     expect(process.listenerCount('SIGTERM')).toBe(before.sigterm + 1);
 
-    await b.startRecording();
+    // startRecording() resolves only once frames are FLOWING (plan 066): the
+    // origin every measured span is rebased onto is the first frame's clock,
+    // not the moment we asked for a screencast.
+    const started = b.startRecording();
+    await emitScreencastFrame();
+    const stats = await started;
+    expect(stats?.startedAt).toBeGreaterThan(0);
+    expect(stats?.frames).toBe(1);
     // screencast listener attached on the CDP session (plan 003-A)
     expect(session.on).toHaveBeenCalledWith('Page.screencastFrame', expect.any(Function));
 

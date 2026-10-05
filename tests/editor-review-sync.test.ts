@@ -154,6 +154,30 @@ describe('Review sync model (plan 061)', () => {
     expect(ok.driftMs).toBe(100);
   });
 
+  it('carries the recorder’s admitted frame loss so drift can name its cause', async () => {
+    const lossy: Sidecar = {
+      video: { file: 'demo.mp4', captureMs: 9000, frames: 240, fps: 30, clampLostMs: 3000 },
+      markers: sidecar.markers,
+    };
+    const sync = buildSyncMap(built, lossy, { videoDurationMs: 6000 });
+
+    // The video is 3s short, and the recorder says why: after a stall it
+    // refused to send catch-up frames. An unexplained "off by 3000ms" is the
+    // kind of number people stop reading; a named one is actionable.
+    expect(sync.status).toBe('drift');
+    expect(sync.driftMs).toBe(-3000);
+    expect(sync.clampLostMs).toBe(3000);
+
+    // A sidecar from before the clamp was reported reads as no explanation,
+    // not as a fabricated one.
+    expect(buildSyncMap(built, lossy, { videoDurationMs: 6000 }).clampLostMs).toBe(3000);
+    const older: Sidecar = {
+      video: { file: 'demo.mp4', captureMs: 9000 },
+      markers: sidecar.markers,
+    };
+    expect(buildSyncMap(built, older, { videoDurationMs: 6000 }).clampLostMs).toBe(0);
+  });
+
   it('tolerates a clip the sidecar never saw instead of throwing', () => {
     const sparse: Sidecar = {
       video: { file: 'demo.mp4', captureMs: 6300 },

@@ -1118,6 +1118,76 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(fs.existsSync(timelinePath())).toBe(false);
   });
 
+  it('plan 066: captureMs is the capture WINDOW, and the origin is the first frame', async () => {
+    // The sidecar's captureMs used to be "the last marker's end", while the
+    // video ran on to the end of the pipe. Comparing the two made every run
+    // read as drift. Both now describe the same interval: the wall clock the
+    // harness actually captured between the first frame and the flushed tail.
+    const FIRST = 5_000_000;
+    const LAST = 5_009_300; // a 9300ms window
+    launchResult.startRecording.mockResolvedValue({
+      startedAt: FIRST,
+      endedAt: null,
+      frames: 279,
+      clampLostFrames: 0,
+    });
+    (launchResult as any).getCaptureStats = vi.fn(() => ({
+      startedAt: FIRST,
+      endedAt: LAST,
+      frames: 279,
+      clampLostFrames: 0,
+    }));
+
+    runnerInstance.timings = [
+      { kind: 'scene', sceneIndex: 0, actionIndex: -1, startMs: 0, endMs: 1630 },
+    ];
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    const timeline = JSON.parse(fs.readFileSync(path.join(outputDir, 'timeline.json'), 'utf8'));
+    // NOT 1630 (the last marker) — the interval the video actually covers.
+    expect(timeline.video.captureMs).toBe(9300);
+    expect(timeline.video.frames).toBe(279);
+    expect(timeline.video.fps).toBe(30);
+    expect(timeline.video.clampLostMs).toBe(0);
+    // Markers are still relative to the capture origin, so they are unchanged:
+    // the origin moved, not the measurements.
+    expect(timeline.markers[0]).toMatchObject({ kind: 'scene', startMs: 0, endMs: 1630 });
+  });
+
+  it('plan 066: frames the catch-up clamp refused are reported as lost time', async () => {
+    // PERF-05's 2s clamp drops frames after a long stall — real time the wall
+    // clock charged for and the video does not contain. Stating it is the whole
+    // point of keeping it; the drift chip can now name the cause.
+    const FIRST = 5_000_000;
+    launchResult.startRecording.mockResolvedValue({
+      startedAt: FIRST,
+      endedAt: null,
+      frames: 240,
+      clampLostFrames: 90,
+    });
+    (launchResult as any).getCaptureStats = vi.fn(() => ({
+      startedAt: FIRST,
+      endedAt: FIRST + 11_000,
+      frames: 240,
+      clampLostFrames: 90,
+    }));
+
+    runnerInstance.timings = [
+      { kind: 'scene', sceneIndex: 0, actionIndex: -1, startMs: 0, endMs: 1630 },
+    ];
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+
+    await runRecord();
+
+    const timeline = JSON.parse(fs.readFileSync(path.join(outputDir, 'timeline.json'), 'utf8'));
+    // 90 frames at 30fps = 3s the video is short by.
+    expect(timeline.video.clampLostMs).toBe(3000);
+    expect(timeline.video.frames).toBe(240);
+    expect(timeline.video.captureMs).toBe(11_000);
+  });
+
   it('stills cache hit skips relaunch AND does not rewrite the manifest', async () => {
     runnerControl.useRealRunner = true;
     const { launchObsidian } = await import('../src/harness.js');

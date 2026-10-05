@@ -62,7 +62,7 @@ Scripts that aren't pure data — macros, helper functions, template literals, s
 |---|---|
 | `exact timing` | The recording carries a `timeline.json` sidecar, so clip positions are the **measured** spans from that run. |
 | `estimated` | No sidecar — the recording predates it, or it was a `--stills` run. Clip positions are the board's estimates and will not line up exactly. |
-| `timing drift` | The sidecar's total and the video's real duration disagree by more than two frames. The numbers are reported, never quietly rescaled. |
+| `timing drift` | The sidecar's total and the video's real duration disagree by more than two frames. The numbers are reported, never quietly rescaled. Hovering the chip names the cause when the recording admitted to one — time it could not catch up on after a stall is a different problem from an unexplained gap. |
 | `script changed` | The script on disk no longer matches the one that was recorded. The mapping is kept as recorded and flagged, so you can still watch what happened. |
 
 Clips on the board always stay on their **estimated** layout: drag-reorder and drag-to-retime are computed from those numbers, and geometry that shifted under the pointer would make the editor worse. The mismatch between the playhead and the clips is the diagnostic, not a defect.

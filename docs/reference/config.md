@@ -147,8 +147,8 @@ MISSING. The `verify` command does exactly this for you; see [CLI reference](/cl
 
 Every successful **video** run also writes `timeline.json` into the output directory — the
 *measured* wall-clock span of every card, scene and action, relative to video t=0 (the
-moment the screencast starts). `--preview` and `--stills` runs capture no video and write
-none.
+**first frame** the screencast produced; the video cannot show anything before it has one).
+`--preview` and `--stills` runs capture no video and write none.
 
 This is what lets the [editor's Review mode](/editor#review) map the board onto a real
 video: the board's clip positions are *estimates* (a click is assumed 400ms), so without
@@ -161,7 +161,7 @@ from "the script moved on".
   "odrVersion": "0.2.0",
   "generatedAt": "2026-10-04T12:00:00.000Z",
   "script": { "id": "my-demo", "file": "my-demo.ts", "hash": "<sha256 of the script file>" },
-  "video": { "file": "my-demo.mp4", "captureMs": 8421 },
+  "video": { "file": "my-demo.mp4", "captureMs": 8421, "frames": 253, "fps": 30, "clampLostMs": 0 },
   "markers": [
     { "kind": "titleCard", "sceneIndex": -1, "actionIndex": -1, "startMs": 0, "endMs": 2000 },
     { "kind": "action", "sceneIndex": 0, "actionIndex": 0, "type": "open-file", "startMs": 2000, "endMs": 2530 },
@@ -172,7 +172,9 @@ from "the script moved on".
 
 | Field | Meaning |
 |-------|---------|
-| `video.file` / `video.captureMs` | The recording this describes and its measured length |
+| `video.file` / `video.captureMs` | The recording this describes, and the wall-clock window the capture covered — from the first frame to the flushed tail. It is *not* the last marker's end: the video runs on past the last action, and comparing the two would report drift on every run. |
+| `video.frames` / `video.fps` | Frames written to the encoder. The video's own length is `frames × 1/fps`, so these are what let a consumer check the capture against the file. |
+| `video.clampLostMs` | Time the recorder's catch-up clamp refused to send as frames. After a long stall it will not replay the backlog (that burst delays the screencast ack and makes Chromium *drop* frames instead), so this is real time the wall clock charged for and the video does not contain. Normally `0`; non-zero means the video is short by that much. |
 | `markers[].kind` | `titleCard`, `endCard`, `scene` or `action` |
 | `markers[].sceneIndex` / `actionIndex` | Where in the script the marker belongs (`-1` for cards and scene rows) |
 | `markers[].type` | The action's type, for `action` markers |

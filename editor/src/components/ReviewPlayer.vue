@@ -55,13 +55,23 @@ const statusLabel: Record<SyncStatus | 'none', string> = {
 
 /** Computed, not a literal — the drift figure is only known after the video's
  *  metadata loads, so a plain object here would freeze the pre-load value. */
-const statusHint = computed<Record<SyncStatus | 'none', string>>(() => ({
-  exact: 'Clip times come from this recording (timeline.json).',
-  estimated: 'No timing sidecar for this recording, so clip positions are the board’s estimates.',
-  drift: `The sidecar and the video disagree by ${props.sync?.driftMs ?? 0}ms — clip times may be off.`,
-  diverged: 'The script changed since this recording — clip times may be off.',
-  none: 'No recording yet — record one to review it.',
-}));
+const statusHint = computed<Record<SyncStatus | 'none', string>>(() => {
+  // Name the cause when we know it: a gap the recorder admitted to dropping is
+  // a different problem from an unexplained one, and "off by 1.2s" with no
+  // reason is the kind of number people learn to ignore.
+  const clamp = props.sync?.clampLostMs ?? 0;
+  const drift = props.sync?.driftMs ?? 0;
+  return {
+    exact: 'Clip times come from this recording (timeline.json).',
+    estimated: 'No timing sidecar for this recording, so clip positions are the board’s estimates.',
+    drift:
+      clamp > 0
+        ? `The sidecar and the video disagree by ${drift}ms. ${clamp}ms of that is time the recorder could not catch up on after a stall — frames it chose not to replay — so the video does not contain everything the capture measured.`
+        : `The sidecar and the video disagree by ${drift}ms — clip times may be off.`,
+    diverged: 'The script changed since this recording — clip times may be off.',
+    none: 'No recording yet — record one to review it.',
+  };
+});
 
 const isDrifting = computed(() => props.status === 'drift' || props.status === 'diverged');
 

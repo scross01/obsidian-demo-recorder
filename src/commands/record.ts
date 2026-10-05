@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
-import { launchObsidian, renderWithBackground } from '../harness.js';
+import { launchObsidian, renderWithBackground, type CaptureStats } from '../harness.js';
 import { SceneRunner, type ActionTiming } from '../runner.js';
 import { setupVault, installPlugin, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
@@ -429,6 +429,15 @@ async function writeTimelineSidecar(args: {
   outputDir: string;
   videoFile: string;
   captureStartedAt: number;
+  /** The capture's own length, in the same units the video's frame count is:
+   *  the wall-clock window the capture actually covered. Measured by the
+   *  harness (endedAt − startedAt), NOT derived from the last marker — those
+   *  are two different intervals, and comparing them made every run read as
+   *  drift. Optional so a sidecar from an older recorder still loads. */
+  captureMs?: number;
+  frames?: number;
+  fps?: number;
+  clampLostFrames?: number;
   timings: readonly ActionTiming[];
   cards: readonly CardSpan[];
   log: Log;
@@ -461,7 +470,10 @@ async function writeTimelineSidecar(args: {
   }
   // Ascending by start time so a consumer can walk the markers in one pass.
   markers.sort((a, b) => (a.startMs as number) - (b.startMs as number));
-  const captureMs = markers.reduce((max, m) => Math.max(max, m.endMs as number), 0);
+  // Fall back to the last marker only when the harness gave us nothing (an
+  // older recorder, or a capture that never started).
+  const captureMs =
+    args.captureMs ?? markers.reduce((max, m) => Math.max(max, m.endMs as number), 0);
   const scriptContent = await fs.promises.readFile(resolvedPath, 'utf8');
   const timeline = {
     odrVersion: readOdrVersion(),
@@ -472,7 +484,17 @@ async function writeTimelineSidecar(args: {
       // Same recipe as the stills manifest's script hash.
       hash: crypto.createHash('sha256').update(scriptContent).digest('hex'),
     },
-    video: { file: videoFile, captureMs },
+    video: {
+      file: videoFile,
+      captureMs,
+      // The video's own length is frames × 1/fps, so these are what let a
+      // consumer check the capture against the file instead of guessing.
+      ...(args.frames === undefined ? {} : { frames: args.frames }),
+      ...(args.fps === undefined ? {} : { fps: args.fps }),
+      ...(args.clampLostFrames === undefined
+        ? {}
+        : { clampLostMs: Math.round((args.clampLostFrames / (args.fps || 30)) * 1000) }),
+    },
     markers,
   };
   const timelinePath = path.join(outputDir, 'timeline.json');
@@ -1075,7 +1097,15 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     // Plan 061: video t=0 — the moment the screencast starts. Every measured
     // span is relative to this. Stills-only and preview never call
     // startRecording(), so they leave it null and write no sidecar.
+    // Plan 066: the origin is the FIRST FRAME, not the call. The video cannot
+    // show anything before it has a frame, so an earlier stamp would charge
+    // the video for time it never captured and push every marker late.
     let captureStartedAt: number | null = null;
+    // The harness's own view of the capture: first frame, last frame, how many
+    // frames reached the encoder, and what the catch-up clamp refused to send.
+    let captureStats: CaptureStats | null = null;
+    // A harness without stats (older build, or a test double) still records —
+    // the sidecar just falls back to the last marker for its length.
     if (!stillsOnly) {
       // If the script has a title card, inject it into the DOM. Video mode
       // waits for the browser to paint it before starting the screencast
@@ -1086,13 +1116,13 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
         if (!previewMode) {
           await page.waitForTimeout(200);
           // Start the screencast
-          await launchResult.startRecording();
-          captureStartedAt = Date.now();
+          captureStats = await launchResult.startRecording();
+          captureStartedAt = captureStats?.startedAt ?? Date.now();
         }
       } else if (!previewMode) {
         // Start the screencast
-        await launchResult.startRecording();
-        captureStartedAt = Date.now();
+        captureStats = await launchResult.startRecording();
+        captureStartedAt = captureStats?.startedAt ?? Date.now();
       }
     }
 
@@ -1128,6 +1158,11 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     // Finalize the recording before render pass so raw.mp4's moov atom is written
     await cleanup?.();
     cleanup = undefined;
+    // Read the final stats AFTER cleanup, and prefer them: endedAt only exists
+    // once the tail has been flushed and the pipe closed, so the pair returned
+    // by startRecording() is a strictly earlier snapshot.
+    const finalStats: CaptureStats | null =
+      launchResult.getCaptureStats?.() ?? captureStats ?? null;
 
     if (previewMode) {
       // Nothing to write: no raw capture to render, no caches to record.
@@ -1150,12 +1185,19 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       // Deliberately NOT part of the cache key: a cache hit re-renders the same
       // raw.mp4 byte-for-byte, so the original run's sidecar stays correct.
       if (captureStartedAt !== null) {
+        const startedAt = finalStats?.startedAt ?? null;
+        const endedAt = finalStats?.endedAt ?? null;
+        const spanMs = startedAt !== null && endedAt !== null ? endedAt - startedAt : undefined;
         await writeTimelineSidecar({
           script,
           resolvedPath,
           outputDir,
           videoFile: path.basename(outputPath),
           captureStartedAt,
+          ...(spanMs === undefined ? {} : { captureMs: spanMs }),
+          ...(finalStats === null ? {} : { frames: finalStats.frames }),
+          fps: Number(opts.fps),
+          ...(finalStats === null ? {} : { clampLostFrames: finalStats.clampLostFrames }),
           timings: runner.timings,
           cards: cardSpans,
           log,
