@@ -7,6 +7,13 @@ import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
 import MeasurementLane from './MeasurementLane.vue';
 import { PX_PER_SEC, type ActionMark, type Region } from '../regions';
+import {
+  insertionIndexAt,
+  markerX,
+  trackAtPoint,
+  type ClipRect,
+  type TrackRect,
+} from '../drop-target';
 import type { SyncStatus } from '../sync';
 
 const SNAP_GRID_MS = 1000; // the toggleable 1 s grid (decision 6b)
@@ -135,25 +142,69 @@ function undoSortableMove(evt: Sortable.SortableEvent, selector: string): void {
 
 /** Pointer position during an active Sortable drag (drop-decision input). */
 let dragPointer: { x: number; y: number } | null = null;
-function onDragPointerMove(e: PointerEvent): void {
-  dragPointer = { x: e.clientX, y: e.clientY };
+
+// ── Drop preview (plan 069) ───────────────────────────────────────────────
+// One rule, two callers: the preview and the drop both read insertionIndexAt
+// and trackAtPoint, so the violet line cannot disagree with where the clip
+// actually lands.
+const dropPreview = ref<{ sceneIndex: number; index: number; x: number } | null>(null);
+let dragItem: Element | null = null;
+let cachedTracks: TrackRect[] = [];
+let previewFrame = 0;
+
+/** Measured scene rows, in document order. Rows do not move during a drag. */
+function trackRects(): TrackRect[] {
+  const el = bodyEl.value;
+  if (!el) return [];
+  return Array.from(el.querySelectorAll<HTMLElement>('.track-body[data-scene-index]')).map(
+    (node) => {
+      const r = node.getBoundingClientRect();
+      return {
+        sceneIndex: Number(node.dataset.sceneIndex),
+        top: r.top,
+        bottom: r.bottom,
+        left: r.left,
+      };
+    },
+  );
 }
 
-/** The scene track body under a viewport point, or null. */
-function trackAtPoint(x: number, y: number): HTMLElement | null {
-  const tracks = Array.from(
-    bodyEl.value?.querySelectorAll<HTMLElement>('.track-body[data-scene-index]') ?? [],
-  );
-  let nearest: { el: HTMLElement; dist: number } | null = null;
-  for (const el of tracks) {
-    const r = el.getBoundingClientRect();
-    if (y >= r.top && y <= r.bottom && x >= r.left - 40) return el;
-    const dist = y < r.top ? r.top - y : y - r.bottom;
-    if (!nearest || dist < nearest.dist) nearest = { el, dist };
+/** Measured action clips of one row, EXCLUDING the dragged element. */
+function clipRects(row: HTMLElement, dragged: Element | null): ClipRect[] {
+  return Array.from(row.querySelectorAll<HTMLElement>('.clip.is-action'))
+    .filter((el) => el !== dragged)
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, width: r.width };
+    });
+}
+
+function updateDropPreview(): void {
+  const p = dragPointer;
+  if (!p) return;
+  const track = trackAtPoint(cachedTracks, p.x, p.y);
+  const row =
+    track === null
+      ? null
+      : (bodyEl.value?.querySelector<HTMLElement>(
+          `.track-body[data-scene-index="${track.sceneIndex}"]`,
+        ) ?? null);
+  if (track === null || row === null) {
+    dropPreview.value = null;
+    return;
   }
-  // Falls back to the vertically-nearest track so a drop slightly off a
-  // 72px track still lands somewhere sensible.
-  return nearest && nearest.dist <= 30 ? nearest.el : null;
+  const rects = clipRects(row, dragItem);
+  const index = insertionIndexAt(rects, p.x);
+  dropPreview.value = { sceneIndex: track.sceneIndex, index, x: markerX(rects, index, p.x) };
+}
+
+function onDragPointerMove(e: PointerEvent): void {
+  dragPointer = { x: e.clientX, y: e.clientY };
+  if (previewFrame) return; // at most one recompute per frame
+  previewFrame = requestAnimationFrame(() => {
+    previewFrame = 0;
+    updateDropPreview();
+  });
 }
 
 function initSortables(): void {
@@ -178,33 +229,42 @@ function initSortables(): void {
           draggable: '.clip.is-action',
           filter: '.retime-handle',
           preventOnFilter: false,
-          onStart: () => {
+          onStart: (evt) => {
             dragPointer = null;
+            dragItem = evt.item;
+            // Rows do not move during a drag — only clips do (Sortable
+            // re-parents the dragged element). Measure once, here.
+            cachedTracks = trackRects();
+            dropPreview.value = null;
             window.addEventListener('pointermove', onDragPointerMove);
           },
           onEnd: (evt) => {
             window.removeEventListener('pointermove', onDragPointerMove);
+            // Every exit path clears the preview.
+            cancelAnimationFrame(previewFrame);
+            previewFrame = 0;
+            dropPreview.value = null;
+            dragItem = null;
             undoSortableMove(evt, '.clip.is-action');
             const fromScene = Number((evt.from as HTMLElement).dataset.sceneIndex);
             const fromIdx = evt.oldIndex ?? -1;
             // Chrome coalesces pointermove during drags, so the recorded
             // position can be stale — the native pointerup coordinates are
-            // the exact drop point.
+            // the exact drop point. (The preview uses the coalesced stream
+            // because it must be live; the drop keeps pointerup.)
             const oe = (evt as unknown as { originalEvent?: PointerEvent }).originalEvent;
             const point =
               oe && typeof oe.clientX === 'number' ? { x: oe.clientX, y: oe.clientY } : dragPointer;
             if (Number.isNaN(fromScene) || fromIdx < 0 || !point) return;
-            const to = trackAtPoint(point.x, point.y);
+            const to = trackAtPoint(trackRects(), point.x, point.y);
             if (to === null) return;
-            const toScene = Number(to.dataset.sceneIndex);
-            // Insertion index: clips (excluding the dragged one) whose
-            // center is left of the pointer in the target track.
-            let toIdx = 0;
-            for (const el of Array.from(to.querySelectorAll<HTMLElement>('.clip.is-action'))) {
-              if (el === evt.item) continue;
-              const r = el.getBoundingClientRect();
-              if (r.left + r.width / 2 < point.x) toIdx++;
-            }
+            const toScene = to.sceneIndex;
+            const toEl = bodyEl.value?.querySelector<HTMLElement>(
+              `.track-body[data-scene-index="${toScene}"]`,
+            );
+            if (!toEl) return;
+            // Same function the live rule uses (plan 069).
+            const toIdx = insertionIndexAt(clipRects(toEl, evt.item), point.x);
             if (fromScene === toScene && fromIdx === toIdx) return;
             props.store!.moveAction(
               { sceneIndex: fromScene, actionIndex: fromIdx },
@@ -525,10 +585,24 @@ function onPointerUp(): void {}
           v-for="(track, trackIndex) in built.tracks"
           :key="track.id"
           class="track-body"
-          :class="{ 'is-scene-track': track.id.startsWith('scene:') }"
+          :class="{
+            'is-scene-track': track.id.startsWith('scene:'),
+            'is-drop-target':
+              track.id.startsWith('scene:') && dropPreview?.sceneIndex === trackSceneIndex(track),
+          }"
           :data-scene-index="trackSceneIndex(track)"
           :style="{ width: `${contentWidth}px` }"
         >
+          <!-- Plan 069: the slot the dragged clip will drop into. Same
+               computation as the drop, so the line cannot lie. -->
+          <div
+            v-if="
+              track.id.startsWith('scene:') && dropPreview?.sceneIndex === trackSceneIndex(track)
+            "
+            class="drop-rule"
+            aria-hidden="true"
+            :style="{ left: `${dropPreview?.x ?? 0}px` }"
+          />
           <!-- Plan 067: a scene row's own extent on the program axis, so the
                space to its left reads as position rather than as a gap. -->
           <span

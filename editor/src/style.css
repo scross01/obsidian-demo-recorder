@@ -384,10 +384,6 @@ input:disabled {
   cursor: grabbing;
 }
 
-.sortable-ghost {
-  opacity: 0.4;
-}
-
 .track-header .name {
   font-weight: 600;
   font-size: 12px;
@@ -1176,6 +1172,24 @@ input:disabled {
 
 .sortable-ghost {
   opacity: 0.35;
+}
+
+/* ── Drop preview (plan 069) ─────────────────────────────────────────────
+   Violet = selection, which is exactly what the insertion slot is; the amber
+   playhead must not be reused. A 2px rule is the whole affordance. */
+.drop-rule {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--violet);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.track-body.is-drop-target {
+  background: rgba(167, 139, 250, 0.06);
 }
 
 /* Retime handle + live readout */

@@ -95,7 +95,7 @@ The panel docks on the **right** by default; the tab strip's **Right / Bottom** 
 
 ### Drag to arrange
 
-- **Clips** drag horizontally to reorder within a scene track, and across scene tracks to move between scenes.
+- **Clips** drag horizontally to reorder within a scene track, and across scene tracks to move between scenes. While dragging, the receiving row tints and a violet rule marks the exact insertion slot — the same computation the drop uses, so the line cannot disagree with where the clip lands.
 - **Scenes** reorder by dragging their track-header rows up and down — anywhere on the row starts a drag (the grip is the affordance); the row's buttons keep working.
 - **Clip edges retime**: drag a clip's right edge to change its time-bearing field (`wait.ms`, `delay`, `timeout`, `duration`) with a live mono readout; drags snap to the toggleable **1 s grid**. Card edges retime the card duration.
 - The inspector's move buttons (single chevron = within track, double chevron = across scenes) relocate a clip; they are real buttons, so they are keyboard-accessible.
