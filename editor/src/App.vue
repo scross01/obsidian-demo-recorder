@@ -11,6 +11,7 @@ import {
 } from './api';
 import { buildTimeline, type Clip } from './timeline';
 import { buildSyncMap, type Sidecar } from './sync';
+import { shouldShowPlayer, type Tab } from './review-view';
 import { canonicalJson } from '../../src/editor-schema.js';
 import { EditorStore, type Selection } from './store';
 import HeaderBar from './components/HeaderBar.vue';
@@ -28,9 +29,9 @@ const loadError = ref<string | null>(null);
 // #stills / #runs deep-links open the editor on a given tab; #review also turns
 // Review on (plan 064 — the one deep link that needs more than a tab swap).
 const reviewOn = ref(location.hash === '#review');
-const tab = ref<'timeline' | 'stills' | 'runs'>(
+const tab = ref<Tab>(
   location.hash === '#stills' || location.hash === '#runs'
-    ? (location.hash.slice(1) as 'stills' | 'runs')
+    ? (location.hash.slice(1) as Tab)
     : 'timeline',
 );
 const zoomPx = 106; // px per second — the mock's "zoom 106 px/s"
@@ -117,6 +118,11 @@ const syncStatus = computed(() => {
   if (!videoFile.value) return 'none' as const;
   return syncMap.value?.status ?? ('estimated' as const);
 });
+
+/** Plan 066: the player and its empty state belong to the Timeline tab alone —
+ *  on Stills/Runs they rendered above (and read as overlapping) that tab's
+ *  content. `shouldShowBoard` guards the lossy branch's board the same way. */
+const playerVisible = computed(() => shouldShowPlayer(tab.value, reviewOn.value));
 
 /** The clip the video is on, so the board can keep it in view while playing. */
 const activeClipId = computed(() => syncMap.value?.clipAt(playheadMs.value)?.id ?? null);
@@ -482,43 +488,15 @@ async function doClose(): Promise<void> {
 
           <OpenScreen v-else-if="!state.script" :recents="state.recents" @opened="onOpened" />
 
-          <template v-else-if="state.script?.lossy">
-            <div class="lossy-banner">
-              <h2>Read-only preview</h2>
-              <p>{{ state.script.lossyReason ?? 'this script is not editable' }}</p>
-              <p v-if="state.script.lossyLine" class="mono">
-                first offense: <span class="line-ref">line {{ state.script.lossyLine }}</span>
-              </p>
-              <p>
-                Record still works. Editable scripts are pure-data defineScript object literals.
-              </p>
-            </div>
-            <!-- Plan 061: lossy scripts get the board too, read-only. They are
-                 exactly the scripts you cannot easily debug otherwise, so
-                 hiding the timeline from them was backwards. -->
-            <TimelineTab
-              :store="null"
-              :model="state.script.model"
-              :version="0"
-              :playhead-ms="playheadMs"
-              :selected-id="selectedId"
-              :selection="selection"
-              :snap="false"
-              :reveal-clip-id="activeClipId"
-              :lanes="laneRegions"
-              :action-marks="laneActionMarks"
-              :program-ms="laneProgramMs"
-              :sync-status="laneStatus"
-              @select="onSelect"
-              @select-scene="selection = $event"
-              @scrub="onScrub"
-              @seek="onScrub"
-            />
-          </template>
-
-          <template v-else-if="state.script && store">
+          <!-- A script is loaded from here down (plan 066). ONE ReviewPlayer
+               serves both branches — editable and lossy (lossy scripts are
+               exactly the ones you cannot debug otherwise) — rendered FIRST so
+               the `.main.review` flex column pins it above the board, and only
+               on the Timeline tab while Review is on; its "No recording to
+               review" empty state is scoped the same way. -->
+          <template v-else>
             <ReviewPlayer
-              v-if="reviewOn"
+              v-if="playerVisible"
               ref="player"
               :src="videoSrc"
               :file-name="videoFile ?? ''"
@@ -534,36 +512,85 @@ async function doClose(): Promise<void> {
               @pick="pickTake"
               @record="startRecord(false)"
             />
-            <TimelineTab
-              v-show="tab === 'timeline'"
-              :model="store.model"
-              :version="version"
-              :playhead-ms="playheadMs"
-              :selected-id="selectedId"
-              :selection="selection"
-              :snap="snap"
-              :store="store"
-              :reveal-clip-id="activeClipId"
-              :lanes="laneRegions"
-              :action-marks="laneActionMarks"
-              :program-ms="laneProgramMs"
-              :sync-status="laneStatus"
-              @select="onSelect"
-              @select-scene="selection = $event"
-              @scrub="onScrub"
-              @seek="onScrub"
-            />
-            <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
-            <RunsTab
-              v-show="tab === 'runs'"
-              :runs="runs"
-              :running="running"
-              :log-lines="logLines"
-              :last-error="runError"
-              @record="startRecord($event)"
-              @preview="startRecord(false, true)"
-              @stop="stopRecord"
-            />
+
+            <template v-if="state.script?.lossy">
+              <div class="lossy-banner">
+                <h2>Read-only preview</h2>
+                <p>{{ state.script.lossyReason ?? 'this script is not editable' }}</p>
+                <p v-if="state.script.lossyLine" class="mono">
+                  first offense: <span class="line-ref">line {{ state.script.lossyLine }}</span>
+                </p>
+                <p>
+                  Record still works. Editable scripts are pure-data defineScript object literals.
+                </p>
+              </div>
+              <!-- Plan 061: lossy scripts get the board too, read-only. They are
+                   exactly the scripts you cannot easily debug otherwise, so
+                   hiding the timeline from them was backwards. -->
+              <TimelineTab
+                v-show="tab === 'timeline'"
+                :store="null"
+                :model="state.script.model"
+                :version="0"
+                :playhead-ms="playheadMs"
+                :selected-id="selectedId"
+                :selection="selection"
+                :snap="false"
+                :reveal-clip-id="activeClipId"
+                :lanes="laneRegions"
+                :action-marks="laneActionMarks"
+                :program-ms="laneProgramMs"
+                :sync-status="laneStatus"
+                @select="onSelect"
+                @select-scene="selection = $event"
+                @scrub="onScrub"
+                @seek="onScrub"
+              />
+              <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
+              <RunsTab
+                v-show="tab === 'runs'"
+                :runs="runs"
+                :running="running"
+                :log-lines="logLines"
+                :last-error="runError"
+                @record="startRecord($event)"
+                @preview="startRecord(false, true)"
+                @stop="stopRecord"
+              />
+            </template>
+
+            <template v-else-if="store">
+              <TimelineTab
+                v-show="tab === 'timeline'"
+                :model="store.model"
+                :version="version"
+                :playhead-ms="playheadMs"
+                :selected-id="selectedId"
+                :selection="selection"
+                :snap="snap"
+                :store="store"
+                :reveal-clip-id="activeClipId"
+                :lanes="laneRegions"
+                :action-marks="laneActionMarks"
+                :program-ms="laneProgramMs"
+                :sync-status="laneStatus"
+                @select="onSelect"
+                @select-scene="selection = $event"
+                @scrub="onScrub"
+                @seek="onScrub"
+              />
+              <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
+              <RunsTab
+                v-show="tab === 'runs'"
+                :runs="runs"
+                :running="running"
+                :log-lines="logLines"
+                :last-error="runError"
+                @record="startRecord($event)"
+                @preview="startRecord(false, true)"
+                @stop="stopRecord"
+              />
+            </template>
           </template>
         </template>
 

@@ -48,7 +48,7 @@ Scripts that aren't pure data — macros, helper functions, template literals, s
 
 ### Review
 
-**Review** plays a recording against the board with one shared playhead. It is a *mode* of the Timeline tab, not a fourth tab: the player is pinned above the scene rows and the rows scroll independently underneath, so the whole script stays readable while the video plays.
+**Review** plays a recording against the board with one shared playhead. It is a *mode* of the Timeline tab, not a fourth tab: the player is pinned above the scene rows and the rows scroll independently underneath, so the whole script stays readable while the video plays. The player — and its "No recording to review" empty state — is part of the **Timeline tab only**: switch to Stills or Runs and it disappears; the Stills and Runs tabs always render without it. Read-only (lossy) scripts get the same player and all three tabs.
 
 - Toggle it with **REVIEW** in the header. The button is disabled until the script's output directory contains a recording.
 - **Both directions.** Click an action clip and the video seeks to where that action really began; press play and the playhead advances with the video, highlighting the active clip and scrolling its scene row into view. Dragging the board's playhead scrubs the video; dragging the video's own scrubber moves the board's.
