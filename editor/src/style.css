@@ -1571,6 +1571,29 @@ input.raw-err {
 
 /* Plan 075: the vault page. A main tab has room; the inspector's 3-row
    textarea becomes a real plain-text editor here. No markdown rendering. */
+/* Plan 076: the vault page scrolls like every other tab body — .main is
+   overflow-y: hidden, so a tab body without its own wrapper clips its tail
+   (the add button was below the fold and unreachable). */
+.vault-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+}
+
+/* The global .placeholder is an inset-0 overlay banner (see .placeholder above);
+   RunsTab already opts out inline. In the vault page the empty state must sit
+   in flow, or it covers the add button and eats its clicks (plan 076, found by
+   trusted-click acceptance: elementFromPoint returned the placeholder). */
+.vault-page .placeholder {
+  position: static;
+  inset: auto;
+  display: block;
+  text-align: left;
+  padding: 0;
+  color: var(--ink-faint);
+  margin: 12px 0;
+}
+
 .vault-page {
   max-width: 760px;
   padding: 18px 20px 80px; /* bottom padding clears the floating transport */
