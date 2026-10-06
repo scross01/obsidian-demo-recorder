@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Sortable from 'sortablejs';
 import type { VideoScript } from '../../../src/types.js';
 import { buildTimeline, type Clip, type Track, timecode } from '../timeline';
 import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
 import MeasurementLane from './MeasurementLane.vue';
-import { PX_PER_SEC, type ActionMark, type Region } from '../regions';
+import { PX_PER_SEC, tickStepSec, zoomFromWheel, type ActionMark, type Region } from '../regions';
 import {
   insertionIndexAt,
   markerX,
@@ -38,10 +38,17 @@ const props = withDefaults(
      *  clipped. Only ever set when a lane is drawn. */
     programMs?: number;
     syncStatus?: SyncStatus;
+    /** Plan 072: px per second — the board's zoom. Defaults to the base scale
+     *  so every existing caller renders exactly as before. */
+    pxPerSec?: number;
   }>(),
   // No lane by default: an absent recording renders exactly as before, and
   // the template's `lanes.length` guard is then simply false.
-  { lanes: () => [] as Region[], actionMarks: () => [] as ActionMark[] },
+  {
+    lanes: () => [] as Region[],
+    actionMarks: () => [] as ActionMark[],
+    pxPerSec: PX_PER_SEC,
+  },
 );
 
 const emit = defineEmits<{
@@ -49,6 +56,7 @@ const emit = defineEmits<{
   selectScene: [selection: Selection];
   scrub: [ms: number];
   seek: [ms: number];
+  'update:pxPerSec': [value: number];
 }>();
 
 const built = computed(() => {
@@ -60,12 +68,15 @@ const built = computed(() => {
 // has to be long enough to hold what was actually recorded, or the lane would
 // be clipped exactly where the video is longest.
 const contentMs = computed(() => Math.max(built.value.totalMs, props.programMs ?? 0, 4000));
-const contentWidth = computed(() => (contentMs.value / 1000) * PX_PER_SEC + 24);
+const contentWidth = computed(() => (contentMs.value / 1000) * props.pxPerSec + 24);
 
 const ticks = computed(() => {
   const out: Array<{ s: number; left: number }> = [];
-  for (let s = 0; s * 1000 <= contentMs.value; s++) {
-    out.push({ s, left: s * PX_PER_SEC });
+  // Plan 072: labels re-space so they never overlap at low zoom. At the
+  // default 106 px/s this stays 1 s — tickStepSec is pinned by a test.
+  const step = tickStepSec(props.pxPerSec);
+  for (let s = 0; s * 1000 <= contentMs.value; s += step) {
+    out.push({ s, left: s * props.pxPerSec });
   }
   return out;
 });
@@ -90,8 +101,8 @@ function clipStyle(clip: Clip): Record<string, string> {
   // — buildTimeline never resets its per-scene cursor — so a scene row sits
   // where it sits in the program and the RECORDED lane above it lines up.
   return {
-    left: `${(clip.startMs / 1000) * PX_PER_SEC}px`,
-    width: `${Math.max((clip.durationMs / 1000) * PX_PER_SEC, 36)}px`,
+    left: `${(clip.startMs / 1000) * props.pxPerSec}px`,
+    width: `${Math.max((clip.durationMs / 1000) * props.pxPerSec, 36)}px`,
   };
 }
 
@@ -431,7 +442,8 @@ function onRetimeDown(e: PointerEvent, clip: Clip): void {
 function onRetimeMove(e: PointerEvent): void {
   const drag = retimeDrag.value;
   if (!drag) return;
-  const deltaMs = ((e.clientX - drag.startX) / PX_PER_SEC) * 1000;
+  // Plan 072: the delta converts at the CURRENT zoom — the easy one to miss.
+  const deltaMs = ((e.clientX - drag.startX) / props.pxPerSec) * 1000;
   let value = drag.unit === 'ms' ? drag.startValue + deltaMs : drag.startValue + deltaMs / 1000;
   if (props.snap) {
     const grid = drag.unit === 'ms' ? SNAP_GRID_MS : 1;
@@ -473,7 +485,7 @@ function scrubTo(clientX: number): void {
   // dead space right of a scene moves the playhead PAST that scene — which is
   // where that time actually is.
   const rect = el.getBoundingClientRect();
-  const ms = ((clientX - rect.left) / PX_PER_SEC) * 1000;
+  const ms = ((clientX - rect.left) / props.pxPerSec) * 1000;
   emit('scrub', Math.max(0, Math.min(ms, contentMs.value)));
 }
 
@@ -489,10 +501,62 @@ function onPointerMove(e: PointerEvent): void {
   scrubTo(e.clientX);
 }
 function onPointerUp(): void {}
+
+// ── Zoom (plan 072) ───────────────────────────────────────────────────────
+
+const rootEl = ref<HTMLElement | null>(null);
+let zoomAnchoring = false; // true while a wheel zoom owns the re-scroll
+
+/**
+ * Zoom keeps the time under `anchorClientX` stable: before the scale changes
+ * we record the pointer's distance from the axis origin (dx) and the time it
+ * sits on, measured at `measureScale` (the OLD zoom — in the stepper path the
+ * prop has already changed by the time the watcher runs, so it passes the
+ * previous value); after the re-render we set scrollLeft so that same time is
+ * back under the anchor. The algebra: newScrollLeft = oldScrollLeft − dx +
+ * ms·newPps/1000.
+ */
+function zoomAnchored(nextPps: number, anchorClientX: number, measureScale: number): void {
+  const scroll = rootEl.value;
+  const body = bodyEl.value;
+  if (!scroll || !body || nextPps === measureScale) return;
+  const dx = anchorClientX - body.getBoundingClientRect().left; // old layout
+  const oldScrollLeft = scroll.scrollLeft;
+  const ms = (dx / measureScale) * 1000;
+  zoomAnchoring = true;
+  emit('update:pxPerSec', nextPps);
+  void nextTick(() => {
+    scroll.scrollLeft = oldScrollLeft - dx + (ms / 1000) * nextPps;
+    zoomAnchoring = false;
+  });
+}
+
+function onWheel(e: WheelEvent): void {
+  if (!(e.ctrlKey || e.metaKey)) return; // plain wheel scrolls, as today
+  e.preventDefault(); // stop the browser page-zoom / pinch-zoom
+  // Ctrl/Cmd+wheel AND trackpad pinch both arrive here (browsers report
+  // pinch as wheel with ctrlKey — MDN), measured against the old zoom.
+  zoomAnchored(zoomFromWheel(props.pxPerSec, e.deltaY, e.deltaMode), e.clientX, props.pxPerSec);
+}
+
+onMounted(() => rootEl.value?.addEventListener('wheel', onWheel, { passive: false }));
+onBeforeUnmount(() => rootEl.value?.removeEventListener('wheel', onWheel));
+
+watch(
+  () => props.pxPerSec,
+  (next, prev) => {
+    const scroll = rootEl.value;
+    if (!scroll || next === prev || prev === undefined) return;
+    if (zoomAnchoring) return; // the wheel path anchored itself pre-emit
+    // Stepper-driven: re-anchor at the horizontal center of the viewport.
+    // Fires pre-render, so the measurements below are the OLD layout.
+    zoomAnchored(next, scroll.getBoundingClientRect().left + scroll.clientWidth / 2, prev);
+  },
+);
 </script>
 
 <template>
-  <div class="timeline-scroll">
+  <div ref="rootEl" class="timeline-scroll">
     <div class="timeline-inner" :style="{ width: `${150 + contentWidth}px` }">
       <div ref="headersEl" class="track-headers">
         <div class="headers-spacer" />
@@ -578,6 +642,7 @@ function onPointerUp(): void {}
           :width-px="contentWidth"
           :playhead-ms="playheadMs"
           :status="syncStatus ?? 'estimated'"
+          :px-per-sec="pxPerSec"
           @seek="emit('seek', $event)"
         />
 
@@ -610,8 +675,8 @@ function onPointerUp(): void {}
             class="track-window"
             aria-hidden="true"
             :style="{
-              left: `${(track.startMs / 1000) * PX_PER_SEC}px`,
-              width: `${((rowEndMs(track) - track.startMs) / 1000) * PX_PER_SEC}px`,
+              left: `${(track.startMs / 1000) * pxPerSec}px`,
+              width: `${((rowEndMs(track) - track.startMs) / 1000) * pxPerSec}px`,
             }"
           />
           <div
@@ -647,7 +712,7 @@ function onPointerUp(): void {}
           <!-- One axis (plan 067): the same amber line in every row, so the
                program reads as one thing. The timecode flag rides the first
                row only. -->
-          <div class="playhead" :style="{ left: `${(playheadMs / 1000) * PX_PER_SEC}px` }">
+          <div class="playhead" :style="{ left: `${(playheadMs / 1000) * pxPerSec}px` }">
             <span v-if="trackIndex === 0" class="flag">{{ timecode(playheadMs) }}</span>
           </div>
         </div>

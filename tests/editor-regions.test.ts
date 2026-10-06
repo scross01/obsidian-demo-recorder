@@ -9,11 +9,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   GAP_FLOOR_MS,
+  MAX_PX_PER_SEC,
+  MIN_PX_PER_SEC,
+  PX_PER_SEC,
   actionMarkTooltip,
   buildRegions,
+  clampZoom,
   gapLabel,
   laneSpanMs,
   px,
+  tickStepSec,
+  zoomFromWheel,
   type Region,
 } from '../editor/src/regions.js';
 import type { SidecarMarker } from '../editor/src/sync.js';
@@ -210,5 +216,39 @@ describe('lane geometry helpers', () => {
 
     // No regions at all: the axis is just the program length.
     expect(laneSpanMs(buildRegions([]))).toBe(0);
+  });
+});
+
+describe('board zoom (plan 072)', () => {
+  it('keeps the default tick step at 1 s so the 106 px/s board renders exactly as before', () => {
+    expect(tickStepSec(PX_PER_SEC)).toBe(1);
+    expect(tickStepSec(MAX_PX_PER_SEC)).toBe(1); // 424 px/s: labels never collide
+    expect(tickStepSec(MIN_PX_PER_SEC)).toBe(2); // 26.5 px/s: 2 s labels
+    expect(tickStepSec(20)).toBe(5); // below the floor entirely: 5 s labels
+  });
+
+  it('clamps zoom requests into the declared bounds', () => {
+    expect(clampZoom(PX_PER_SEC)).toBe(PX_PER_SEC);
+    expect(clampZoom(1)).toBe(MIN_PX_PER_SEC);
+    expect(clampZoom(9999)).toBe(MAX_PX_PER_SEC);
+  });
+
+  it('converts wheel motion to multiplicative zoom — up is in, down is out', () => {
+    expect(zoomFromWheel(PX_PER_SEC, -100)).toBeGreaterThan(PX_PER_SEC);
+    expect(zoomFromWheel(PX_PER_SEC, 100)).toBeLessThan(PX_PER_SEC);
+  });
+
+  it('clamps the wheel result at the bounds instead of overflowing them', () => {
+    expect(zoomFromWheel(MAX_PX_PER_SEC, -1000)).toBe(MAX_PX_PER_SEC);
+    expect(zoomFromWheel(MIN_PX_PER_SEC, 1000)).toBe(MIN_PX_PER_SEC);
+  });
+
+  it('normalizes Firefox line-mode wheel deltas to pixels', () => {
+    expect(zoomFromWheel(PX_PER_SEC, 3, 1)).toBe(zoomFromWheel(PX_PER_SEC, 48));
+  });
+
+  it('scales px() by the explicit zoom, and keeps the base scale as the default', () => {
+    expect(px(2000, 53)).toBe(106);
+    expect(px(2000)).toBe(212); // 2 s at the default 106 px/s, unchanged
   });
 });

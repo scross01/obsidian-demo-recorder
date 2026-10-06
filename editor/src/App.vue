@@ -16,7 +16,14 @@ import { canonicalJson } from '../../src/editor-schema.js';
 import { EditorStore, type Selection } from './store';
 import HeaderBar from './components/HeaderBar.vue';
 import TimelineTab from './components/TimelineTab.vue';
-import { buildRegions, laneSpanMs } from './regions';
+import {
+  buildRegions,
+  clampZoom,
+  laneSpanMs,
+  MAX_PX_PER_SEC,
+  MIN_PX_PER_SEC,
+  PX_PER_SEC,
+} from './regions';
 import StillsTab from './components/StillsTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
@@ -35,7 +42,16 @@ const tab = ref<Tab>(
     ? (location.hash.slice(1) as Tab)
     : 'timeline',
 );
-const zoomPx = 106; // px per second — the mock's "zoom 106 px/s"
+// Plan 072: px per second — the board's zoom (was a dead literal readout).
+const zoomPx = ref(PX_PER_SEC);
+
+function stepZoom(dir: 1 | -1): void {
+  zoomPx.value = clampZoom(zoomPx.value * (dir === 1 ? 2 : 0.5));
+}
+
+function fmtZoom(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
 
 // ── Authoring state (plan 035) ───────────────────────────────────────────
 const store = shallowRef<EditorStore | null>(null);
@@ -490,7 +506,25 @@ async function doClose(): Promise<void> {
       >
         {{ t[0].toUpperCase() + t.slice(1) }}
       </button>
-      <span class="zoom">zoom {{ zoomPx }} px/s</span>
+      <span class="zoom">
+        <button
+          class="zoom-step"
+          title="Zoom out (÷2)"
+          :disabled="zoomPx <= MIN_PX_PER_SEC"
+          @click="stepZoom(-1)"
+        >
+          −
+        </button>
+        zoom {{ fmtZoom(zoomPx) }} px/s
+        <button
+          class="zoom-step"
+          title="Zoom in (×2) — or Ctrl/Cmd + wheel on the board"
+          :disabled="zoomPx >= MAX_PX_PER_SEC"
+          @click="stepZoom(1)"
+        >
+          +
+        </button>
+      </span>
       <label v-if="store" class="snap-toggle" title="Snap retiming drags to the 1 s grid">
         <input v-model="snap" type="checkbox" /> snap 1s
       </label>
@@ -579,6 +613,7 @@ async function doClose(): Promise<void> {
                 v-show="tab === 'timeline'"
                 :store="null"
                 :model="state.script.model"
+                v-model:px-per-sec="zoomPx"
                 :version="0"
                 :playhead-ms="playheadMs"
                 :selected-id="selectedId"
@@ -611,6 +646,7 @@ async function doClose(): Promise<void> {
               <TimelineTab
                 v-show="tab === 'timeline'"
                 :model="store.model"
+                v-model:px-per-sec="zoomPx"
                 :version="version"
                 :playhead-ms="playheadMs"
                 :selected-id="selectedId"

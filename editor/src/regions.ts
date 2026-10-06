@@ -68,9 +68,37 @@ export interface RegionOptions {
   sceneName?: (sceneIndex: number) => string;
 }
 
-/** px per second — the board's zoom. Lives here so the lane and the rows
- *  cannot disagree about the scale (they are drawn on one axis). */
+/** px per second — the board's default zoom. Lives here so the lane and the
+ *  rows cannot disagree about the scale (they are drawn on one axis). */
 export const PX_PER_SEC = 106;
+
+/** Zoom bounds: 0.25×–4× of the default. Wide enough to see a 60 s program
+ *  on one screen (0.25×) and to retime a 400 ms clip precisely (4×). */
+export const MIN_PX_PER_SEC = 26.5;
+export const MAX_PX_PER_SEC = 424;
+
+/** Clamp a px-per-second value into the zoom bounds. */
+export function clampZoom(pxPerSec: number): number {
+  return Math.min(MAX_PX_PER_SEC, Math.max(MIN_PX_PER_SEC, pxPerSec));
+}
+
+/** Wheel/pinch → next zoom. Multiplicative and continuous so trackpad pinch
+ *  (many small ctrlKey wheel events) feels smooth; one mouse notch
+ *  (deltaY ±100) steps ~16%. `deltaMode === 1` (Firefox lines) is normalized
+ *  to pixels. Inverted: scrolling up zooms in. */
+export function zoomFromWheel(current: number, deltaY: number, deltaMode = 0): number {
+  const dy = deltaMode === 1 ? deltaY * 16 : deltaY;
+  return clampZoom(current * Math.exp(-dy * 0.0015));
+}
+
+/** Ruler labels: the smallest step (seconds) whose labels cannot overlap —
+ *  a label is ~22 px wide at the ruler's 10 px mono, so require ≥ 48 px. */
+export function tickStepSec(pxPerSec: number): number {
+  for (const step of [1, 2, 5, 10, 15, 30, 60]) {
+    if (step * pxPerSec >= 48) return step;
+  }
+  return 60;
+}
 
 /** Uncovered stretches shorter than this are encoder seams, not dead time. */
 export const GAP_FLOOR_MS = 250;
@@ -79,9 +107,10 @@ export const GAP_FLOOR_MS = 250;
  *  be worth amber on the tick lane. */
 export const DRIFT_TICK_MS = 250;
 
-/** Program-axis pixels for a millisecond offset. */
-export function px(ms: number): number {
-  return (ms / 1000) * PX_PER_SEC;
+/** Program-axis pixels for a millisecond offset, at `pxPerSec` (default keeps
+ *  every existing caller at the base scale). */
+export function px(ms: number, pxPerSec: number = PX_PER_SEC): number {
+  return (ms / 1000) * pxPerSec;
 }
 
 /**

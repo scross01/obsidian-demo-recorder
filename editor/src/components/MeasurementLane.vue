@@ -11,6 +11,7 @@
 import { computed } from 'vue';
 import {
   DRIFT_TICK_MS,
+  PX_PER_SEC,
   actionMarkTooltip,
   gapLabel,
   px,
@@ -19,21 +20,27 @@ import {
 } from '../regions';
 import type { SyncStatus } from '../sync';
 
-const props = defineProps<{
-  regions: Region[];
-  actionMarks: ActionMark[];
-  widthPx: number;
-  playheadMs: number;
-  status: SyncStatus;
-}>();
+// Plan 072: the lane draws on the same axis as the rows, so it takes the
+// board's zoom; the default keeps the base scale for any future caller.
+const props = withDefaults(
+  defineProps<{
+    regions: Region[];
+    actionMarks: ActionMark[];
+    widthPx: number;
+    playheadMs: number;
+    status: SyncStatus;
+    pxPerSec?: number;
+  }>(),
+  { pxPerSec: PX_PER_SEC },
+);
 
 const emit = defineEmits<{ seek: [ms: number] }>();
 
 function boxStyle(region: Region): Record<string, string> {
   return {
-    left: `${px(region.startMs)}px`,
+    left: `${px(region.startMs, props.pxPerSec)}px`,
     // A 2px floor keeps a sliver visible and clickable instead of invisible.
-    width: `${Math.max(px(region.endMs - region.startMs), 2)}px`,
+    width: `${Math.max(px(region.endMs - region.startMs, props.pxPerSec), 2)}px`,
   };
 }
 
@@ -90,13 +97,13 @@ const drifted = (mark: ActionMark): boolean => Math.abs(mark.driftMs) > DRIFT_TI
         :key="`${mark.sceneIndex}:${mark.actionIndex}`"
         class="lane-tick"
         :class="{ 'is-drifted': drifted(mark) }"
-        :style="{ left: `${px(mark.startMs)}px` }"
+        :style="{ left: `${px(mark.startMs, props.pxPerSec)}px` }"
         :title="actionMarkTooltip(mark)"
         :aria-label="actionMarkTooltip(mark)"
         @click.stop="emit('seek', mark.startMs)"
       />
     </div>
 
-    <div class="lane-playhead" :style="{ left: `${px(playheadMs)}px` }" />
+    <div class="lane-playhead" :style="{ left: `${px(playheadMs, props.pxPerSec)}px` }" />
   </div>
 </template>

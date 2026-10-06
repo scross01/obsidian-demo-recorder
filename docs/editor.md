@@ -39,6 +39,7 @@ The default view. A row per scene on **one shared program axis**, running left t
 - Waits and dead time (scene holds + inter-scene gaps) render hatched. Clicking a gap selects it with a **grey** outline (violet means "editable") and the inspector explains the gap instead of offering settings — the time comes from the scene's own hold and the inter-scene delay.
 - Click a clip to edit its action in the inspector (see [Authoring](#authoring)).
 - The amber playhead is **one continuous line** through every row — and the lane's line sits at the same x — so the program reads as a single thing. Scrubbing anywhere on the board maps to the same program time; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
+- **Zoom**: the tab strip's `− / +` stepper halves/doubles px-per-second (26.5–424 px/s around the 106 px/s default), and **Ctrl/Cmd + wheel** — or a trackpad pinch — zooms the board around the pointer on the Timeline tab. The ruler re-spaces its labels (1 s, 2 s, 5 s…) so they never overlap, and clips, the measurement lane, the playhead, scrubbing and drag-to-retime all follow the zoom.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
 
 - **Close** — the header's close control returns to the open screen without restarting the CLI; unsaved changes prompt a confirm, an active run must be stopped first, and read-only (lossy) scripts can be closed too.
