@@ -124,6 +124,21 @@ function trackSceneIndex(track: Track): number | undefined {
   return track.id.startsWith('scene:') ? Number(track.id.slice(6)) : undefined;
 }
 
+// ── Titles affordance (plan 073) ───────────────────────────────────────
+
+/** True when buildTimeline emitted the Titles row (any card exists). */
+const hasCardsTrack = computed(() => built.value.tracks.some((t) => t.id === 'cards'));
+/** ms position for the end-card ghost: the end of the scene block. */
+const scenesEndPx = computed(() => (built.value.scenesEndMs / 1000) * props.pxPerSec);
+const titleCardPx = 0;
+/** Only editable boards get the affordance — lossy scripts are read-only. */
+const showCardGhosts = computed(() => !!props.store);
+
+function addCard(kind: 'titleCard' | 'endCard'): void {
+  props.store?.addCard(kind);
+  emit('selectScene', { kind: 'meta' }); // open the inspector on the new fields
+}
+
 function onClipClick(clip: Clip): void {
   emit('select', clip);
 }
@@ -560,6 +575,14 @@ watch(
     <div class="timeline-inner" :style="{ width: `${150 + contentWidth}px` }">
       <div ref="headersEl" class="track-headers">
         <div class="headers-spacer" />
+        <!-- Plan 073: the Titles affordance. Position 0 of BOTH columns (here
+             and before the track-body v-for) keeps the two lists aligned. -->
+        <div v-if="showCardGhosts && !hasCardsTrack" class="track-header ghost-row">
+          <div class="header-text">
+            <div class="name">Titles</div>
+            <div class="sub">no cards yet — click below to add one</div>
+          </div>
+        </div>
         <!-- Mirrored stub: .lane-stub and .measure-lane must be the same box,
              or every row below them shifts by the difference. -->
         <div
@@ -646,6 +669,26 @@ watch(
           @seek="emit('seek', $event)"
         />
 
+        <div v-if="showCardGhosts && !hasCardsTrack" class="track-body ghost-track">
+          <button
+            class="card-ghost"
+            type="button"
+            :style="{ left: `${titleCardPx}px` }"
+            title="Add a title card (2s)"
+            @click="addCard('titleCard')"
+          >
+            + title card
+          </button>
+          <button
+            class="card-ghost"
+            type="button"
+            :style="{ left: `${scenesEndPx}px` }"
+            :title="`Add an end card (2s)`"
+            @click="addCard('endCard')"
+          >
+            + end card
+          </button>
+        </div>
         <div
           v-for="(track, trackIndex) in built.tracks"
           :key="track.id"
@@ -707,8 +750,44 @@ watch(
               @pointermove="onRetimeMove"
               @pointerup="onRetimeUp"
             />
+            <!-- Plan 073: the one honest way to remove a card — `titleCard.text`
+                 is a required inspector field, so emptying it cannot delete. -->
+            <button
+              v-if="store && clip.kind === 'card'"
+              class="card-remove"
+              type="button"
+              :title="`Remove ${clip.id === 'card:title' ? 'title' : 'end'} card`"
+              @click.stop="store.removeCard(clip.id === 'card:title' ? 'titleCard' : 'endCard')"
+            >
+              ×
+            </button>
           </div>
 
+          <!-- Plan 073: ghost chips for a MISSING card inside an existing
+               Titles row (the other card exists). Keyed off the model; a card
+               with duration 0 counts as absent for the board's clips. -->
+          <template v-if="track.id === 'cards' && showCardGhosts">
+            <button
+              v-if="!props.model.titleCard"
+              class="card-ghost"
+              type="button"
+              :style="{ left: '0px' }"
+              title="Add a title card (2s)"
+              @click="addCard('titleCard')"
+            >
+              + title card
+            </button>
+            <button
+              v-if="!props.model.endCard"
+              class="card-ghost"
+              type="button"
+              :style="{ left: `${scenesEndPx}px` }"
+              title="Add an end card (2s)"
+              @click="addCard('endCard')"
+            >
+              + end card
+            </button>
+          </template>
           <!-- One axis (plan 067): the same amber line in every row, so the
                program reads as one thing. The timecode flag rides the first
                row only. -->

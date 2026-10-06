@@ -37,6 +37,7 @@ The default view. A row per scene on **one shared program axis**, running left t
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
 - Keyboard-overlay clips render inside their scene row at their absolute time.
 - Waits and dead time (scene holds + inter-scene gaps) render hatched. Clicking a gap selects it with a **grey** outline (violet means "editable") and the inspector explains the gap instead of offering settings — the time comes from the scene's own hold and the inter-scene delay.
+- When the script has **no cards**, a dashed **Titles** row shows "+ title card" and "+ end card" slots in place of the row; when only one card exists, the missing one shows as a dashed slot at the start (or after the last scene) of the Titles row. Clicking a slot adds a card with default text and a 2 s duration; the `×` on a card clip removes it. Both go through the same model path as the inspector's fields.
 - Click a clip to edit its action in the inspector (see [Authoring](#authoring)).
 - The amber playhead is **one continuous line** through every row — and the lane's line sits at the same x — so the program reads as a single thing. Scrubbing anywhere on the board maps to the same program time; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
 - **Zoom**: the tab strip's `− / +` stepper halves/doubles px-per-second (26.5–424 px/s around the 106 px/s default), and **Ctrl/Cmd + wheel** — or a trackpad pinch — zooms the board around the pointer on the Timeline tab. The ruler re-spaces its labels (1 s, 2 s, 5 s…) so they never overlap, and clips, the measurement lane, the playhead, scrubbing and drag-to-retime all follow the zoom.
@@ -98,7 +99,7 @@ The panel docks on the **right** by default; the tab strip's **Right / Bottom** 
 
 - **Clips** drag horizontally to reorder within a scene track, and across scene tracks to move between scenes. While dragging, the receiving row tints and a violet rule marks the exact insertion slot — the same computation the drop uses, so the line cannot disagree with where the clip lands.
 - **Scenes** reorder by dragging their track-header rows up and down — anywhere on the row starts a drag (the grip is the affordance); the row's buttons keep working.
-- **Clip edges retime**: drag a clip's right edge to change its time-bearing field (`wait.ms`, `delay`, `timeout`, `duration`) with a live mono readout; drags snap to the toggleable **1 s grid**. Card edges retime the card duration.
+- **Clip edges retime**: drag a clip's right edge to change its time-bearing field (`wait.ms`, `delay`, `timeout`, `duration`) with a live mono readout; drags snap to the toggleable **1 s grid**. Card edges retime the card duration, and card clips carry a `×` to remove the card.
 - The inspector's move buttons (single chevron = within track, double chevron = across scenes) relocate a clip; they are real buttons, so they are keyboard-accessible.
 - **+ act** appends an action to a scene; **+ add scene** appends a scene; duplicate/delete live in the inspector. Duplicated screenshots get a unique kebab-case `-copy` id — the same stable-id rules `record` enforces.
 

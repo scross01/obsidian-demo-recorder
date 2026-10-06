@@ -231,6 +231,30 @@ export class EditorStore {
     return (vault?.files as Array<{ path: string; content: string }> | undefined) ?? [];
   }
 
+  // ── Cards (plan 073) ──────────────────────────────────────────────────
+
+  /** Default content for a card added from the board. */
+  static readonly CARD_DEFAULTS: Record<
+    'titleCard' | 'endCard',
+    { text: string; duration: number }
+  > = {
+    titleCard: { text: 'Title', duration: 2 },
+    endCard: { text: 'The End', duration: 2 },
+  };
+
+  /** Add a title or end card with usable defaults (no-op if it exists). */
+  addCard(kind: 'titleCard' | 'endCard'): void {
+    if (this.model[kind]) return;
+    const d = EditorStore.CARD_DEFAULTS[kind];
+    this.patchMeta({ [`${kind}.text`]: d.text, [`${kind}.duration`]: d.duration });
+  }
+
+  /** Remove a card wholesale (no-op if absent). */
+  removeCard(kind: 'titleCard' | 'endCard'): void {
+    if (!this.model[kind]) return;
+    this.patchMeta({ [kind]: undefined });
+  }
+
   // ── Unknown keys (Design decision 6) ──────────────────────────────────
 
   /** Unknown keys at a model location — candidates for the JSON drawer. */

@@ -207,3 +207,45 @@ describe('editor store (plan 035)', () => {
     expect(validateScriptModel(s.model)).toEqual([]);
   });
 });
+
+describe('card add/remove (plan 073)', () => {
+  it('addCard writes usable defaults through the same patchMeta path as the inspector', () => {
+    const s = store();
+    const v0 = s.version;
+    s.addCard('titleCard');
+    expect(s.model.titleCard).toEqual({ text: 'Title', duration: 2 });
+    expect(s.version).toBe(v0 + 1);
+  });
+
+  it('addCard is a no-op when the card already exists', () => {
+    const s = store();
+    s.addCard('titleCard');
+    const v = s.version;
+    const before = JSON.stringify(s.model.titleCard);
+    s.addCard('titleCard');
+    expect(s.version).toBe(v);
+    expect(JSON.stringify(s.model.titleCard)).toBe(before);
+  });
+
+  it('addCard does not disturb the other card kind', () => {
+    const s = store();
+    s.addCard('endCard');
+    const v = s.version;
+    s.addCard('endCard'); // existing → no-op
+    s.addCard('titleCard'); // absent → added
+    expect(s.model.titleCard).toEqual({ text: 'Title', duration: 2 });
+    expect(s.model.endCard).toEqual({ text: 'The End', duration: 2 });
+    expect(s.version).toBe(v + 1);
+  });
+
+  it('removeCard clears the card wholesale and is a no-op when absent', () => {
+    const s = store();
+    s.addCard('titleCard');
+    s.removeCard('titleCard');
+    expect(s.model.titleCard).toBeUndefined();
+
+    const v = s.version;
+    s.removeCard('endCard'); // already absent
+    expect(s.version).toBe(v);
+  });
+});

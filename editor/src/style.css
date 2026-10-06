@@ -642,6 +642,48 @@ input:disabled {
   display: block;
 }
 
+/* Plan 073: the Titles affordance. A ghost is an empty slot, not a selection —
+   hairline dashes and faint text, brightening on hover. Never violet. */
+.track-header.ghost-row,
+.track-body.ghost-track {
+  background: var(--well);
+}
+
+.card-ghost {
+  position: absolute;
+  top: 10px;
+  height: 52px;
+  padding: 7px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  color: var(--ink-faint);
+  font-size: 11px;
+  background: none;
+}
+
+.card-ghost:hover {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.card-remove {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.card-remove:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .clip .label {
   margin-top: 4px;
   font-size: 11px;
