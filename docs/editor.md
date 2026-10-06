@@ -81,13 +81,13 @@ Once a recording with timing data exists, a **RECORDED** lane appears under the 
 
 It is an overlay, never a re-layout: the scene rows keep their estimated geometry on the shared program axis, so a lane block sits directly above the row it describes and the mismatch between the measured span and the estimated clips is exactly the diagnosis. The lane appears only when a `timeline.json` sidecar is present, and its header stub names the timing state — `real timing`, `timing drift`, or `script changed since this take`, which dims the lane so it cannot be mistaken for authoritative.
 
-### Output
-
-Per-run **Output** gallery: everything the script produced, stills and recordings together. Recording cards (MP4/WebM with a real frame as the thumbnail via the `#t=0.5` fragment, GIFs animated) sit above the stills grid; a card carrying `earlier recording` was written by an older take and the latest run did not touch it. Clicking a still opens the enlarged view (Esc / click-outside / ×; focus returns); clicking a recording opens it **playing** in the same lightbox. Still cards keep the id, FRESH / STALE / MISSING badge and capture metadata from the [stills manifest](/cli/) (`manifest.json`).
-
 ### Runs
 
 Run history for the script's output directory, plus the live view while a recording is in progress: the pipeline's log streams into the page as it happens, and **Stop** terminates the run.
+
+### Output
+
+Per-run **Output** gallery: everything the script produced, stills and recordings together. Recording cards (MP4/WebM with a real frame as the thumbnail via the `#t=0.5` fragment, GIFs animated) sit above the stills grid; a card carrying `earlier recording` was written by an older take and the latest run did not touch it. Clicking a still opens the enlarged view (Esc / click-outside / ×; focus returns); clicking a recording opens it **playing** in the same lightbox. Still cards keep the id, FRESH / STALE / MISSING badge and capture metadata from the [stills manifest](/cli/) (`manifest.json`).
 
 ## Authoring
 

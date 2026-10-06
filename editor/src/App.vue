@@ -506,7 +506,7 @@ async function doClose(): Promise<void> {
 
     <nav class="tabs">
       <button
-        v-for="t in ['vault', 'timeline', 'output', 'runs'] as const"
+        v-for="t in ['vault', 'timeline', 'runs', 'output'] as const"
         :key="t"
         class="tab"
         :class="{ active: tab === t }"
