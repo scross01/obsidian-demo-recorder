@@ -62,6 +62,9 @@ const contextAction = computed(() => {
  */
 const ctx = computed<Selection>(() => {
   void props.version;
+  // Plan 071: a dead selection overrides the tabs — a gap has no Scene/Action
+  // context to resolve, and the dead panel replaces the field form outright.
+  if (props.selection?.kind === 'dead') return props.selection;
   const tab = panelTab.value;
   if (tab === 'action') return contextAction.value; // null → "select an action"
   if (tab === 'scene') {
@@ -86,6 +89,7 @@ const kicker = computed(() => {
   const s = ctx.value;
   if (!props.store || !s) return ['SCRIPT'];
   if (s.kind === 'meta') return ['SCRIPT'];
+  if (s.kind === 'dead') return [`SC ${s.sceneIndex + 1}`, 'gap'];
   if (s.kind === 'scene')
     return [`SC ${s.sceneIndex + 1}`, `${props.store.scene(s.sceneIndex).actions.length} actions`];
   const parts = [`SC ${s.sceneIndex + 1}`, `ACT ${s.actionIndex + 1}`];
@@ -163,6 +167,7 @@ const fieldList = computed<
 >(() => {
   const s = ctx.value;
   if (!props.store) return [];
+  if (s?.kind === 'dead') return []; // plan 071: a gap renders the note, never fields
   if (s?.kind === 'action' && actionType.value) {
     const prefix = `a:${s.sceneIndex}:${s.actionIndex}`;
     return ACTION_FIELDS[actionType.value].map((field) => ({
@@ -431,188 +436,200 @@ function onVaultContent(i: number, value: string): void {
         </template>
       </p>
 
-      <!-- Schema form. One wrapper so bottom mode can lay the fields out in
-           columns (plan 068); the drawers and op-rows below stay full-width. -->
-      <div class="fields">
-        <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
-          <label>
-            {{ entry.field.label.toUpperCase() }}
-            <em v-if="entry.field.optional" class="opt">opt</em>
-          </label>
-
-          <select
-            v-if="controlKind(entry.field) === 'select'"
-            :value="entry.value === undefined ? '' : String(entry.value)"
-            @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
-          >
-            <option v-if="entry.field.optional" value="">—</option>
-            <option v-for="opt in entry.field.options" :key="opt" :value="opt">{{ opt }}</option>
-          </select>
-
-          <textarea
-            v-else-if="controlKind(entry.field) === 'textarea'"
-            :class="{ 'raw-err': entry.error }"
-            :value="
-              entry.field.kind === 'raw'
-                ? rawTextFor(entry.prefix, entry.field, entry.value)
-                : String(entry.value ?? '')
-            "
-            rows="2"
-            @change="commitField(entry.field, ($event.target as HTMLTextAreaElement).value)"
-            @input="
-              entry.field.kind === 'raw' &&
-              (rawText[rawKey(entry.prefix, entry.field)] = (
-                $event.target as HTMLTextAreaElement
-              ).value)
-            "
-          />
-
-          <input
-            v-else-if="entry.field.kind === 'number'"
-            type="number"
-            step="any"
-            :value="entry.value === undefined ? '' : Number(entry.value)"
-            @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
-          />
-
-          <input
-            v-else
-            type="text"
-            :class="{ 'raw-err': entry.error }"
-            :value="entry.value === undefined ? '' : String(entry.value)"
-            @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
-          />
-
-          <p v-if="entry.error" class="field-error">{{ entry.error }}</p>
-          <p v-else-if="entry.field.help" class="field-help">{{ entry.field.help }}</p>
-        </div>
+      <!-- Plan 071: a selected scene gap acknowledges focus with a grey board
+           outline and explains itself here — no settings exist for a gap. -->
+      <div v-if="ctx?.kind === 'dead'" class="dead-panel">
+        <p class="hint">
+          Scene gap — no settings. This is the hold after the scene's last action plus the
+          inter-scene delay; the time comes from the scene itself, not from anywhere you can edit
+          here.
+        </p>
+        <p class="hint">Select the scene's header row to change its timing.</p>
       </div>
+      <template v-else>
+        <!-- Schema form. One wrapper so bottom mode can lay the fields out in
+             columns (plan 068); the drawers and op-rows below stay full-width. -->
+        <div class="fields">
+          <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
+            <label>
+              {{ entry.field.label.toUpperCase() }}
+              <em v-if="entry.field.optional" class="opt">opt</em>
+            </label>
 
-      <p v-if="ctx?.kind === 'action' && ACTION_FIELDS[actionType!]?.length === 0" class="hint">
-        This action has no editable fields.
-      </p>
-
-      <!-- Unknown keys drawer (decision 6) -->
-      <div v-if="unknownKeys.length" class="unknown-drawer">
-        <button class="drawer-toggle" @click="unknownDrawerOpen = !unknownDrawerOpen">
-          unknown keys ({{ unknownKeys.length }}) — {{ unacceptedUnknown.length }} block save
-          <span class="chev">
-            <component
-              :is="unknownDrawerOpen ? ChevronDown : ChevronRight"
-              :size="12"
-              :stroke-width="2"
-            />
-          </span>
-        </button>
-        <div v-if="unknownDrawerOpen" class="drawer-body">
-          <div v-for="entry in unknownKeys" :key="entry.key" class="unknown-entry">
-            <div class="unknown-head">
-              <span class="mono">{{ entry.key }}</span>
-              <button class="btn-mini danger" @click="removeUnknownKey(entry.key)">remove</button>
-            </div>
-            <pre class="mono">{{ JSON.stringify(entry.value, null, 2) }}</pre>
-          </div>
-          <p v-if="unacceptedUnknown.length" class="hint">
-            These keys are not in the schema. Remove them, or keep them — they are emitted verbatim
-            on save.
-          </p>
-          <button v-if="unacceptedUnknown.length" class="btn" @click="acceptUnknown">
-            keep as-is — emitted verbatim
-          </button>
-        </div>
-      </div>
-
-      <!-- Action move / duplicate / delete (decisions 5 + 7) -->
-      <div v-if="ctx?.kind === 'action'" class="op-row">
-        <button
-          class="btn-mini"
-          title="Move up in track"
-          :disabled="ctx.actionIndex === 0"
-          @click="moveWithin(-1)"
-        >
-          <ChevronUp :size="12" :stroke-width="2" />
-        </button>
-        <button
-          class="btn-mini"
-          title="Move down in track"
-          :disabled="ctx.actionIndex >= store.scene(ctx.sceneIndex).actions.length - 1"
-          @click="moveWithin(1)"
-        >
-          <ChevronDown :size="12" :stroke-width="2" />
-        </button>
-        <button
-          class="btn-mini"
-          title="Move to previous scene"
-          :disabled="ctx.sceneIndex === 0"
-          @click="moveAcross(-1)"
-        >
-          <ChevronsUp :size="12" :stroke-width="2" />
-        </button>
-        <button
-          class="btn-mini"
-          title="Move to next scene"
-          :disabled="ctx.sceneIndex >= store.model.scenes.length - 1"
-          @click="moveAcross(1)"
-        >
-          <ChevronsDown :size="12" :stroke-width="2" />
-        </button>
-        <span class="op-spacer" />
-        <button class="btn-mini" @click="duplicate">duplicate</button>
-        <button class="btn-mini danger" @click="deleteAction">delete</button>
-      </div>
-      <p v-if="ctx?.kind === 'action' && duplicateCopyId()" class="hint mono">
-        next copy id: {{ duplicateCopyId() }}
-      </p>
-
-      <!-- Add action picker -->
-      <div v-if="ctx && ctx.kind !== 'meta'" class="add-action">
-        <button class="btn" @click="pickerOpen = !pickerOpen">+ add action</button>
-        <div v-if="pickerOpen" class="picker">
-          <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
-            <p class="picker-title">{{ group.group }}</p>
-            <div class="picker-types">
-              <button v-for="t in group.types" :key="t" class="btn-mini" @click="addOf(t)">
-                {{ t }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Setup editor: vault.files textareas; other setup keys read-only -->
-      <template v-if="isMeta()">
-        <h3 class="group-title">setup · vault files</h3>
-        <div v-for="(file, i) in vaultFiles()" :key="i" class="vault-file">
-          <div class="vault-file-head">
-            <input
-              type="text"
-              class="mono"
-              placeholder="path/in/vault.md"
-              :value="file.path"
-              @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
-            />
-            <button
-              class="btn-mini danger"
-              title="Remove vault file"
-              @click="store.removeVaultFile(i)"
+            <select
+              v-if="controlKind(entry.field) === 'select'"
+              :value="entry.value === undefined ? '' : String(entry.value)"
+              @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
             >
-              <X :size="12" :stroke-width="2" />
+              <option v-if="entry.field.optional" value="">—</option>
+              <option v-for="opt in entry.field.options" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+
+            <textarea
+              v-else-if="controlKind(entry.field) === 'textarea'"
+              :class="{ 'raw-err': entry.error }"
+              :value="
+                entry.field.kind === 'raw'
+                  ? rawTextFor(entry.prefix, entry.field, entry.value)
+                  : String(entry.value ?? '')
+              "
+              rows="2"
+              @change="commitField(entry.field, ($event.target as HTMLTextAreaElement).value)"
+              @input="
+                entry.field.kind === 'raw' &&
+                (rawText[rawKey(entry.prefix, entry.field)] = (
+                  $event.target as HTMLTextAreaElement
+                ).value)
+              "
+            />
+
+            <input
+              v-else-if="entry.field.kind === 'number'"
+              type="number"
+              step="any"
+              :value="entry.value === undefined ? '' : Number(entry.value)"
+              @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+            />
+
+            <input
+              v-else
+              type="text"
+              :class="{ 'raw-err': entry.error }"
+              :value="entry.value === undefined ? '' : String(entry.value)"
+              @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+            />
+
+            <p v-if="entry.error" class="field-error">{{ entry.error }}</p>
+            <p v-else-if="entry.field.help" class="field-help">{{ entry.field.help }}</p>
+          </div>
+        </div>
+
+        <p v-if="ctx?.kind === 'action' && ACTION_FIELDS[actionType!]?.length === 0" class="hint">
+          This action has no editable fields.
+        </p>
+
+        <!-- Unknown keys drawer (decision 6) -->
+        <div v-if="unknownKeys.length" class="unknown-drawer">
+          <button class="drawer-toggle" @click="unknownDrawerOpen = !unknownDrawerOpen">
+            unknown keys ({{ unknownKeys.length }}) — {{ unacceptedUnknown.length }} block save
+            <span class="chev">
+              <component
+                :is="unknownDrawerOpen ? ChevronDown : ChevronRight"
+                :size="12"
+                :stroke-width="2"
+              />
+            </span>
+          </button>
+          <div v-if="unknownDrawerOpen" class="drawer-body">
+            <div v-for="entry in unknownKeys" :key="entry.key" class="unknown-entry">
+              <div class="unknown-head">
+                <span class="mono">{{ entry.key }}</span>
+                <button class="btn-mini danger" @click="removeUnknownKey(entry.key)">remove</button>
+              </div>
+              <pre class="mono">{{ JSON.stringify(entry.value, null, 2) }}</pre>
+            </div>
+            <p v-if="unacceptedUnknown.length" class="hint">
+              These keys are not in the schema. Remove them, or keep them — they are emitted
+              verbatim on save.
+            </p>
+            <button v-if="unacceptedUnknown.length" class="btn" @click="acceptUnknown">
+              keep as-is — emitted verbatim
             </button>
           </div>
-          <textarea
-            rows="3"
-            class="mono"
-            :value="file.content"
-            @change="onVaultContent(i, ($event.target as HTMLTextAreaElement).value)"
-          />
         </div>
-        <button class="btn" @click="store.addVaultFile()">+ add vault file</button>
 
-        <h3 v-if="setupOtherKeys.length" class="group-title">setup · other keys (read-only)</h3>
-        <div v-for="key in setupOtherKeys" :key="key" class="field">
-          <label>{{ key.toUpperCase() }}</label>
-          <pre class="mono readonly-json">{{ setupValueJson(key) }}</pre>
+        <!-- Action move / duplicate / delete (decisions 5 + 7) -->
+        <div v-if="ctx?.kind === 'action'" class="op-row">
+          <button
+            class="btn-mini"
+            title="Move up in track"
+            :disabled="ctx.actionIndex === 0"
+            @click="moveWithin(-1)"
+          >
+            <ChevronUp :size="12" :stroke-width="2" />
+          </button>
+          <button
+            class="btn-mini"
+            title="Move down in track"
+            :disabled="ctx.actionIndex >= store.scene(ctx.sceneIndex).actions.length - 1"
+            @click="moveWithin(1)"
+          >
+            <ChevronDown :size="12" :stroke-width="2" />
+          </button>
+          <button
+            class="btn-mini"
+            title="Move to previous scene"
+            :disabled="ctx.sceneIndex === 0"
+            @click="moveAcross(-1)"
+          >
+            <ChevronsUp :size="12" :stroke-width="2" />
+          </button>
+          <button
+            class="btn-mini"
+            title="Move to next scene"
+            :disabled="ctx.sceneIndex >= store.model.scenes.length - 1"
+            @click="moveAcross(1)"
+          >
+            <ChevronsDown :size="12" :stroke-width="2" />
+          </button>
+          <span class="op-spacer" />
+          <button class="btn-mini" @click="duplicate">duplicate</button>
+          <button class="btn-mini danger" @click="deleteAction">delete</button>
         </div>
+        <p v-if="ctx?.kind === 'action' && duplicateCopyId()" class="hint mono">
+          next copy id: {{ duplicateCopyId() }}
+        </p>
+
+        <!-- Add action picker -->
+        <div v-if="ctx && ctx.kind !== 'meta'" class="add-action">
+          <button class="btn" @click="pickerOpen = !pickerOpen">+ add action</button>
+          <div v-if="pickerOpen" class="picker">
+            <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
+              <p class="picker-title">{{ group.group }}</p>
+              <div class="picker-types">
+                <button v-for="t in group.types" :key="t" class="btn-mini" @click="addOf(t)">
+                  {{ t }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Setup editor: vault.files textareas; other setup keys read-only -->
+        <template v-if="isMeta()">
+          <h3 class="group-title">setup · vault files</h3>
+          <div v-for="(file, i) in vaultFiles()" :key="i" class="vault-file">
+            <div class="vault-file-head">
+              <input
+                type="text"
+                class="mono"
+                placeholder="path/in/vault.md"
+                :value="file.path"
+                @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
+              />
+              <button
+                class="btn-mini danger"
+                title="Remove vault file"
+                @click="store.removeVaultFile(i)"
+              >
+                <X :size="12" :stroke-width="2" />
+              </button>
+            </div>
+            <textarea
+              rows="3"
+              class="mono"
+              :value="file.content"
+              @change="onVaultContent(i, ($event.target as HTMLTextAreaElement).value)"
+            />
+          </div>
+          <button class="btn" @click="store.addVaultFile()">+ add vault file</button>
+
+          <h3 v-if="setupOtherKeys.length" class="group-title">setup · other keys (read-only)</h3>
+          <div v-for="key in setupOtherKeys" :key="key" class="field">
+            <label>{{ key.toUpperCase() }}</label>
+            <pre class="mono readonly-json">{{ setupValueJson(key) }}</pre>
+          </div>
+        </template>
       </template>
     </template>
 

@@ -14,6 +14,8 @@ import { ACTION_FIELDS, SCENE_FIELDS, STILL_ID_RE } from '../../src/editor-schem
 export type Selection =
   | { kind: 'action'; sceneIndex: number; actionIndex: number }
   | { kind: 'scene'; sceneIndex: number }
+  /** Plan 071: a selected scene gap — focused but not editable (no settings). */
+  | { kind: 'dead'; sceneIndex: number }
   | { kind: 'meta' }
   | null;
 
@@ -272,6 +274,9 @@ export class EditorStore {
   private acceptKey(selection: Selection): string {
     if (!selection) return 'meta';
     if (selection.kind === 'meta') return 'meta';
+    // Plan 071: dead selections are never editable, so nothing is accepted at
+    // them — but the key must still be collision-free with action keys.
+    if (selection.kind === 'dead') return `dead:${selection.sceneIndex}`;
     if (selection.kind === 'scene') return `scene:${selection.sceneIndex}`;
     return `action:${selection.sceneIndex}:${selection.actionIndex}`;
   }
@@ -281,6 +286,8 @@ export class EditorStore {
       const m = this.model as unknown as Record<string, unknown>;
       return m;
     }
+    // Plan 071: a gap has no object to edit — no unknown keys either.
+    if (selection.kind === 'dead') return null;
     if (selection.kind === 'scene') {
       return this.scene(selection.sceneIndex) as unknown as Record<string, unknown>;
     }
@@ -305,6 +312,7 @@ export class EditorStore {
         'corePlugins',
       ];
     }
+    if (selection.kind === 'dead') return []; // plan 071: a gap has no fields
     if (selection.kind === 'scene') {
       return [...SCENE_FIELDS.map((f) => f.key), 'actions'];
     }

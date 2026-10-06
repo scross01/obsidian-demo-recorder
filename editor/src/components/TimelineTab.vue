@@ -620,6 +620,7 @@ function onPointerUp(): void {}
             class="clip"
             :class="{
               hatched: clip.hatched,
+              dead: clip.kind === 'dead',
               card: clip.kind === 'card',
               selected: clip.id === selectedId,
               clickable: true,

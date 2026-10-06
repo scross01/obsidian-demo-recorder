@@ -597,6 +597,15 @@ input:disabled {
   outline-offset: 1px;
 }
 
+/* Plan 071: a selected scene gap is focused but NOT editable, so it is
+   outlined in the ink ramp instead of violet. Grey here means "focus only,
+   no settings"; violet stays reserved for editable selection and Record.
+   Keyed on `.dead` (the clip kind), NOT `.hatched`: wait actions hatch too,
+   and a selected wait must stay violet. */
+.clip.selected.dead {
+  outline-color: var(--ink-faint);
+}
+
 .clip .glyph {
   display: flex;
   align-items: center;
@@ -1482,6 +1491,24 @@ input.raw-err {
   border-radius: 4px;
   padding: 6px 8px;
   white-space: pre-wrap;
+}
+
+/* Plan 071: the gap's inspector note — a bordered well explaining why there
+   are no settings and where the time actually comes from. */
+.dead-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.dead-panel .hint {
+  margin: 0 0 6px;
+}
+
+.dead-panel .hint:last-child {
+  margin-bottom: 0;
 }
 
 /* ── Open screen (plan 037) ──────────────────────────────────────────── */

@@ -127,10 +127,17 @@ export function buildSyncMap(
         ? 'drift'
         : 'exact';
 
-  const markerFor = (clip: Clip): SidecarMarker | undefined =>
-    clip.kind === 'action'
-      ? byAction.get(key(clip.sceneIndex, clip.actionIndex))
-      : cardStarts.find((m) => m.kind === (clip.id === 'card:title' ? 'titleCard' : 'endCard'));
+  const markerFor = (clip: Clip): SidecarMarker | undefined => {
+    if (clip.kind === 'action') return byAction.get(key(clip.sceneIndex, clip.actionIndex));
+    if (clip.kind === 'card')
+      return cardStarts.find(
+        (m) => m.kind === (clip.id === 'card:title' ? 'titleCard' : 'endCard'),
+      );
+    // Plan 071: dead (and overlay) clips have no marker — the ternary this
+    // replaces used to hand EVERY non-action clip the end card's start, so a
+    // gap click seeked the video to the end of the program.
+    return undefined;
+  };
 
   const inCard = (ms: number): boolean => cardStarts.some((m) => ms >= m.startMs && ms < m.endMs);
 

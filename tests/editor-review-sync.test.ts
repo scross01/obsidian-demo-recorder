@@ -178,6 +178,19 @@ describe('Review sync model (plan 061)', () => {
     expect(buildSyncMap(built, older, { videoDurationMs: 6000 }).clampLostMs).toBe(0);
   });
 
+  it('seeks dead clips (scene gaps) to their own start, never to a card (plan 071)', () => {
+    const sync = buildSyncMap(built, sidecar, { videoDurationMs: 9000 });
+    const gap = built.tracks.flatMap((t) => t.clips).find((c) => c.kind === 'dead');
+    expect(gap).toBeDefined();
+    const deadClip = gap!;
+
+    // The gap's time is the board's own estimate; a sidecar marker for the end
+    // card must not leak into it (the old ternary matched every non-action
+    // clip, so a gap click seeked the video to the end of the program).
+    expect(sync.seekTo(deadClip)).toBe(deadClip.startMs);
+    expect(sync.isMeasured(deadClip)).toBe(false);
+  });
+
   it('tolerates a clip the sidecar never saw instead of throwing', () => {
     const sparse: Sidecar = {
       video: { file: 'demo.mp4', captureMs: 6300 },

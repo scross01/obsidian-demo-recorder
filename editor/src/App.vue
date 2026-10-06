@@ -89,6 +89,7 @@ const selectedId = computed(() => {
   if (!sel) return null;
   if (sel.kind === 'scene') return `scene:${sel.sceneIndex}`;
   if (sel.kind === 'action') return `a:${sel.sceneIndex}:${sel.actionIndex}`;
+  if (sel.kind === 'dead') return `dead:${sel.sceneIndex}`;
   return null;
 });
 const playheadMs = ref(0);
@@ -267,6 +268,10 @@ function onSelect(clip: Clip | null): void {
   } else if (clip.kind === 'card') {
     // Cards are script-meta fields (titleCard/endCard) — select meta.
     selection.value = { kind: 'meta' };
+  } else if (clip.kind === 'dead') {
+    // Plan 071: a gap has no settings — the selection exists to acknowledge
+    // focus; the inspector explains the gap instead of offering fields.
+    selection.value = { kind: 'dead', sceneIndex: clip.sceneIndex };
   } else {
     selection.value = { kind: 'meta' };
   }

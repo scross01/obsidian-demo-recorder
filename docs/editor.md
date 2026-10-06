@@ -36,7 +36,7 @@ The default view. A row per scene on **one shared program axis**, running left t
 
 - Clips are sized by an **estimate** of each action's time cost (the action delay plus action-specific work) — proportions are indicative, not exact.
 - Keyboard-overlay clips render inside their scene row at their absolute time.
-- Waits and dead time (scene holds + inter-scene gaps) render hatched.
+- Waits and dead time (scene holds + inter-scene gaps) render hatched. Clicking a gap selects it with a **grey** outline (violet means "editable") and the inspector explains the gap instead of offering settings — the time comes from the scene's own hold and the inter-scene delay.
 - Click a clip to edit its action in the inspector (see [Authoring](#authoring)).
 - The amber playhead is **one continuous line** through every row — and the lane's line sits at the same x — so the program reads as a single thing. Scrubbing anywhere on the board maps to the same program time; the bottom-center transport jumps to the start/end and shows the absolute program timecode.
 - The header shows the estimated **TOTAL** runtime and the script's output dimensions/fps.
