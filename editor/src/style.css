@@ -319,6 +319,36 @@ input:disabled {
   cursor: default;
 }
 
+/* Plan 077: Script-tab sub-tabs — the card groups. Same visual language as
+   .panel-tab, one indent level down. */
+.meta-subtabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 10px;
+  margin: 4px 0 8px;
+}
+
+.meta-subtab {
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  color: var(--ink-dim);
+  font-size: 10.5px;
+  padding: 2px 8px;
+}
+
+.meta-subtab.on {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.24);
+  background: var(--well);
+}
+
+.meta-subtab-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
 .panel-toggle {
   display: inline-flex;
   gap: 2px;

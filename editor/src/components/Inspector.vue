@@ -10,7 +10,7 @@ import {
   defaultAction,
   type FieldSpec,
 } from '../../../src/editor-schema.js';
-import type { EditorStore, PanelTab, Selection } from '../store';
+import type { EditorStore, MetaSubTab, PanelTab, Selection } from '../store';
 
 /**
  * Schema-driven inspector (plan 035, Design decision 6): the selected clip's
@@ -39,6 +39,22 @@ const emit = defineEmits<{ navigate: [selection: Selection] }>();
 // ── Panel tabs (plan 068) ─────────────────────────────────────────────────
 
 const panelTab = ref<PanelTab>('script');
+/** Plan 077: the Script tab's sub-tab — General, or one of the card groups. */
+const metaTab = ref<MetaSubTab>('general');
+
+/** A deliberate tab click is an override; the Script tab opens on General. */
+function selectPanelTab(t: PanelTab): void {
+  panelTab.value = t;
+  if (t === 'script') metaTab.value = 'general';
+}
+
+/** Plan 077: the always-available wholesale clear for a card. Takes the full
+ *  sub-tab union because the template passes `metaTab` straight through. */
+function removeCard(kind: MetaSubTab): void {
+  if (kind === 'general') return; // unreachable from the card sub-tab heads
+  props.store?.removeCard(kind);
+  metaTab.value = 'general'; // the card's fields are gone; step back
+}
 
 /** The scene the Scene tab edits — the selected scene, or the scene an
  *  action belongs to. This is the whole point of the tab strip. */
@@ -83,7 +99,12 @@ watch(
   (s) => {
     if (s?.kind === 'action') panelTab.value = 'action';
     else if (s?.kind === 'scene') panelTab.value = 'scene';
-    else panelTab.value = 'script';
+    else {
+      panelTab.value = 'script';
+      // Plan 077: a card selection lands on its sub-tab; the watcher's
+      // branches must run BEFORE the meta fallback (plan STOP condition).
+      metaTab.value = s?.kind === 'meta' && s.card ? s.card : 'general';
+    }
   },
 );
 
@@ -188,7 +209,14 @@ const fieldList = computed<
       error: fieldError(`${prefix}:${field.key}`),
     }));
   }
-  return SCRIPT_META_FIELDS.map((field) => ({
+  // Plan 077: the Script tab's card fields moved into sub-tabs. Still the
+  // same SCRIPT_META_FIELDS source — this slices at render time.
+  const metaFields = SCRIPT_META_FIELDS.filter((f) => {
+    if (metaTab.value === 'general')
+      return !f.key.startsWith('titleCard.') && !f.key.startsWith('endCard.');
+    return f.key.startsWith(`${metaTab.value}.`);
+  });
+  return metaFields.map((field) => ({
     field,
     value: metaValue(field.key),
     prefix: 'meta',
@@ -414,9 +442,29 @@ function setupValueJson(key: string): string {
         :disabled="
           t === 'scene' ? contextSceneIndex === null : t === 'action' && contextAction === null
         "
-        @click="panelTab = t"
+        @click="selectPanelTab(t)"
       >
         {{ t === 'script' ? 'Script' : t === 'scene' ? 'Scene' : 'Action' }}
+      </button>
+    </div>
+    <!-- Plan 077: the Script tab's card sub-tabs. Hidden for a dead selection
+         (a gap short-circuits ctx, so sub-tab clicks would visibly do nothing)
+         and for lossy scripts (the whole panel body is store-gated, plan 068). -->
+    <div
+      v-if="store && panelTab === 'script' && selection?.kind !== 'dead'"
+      class="meta-subtabs"
+      role="tablist"
+    >
+      <button
+        v-for="t in ['general', 'titleCard', 'endCard'] as const"
+        :key="t"
+        class="meta-subtab"
+        role="tab"
+        :class="{ on: metaTab === t }"
+        :aria-selected="metaTab === t"
+        @click="metaTab = t"
+      >
+        {{ t === 'general' ? 'General' : t === 'titleCard' ? 'Title card' : 'End card' }}
       </button>
     </div>
     <template v-if="store">
@@ -438,6 +486,25 @@ function setupValueJson(key: string): string {
         <p class="hint">Select the scene's header row to change its timing.</p>
       </div>
       <template v-else>
+        <!-- Plan 077: each card sub-tab carries the wholesale clear — it works
+             even when the card has duration 0 (no board clip exists to ×). -->
+        <div
+          v-if="panelTab === 'script' && (metaTab === 'titleCard' || metaTab === 'endCard')"
+          class="meta-subtab-head"
+        >
+          <button
+            v-if="modelObj?.[metaTab]"
+            class="btn-mini danger"
+            :title="`Remove the ${metaTab === 'titleCard' ? 'title' : 'end'} card and all its settings`"
+            @click="removeCard(metaTab)"
+          >
+            remove card
+          </button>
+          <span v-else class="hint">
+            No {{ metaTab === 'titleCard' ? 'title' : 'end' }} card yet — add one from the board or
+            set Text below.
+          </span>
+        </div>
         <!-- Schema form. One wrapper so bottom mode can lay the fields out in
              columns (plan 068); the drawers and op-rows below stay full-width. -->
         <div class="fields">

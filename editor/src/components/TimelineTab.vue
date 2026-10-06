@@ -136,7 +136,9 @@ const showCardGhosts = computed(() => !!props.store);
 
 function addCard(kind: 'titleCard' | 'endCard'): void {
   props.store?.addCard(kind);
-  emit('selectScene', { kind: 'meta' }); // open the inspector on the new fields
+  // Plan 077: land the user on the new card's sub-tab (the maintainer's
+  // "clicking the blank + title card should navigate to it").
+  emit('selectScene', { kind: 'meta', card: kind }); // open the inspector on the new fields
 }
 
 function onClipClick(clip: Clip): void {
@@ -505,10 +507,12 @@ function scrubTo(clientX: number): void {
 }
 
 function onPointerDown(e: PointerEvent): void {
-  // Clips own their pointer: Sortable's cross-track drop detection relies on
-  // dragover targets under the real pointer — a scrub capture here would
-  // retarget every event to the source clip and strand the drag.
-  if ((e.target as HTMLElement).closest('.clip')) return;
+  // Clips own their pointer (Sortable, above). Interactive chrome on the
+  // board — the card ghost chips — must too: with the capture active, a real
+  // (hit-tested) click on a chip is retargeted to the scrub surface and the
+  // button's click never fires (plan 077 defect report).
+  const t = e.target as HTMLElement;
+  if (t.closest('.clip') || t.closest('button')) return;
   bodyEl.value?.setPointerCapture?.(e.pointerId);
   scrubTo(e.clientX);
 }

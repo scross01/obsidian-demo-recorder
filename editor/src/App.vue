@@ -287,8 +287,11 @@ function onSelect(clip: Clip | null): void {
       actionIndex: clip.actionIndex,
     };
   } else if (clip.kind === 'card') {
-    // Cards are script-meta fields (titleCard/endCard) — select meta.
-    selection.value = { kind: 'meta' };
+    // Cards are script-meta fields; land on their sub-tab (plan 077).
+    selection.value = {
+      kind: 'meta',
+      card: clip.id === 'card:title' ? 'titleCard' : 'endCard',
+    };
   } else if (clip.kind === 'dead') {
     // Plan 071: a gap has no settings — the selection exists to acknowledge
     // focus; the inspector explains the gap instead of offering fields.

@@ -16,12 +16,16 @@ export type Selection =
   | { kind: 'scene'; sceneIndex: number }
   /** Plan 071: a selected scene gap — focused but not editable (no settings). */
   | { kind: 'dead'; sceneIndex: number }
-  | { kind: 'meta' }
+  /** Plan 077: `card` requests the Script tab's card sub-tab on selection. */
+  | { kind: 'meta'; card?: 'titleCard' | 'endCard' }
   | null;
 
 /** Which context the inspector's panel is showing (plan 068). Placement-
  *  independent: the tabs exist in the right rail and the bottom dock alike. */
 export type PanelTab = 'script' | 'scene' | 'action';
+/** Plan 077: sub-tabs OF the Script panel — General (id/title/format/size),
+ *  then the two card groups whose fields move out of the flat list. */
+export type MetaSubTab = 'general' | 'titleCard' | 'endCard';
 
 export interface ActionRef {
   sceneIndex: number;
