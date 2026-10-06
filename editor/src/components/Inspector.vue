@@ -210,8 +210,11 @@ const fieldList = computed<
     }));
   }
   // Plan 077: the Script tab's card fields moved into sub-tabs. Still the
-  // same SCRIPT_META_FIELDS source — this slices at render time.
+  // same SCRIPT_META_FIELDS source — this slices at render time. Plan 078:
+  // fields with a dedicated surface (corePlugins → the Vault page) are
+  // hidden from the generic form everywhere.
   const metaFields = SCRIPT_META_FIELDS.filter((f) => {
+    if (f.hidden) return false;
     if (metaTab.value === 'general')
       return !f.key.startsWith('titleCard.') && !f.key.startsWith('endCard.');
     return f.key.startsWith(`${metaTab.value}.`);

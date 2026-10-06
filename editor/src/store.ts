@@ -259,6 +259,35 @@ export class EditorStore {
     this.patchMeta({ [kind]: undefined });
   }
 
+  // ── Core plugins (plan 078) ──────────────────────────────────────
+
+  /** The script's core-plugin map, as sortable entries. Root-level
+   *  `corePlugins` only — `setup.corePlugins` is read-only surface. */
+  corePluginEntries(): Array<{ id: string; enabled: boolean }> {
+    const map = this.model.corePlugins as Record<string, boolean> | undefined;
+    if (!map) return [];
+    return Object.keys(map)
+      .sort()
+      .map((id) => ({ id, enabled: !!map[id] }));
+  }
+
+  /** Set (or flip) one plugin. Empty/absent id is refused by the caller. */
+  patchCorePlugin(id: string, enabled: boolean): void {
+    if (!id) return;
+    const map = (this.model.corePlugins ??= {}) as Record<string, boolean>;
+    map[id] = enabled;
+    this.touch();
+  }
+
+  /** Remove one plugin from the map; deletes `corePlugins` when empty. */
+  removeCorePlugin(id: string): void {
+    const map = this.model.corePlugins as Record<string, boolean> | undefined;
+    if (!map || !(id in map)) return;
+    delete map[id];
+    if (Object.keys(map).length === 0) delete this.model.corePlugins;
+    this.touch();
+  }
+
   // ── Unknown keys (Design decision 6) ──────────────────────────────────
 
   /** Unknown keys at a model location — candidates for the JSON drawer. */

@@ -1497,6 +1497,18 @@ input.raw-err {
   margin: 14px 0 8px;
 }
 
+/* Plan 078: the Vault page's core-plugins section uses the same group-title
+   language as the inspector's sections. */
+.vault-page .group-title {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+  margin: 18px 0 8px;
+}
+
 .unknown-drawer {
   margin-top: 12px;
   border: 1px solid rgba(245, 197, 24, 0.35);
@@ -1659,6 +1671,38 @@ input.raw-err {
 }
 
 .vault-file .vault-file-head input {
+  flex: 1;
+}
+
+/* Plan 078: core-plugin rows on the Vault page. Neutral chrome — a toggle
+   is a setting, not a selection (never violet). */
+.plugin-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.plugin-row label {
+  flex: 1;
+  font-size: 11.5px;
+}
+
+.plugin-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.plugin-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plugin-add input {
   flex: 1;
 }
 

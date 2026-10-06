@@ -32,7 +32,7 @@ The editor UI is bundled alongside the CLI, so the documented install flow (`npm
 
 ### Vault
 
-Vault setup — the files written into the recording's temporary vault before the script runs. Each file is a path (relative to the vault root, `/` separators, `.md` required — directories are created automatically) and plain-text content; markdown is kept as text, never rendered in the editor. Add and remove files here; the recorder writes exactly what you type. Read-only (lossy) scripts show the same files without editing controls. The tab sits before Timeline for setup, but the editor still **opens on Timeline** — recording is the primary intent.
+Vault setup — the files written into the recording's temporary vault before the script runs. Each file is a path (relative to the vault root, `/` separators, `.md` required — directories are created automatically) and plain-text content; markdown is kept as text, never rendered in the editor. Add and remove files here; the recorder writes exactly what you type. Core plugins are configured here too — add a plugin id and toggle it; the map is written to the vault's `core-plugins.json` (unlisted plugins keep Obsidian's default, `sync` is disabled unless overridden, and any `setup.corePlugins` in the script wins at record time). Read-only (lossy) scripts show the same files without editing controls. The tab sits before Timeline for setup, but the editor still **opens on Timeline** — recording is the primary intent.
 
 ### Timeline
 

@@ -32,6 +32,8 @@ export interface FieldSpec {
   options?: readonly string[];
   /** Absent means required: the field must be present (validation). */
   optional?: boolean;
+  /** Rendered by a dedicated surface; not part of the generic form (plan 078). */
+  hidden?: boolean;
   help?: string;
 }
 
@@ -405,7 +407,13 @@ export const SCRIPT_META_FIELDS: FieldSpec[] = [
   },
   { key: 'stills.scale', label: 'Stills scale', kind: 'number', optional: true },
   { key: 'settings', label: 'Settings', kind: 'raw', optional: true },
-  { key: 'corePlugins', label: 'Core plugins', kind: 'raw', optional: true },
+  {
+    key: 'corePlugins',
+    label: 'Core plugins',
+    kind: 'raw',
+    optional: true,
+    hidden: true, // structured UI on the editor's Vault page (plan 078)
+  },
 ];
 
 /** Action-type picker groups, mirroring docs/reference/actions.md sections. */

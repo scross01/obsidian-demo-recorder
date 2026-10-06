@@ -249,3 +249,63 @@ describe('card add/remove (plan 073)', () => {
     expect(s.version).toBe(v);
   });
 });
+
+describe('core plugins (plan 078)', () => {
+  it('corePluginEntries sorts ids and defaults falsy values to false', () => {
+    const s = store();
+    s.model.corePlugins = { graph: false, backlinks: true, audio: 0 as unknown as boolean };
+    expect(s.corePluginEntries()).toEqual([
+      { id: 'audio', enabled: false },
+      { id: 'backlinks', enabled: true },
+      { id: 'graph', enabled: false },
+    ]);
+  });
+
+  it('corePluginEntries is empty when no map exists', () => {
+    expect(store().corePluginEntries()).toEqual([]);
+  });
+
+  it('patchCorePlugin creates the map lazily and flips existing keys', () => {
+    const s = store();
+    s.patchCorePlugin('backlinks', true);
+    expect(s.model.corePlugins).toEqual({ backlinks: true });
+    s.patchCorePlugin('graph', false);
+    s.patchCorePlugin('backlinks', false);
+    expect(s.model.corePlugins).toEqual({ backlinks: false, graph: false });
+    expect(validateScriptModel(s.model)).toEqual([]);
+  });
+
+  it('removeCorePlugin deletes the key and the whole map when the last entry goes', () => {
+    const s = store();
+    s.patchCorePlugin('backlinks', true);
+    s.patchCorePlugin('graph', false);
+    s.removeCorePlugin('graph');
+    expect(s.model.corePlugins).toEqual({ backlinks: true });
+    s.removeCorePlugin('backlinks');
+    expect(s.model.corePlugins).toBeUndefined(); // wholesale deletion: Save stays byte-stable
+  });
+
+  it('removeCorePlugin on an absent map or absent id is a no-op (version unchanged)', () => {
+    const s = store();
+    const v0 = s.version;
+    s.removeCorePlugin('backlinks');
+    expect(s.version).toBe(v0);
+    s.patchCorePlugin('graph', true);
+    const v1 = s.version;
+    s.removeCorePlugin('backlinks'); // id not in map
+    expect(s.version).toBe(v1);
+    expect(s.model.corePlugins).toEqual({ graph: true });
+  });
+
+  it('add/remove round-trips through validateScriptModel', () => {
+    const s = store();
+    s.patchCorePlugin('backlinks', true);
+    s.patchCorePlugin('graph', false);
+    expect(validateScriptModel(s.model)).toEqual([]);
+    s.removeCorePlugin('graph');
+    s.removeCorePlugin('backlinks');
+    expect(s.model.corePlugins).toBeUndefined();
+    expect(validateScriptModel(s.model)).toEqual([]);
+    expect(canonicalJson(s.model)).toBe(canonicalJson(baseModel()));
+  });
+});
