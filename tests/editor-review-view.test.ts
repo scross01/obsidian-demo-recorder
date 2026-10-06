@@ -9,11 +9,15 @@ import { shouldShowBoard, shouldShowPlayer, type Tab } from '../editor/src/revie
  * (Plan 074 renamed the `stills` tab to `output`; the rules did not change.)
  */
 
-const tabs: Tab[] = ['timeline', 'output', 'runs'];
+const tabs: Tab[] = ['vault', 'timeline', 'output', 'runs'];
 
 describe('shouldShowPlayer (plan 066)', () => {
   it('is false on the Output tab even with Review on', () => {
     expect(shouldShowPlayer('output', true)).toBe(false);
+  });
+
+  it('is false on the Vault tab even with Review on (plan 075)', () => {
+    expect(shouldShowPlayer('vault', true)).toBe(false);
   });
 
   it('is false on the Runs tab even with Review on', () => {
@@ -40,6 +44,10 @@ describe('shouldShowBoard (plan 066)', () => {
 
   it('is false on the Output tab', () => {
     expect(shouldShowBoard('output')).toBe(false);
+  });
+
+  it('is false on the Vault tab (plan 075)', () => {
+    expect(shouldShowBoard('vault')).toBe(false);
   });
 
   it('is false on the Runs tab', () => {

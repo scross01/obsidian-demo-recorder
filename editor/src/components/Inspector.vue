@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ChevronDown, ChevronRight, ChevronUp, ChevronsDown, ChevronsUp, X } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, ChevronUp, ChevronsDown, ChevronsUp } from 'lucide-vue-next';
 import { estimateActionMs } from '../../../src/action-duration.js';
 import {
   ACTION_FIELDS,
@@ -15,9 +15,11 @@ import type { EditorStore, PanelTab, Selection } from '../store';
 /**
  * Schema-driven inspector (plan 035, Design decision 6): the selected clip's
  * form is generated from the FieldSpec table; scene fields when a track
- * header is selected; script meta (incl. setup vault files) when nothing is
+ * header is selected; script meta when nothing is (vault files live in the
  * selected. Unknown keys surface as a JSON drawer that blocks save until
- * removed or accepted ("keep as-is — emitted verbatim").
+ * removed or accepted ("keep as-is — emitted verbatim"). Plan 075 moved vault
+ * file editing to the Vault tab; this panel keeps setup's other keys
+ * read-only.
  */
 
 const props = withDefaults(
@@ -381,7 +383,7 @@ function addOf(type: keyof typeof ACTION_FIELDS): void {
   emit('navigate', { kind: 'action', sceneIndex, actionIndex: index });
 }
 
-// ── Setup: vault.files textareas; other setup keys read-only ──────────────
+// ── Setup: other keys read-only (vault files moved to VaultTab, plan 075) ──
 
 const setupOtherKeys = computed(() => {
   void props.version;
@@ -394,17 +396,6 @@ const setupOtherKeys = computed(() => {
 function setupValueJson(key: string): string {
   const setup = modelObj.value?.setup as Record<string, unknown> | undefined;
   return JSON.stringify(setup?.[key], null, 2);
-}
-
-function vaultFiles(): Array<{ path: string; content: string }> {
-  return props.store?.vaultFiles() ?? [];
-}
-
-function onVaultPath(i: number, value: string): void {
-  props.store?.patchVaultFile(i, { path: value });
-}
-function onVaultContent(i: number, value: string): void {
-  props.store?.patchVaultFile(i, { content: value });
 }
 </script>
 
@@ -595,35 +586,9 @@ function onVaultContent(i: number, value: string): void {
           </div>
         </div>
 
-        <!-- Setup editor: vault.files textareas; other setup keys read-only -->
+        <!-- Plan 075: vault file editing moved to its own Vault tab; the
+           read-only setup keys stay with the script's read-only surface. -->
         <template v-if="isMeta()">
-          <h3 class="group-title">setup · vault files</h3>
-          <div v-for="(file, i) in vaultFiles()" :key="i" class="vault-file">
-            <div class="vault-file-head">
-              <input
-                type="text"
-                class="mono"
-                placeholder="path/in/vault.md"
-                :value="file.path"
-                @change="onVaultPath(i, ($event.target as HTMLInputElement).value)"
-              />
-              <button
-                class="btn-mini danger"
-                title="Remove vault file"
-                @click="store.removeVaultFile(i)"
-              >
-                <X :size="12" :stroke-width="2" />
-              </button>
-            </div>
-            <textarea
-              rows="3"
-              class="mono"
-              :value="file.content"
-              @change="onVaultContent(i, ($event.target as HTMLTextAreaElement).value)"
-            />
-          </div>
-          <button class="btn" @click="store.addVaultFile()">+ add vault file</button>
-
           <h3 v-if="setupOtherKeys.length" class="group-title">setup · other keys (read-only)</h3>
           <div v-for="key in setupOtherKeys" :key="key" class="field">
             <label>{{ key.toUpperCase() }}</label>

@@ -1569,6 +1569,36 @@ input.raw-err {
   margin-bottom: 10px;
 }
 
+/* Plan 075: the vault page. A main tab has room; the inspector's 3-row
+   textarea becomes a real plain-text editor here. No markdown rendering. */
+.vault-page {
+  max-width: 760px;
+  padding: 18px 20px 80px; /* bottom padding clears the floating transport */
+}
+
+.vault-head h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.vault-head .hint {
+  margin: 0 0 8px;
+}
+
+.vault-page .vault-file {
+  margin: 14px 0;
+}
+
+.vault-page textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.vault-page .read-only-note {
+  border-left: 2px solid var(--hairline);
+  padding-left: 10px;
+}
+
 .vault-file .vault-file-head {
   display: flex;
   gap: 6px;

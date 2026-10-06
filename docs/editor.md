@@ -30,6 +30,10 @@ The editor UI is bundled alongside the CLI, so the documented install flow (`npm
 
 ## The tabs
 
+### Vault
+
+Vault setup — the files written into the recording's temporary vault before the script runs. Each file is a path (relative to the vault root, `/` separators, `.md` required — directories are created automatically) and plain-text content; markdown is kept as text, never rendered in the editor. Add and remove files here; the recorder writes exactly what you type. Read-only (lossy) scripts show the same files without editing controls. The tab sits before Timeline for setup, but the editor still **opens on Timeline** — recording is the primary intent.
+
 ### Timeline
 
 The default view. A row per scene on **one shared program axis**, running left to right for the whole script alongside the ruler and the transport timecode — a scene's row begins where that scene begins in the program, and each header names its absolute window (e.g. `12.1–20.6s · 8 actions`):

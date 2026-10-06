@@ -9,8 +9,9 @@
  */
 
 /** Renamed from `stills` in plan 074 — `#stills` deep links still resolve
- *  (the legacy alias lives in App.vue's hash parsing). */
-export type Tab = 'timeline' | 'output' | 'runs';
+ *  (the legacy alias lives in App.vue's hash parsing). `vault` joined in
+ *  plan 075 as a main tab (before Timeline, which stays the default). */
+export type Tab = 'vault' | 'timeline' | 'output' | 'runs';
 
 /** The player and its empty state belong to the Timeline tab alone. */
 export function shouldShowPlayer(tab: Tab, reviewOn: boolean): boolean {

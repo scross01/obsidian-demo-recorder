@@ -25,6 +25,7 @@ import {
   PX_PER_SEC,
 } from './regions';
 import OutputTab from './components/OutputTab.vue';
+import VaultTab from './components/VaultTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
 import Inspector from './components/Inspector.vue';
@@ -42,7 +43,7 @@ const reviewOn = ref(location.hash === '#review');
 function resolveHashTab(hash: string): Tab {
   const t = hash.slice(1);
   if (t === 'stills') return 'output';
-  if (t === 'output' || t === 'runs') return t;
+  if (t === 'output' || t === 'runs' || t === 'vault') return t;
   return 'timeline';
 }
 const tab = ref<Tab>(resolveHashTab(location.hash));
@@ -502,7 +503,7 @@ async function doClose(): Promise<void> {
 
     <nav class="tabs">
       <button
-        v-for="t in ['timeline', 'output', 'runs'] as const"
+        v-for="t in ['vault', 'timeline', 'output', 'runs'] as const"
         :key="t"
         class="tab"
         :class="{ active: tab === t }"
@@ -634,6 +635,12 @@ async function doClose(): Promise<void> {
                 @seek="onScrub"
               />
               <OutputTab v-show="tab === 'output'" :refresh-key="stillsRefreshKey" />
+              <VaultTab
+                v-show="tab === 'vault'"
+                :store="null"
+                :model="state.script.model"
+                :version="0"
+              />
               <RunsTab
                 v-show="tab === 'runs'"
                 :runs="runs"
@@ -668,6 +675,12 @@ async function doClose(): Promise<void> {
                 @seek="onScrub"
               />
               <OutputTab v-show="tab === 'output'" :refresh-key="stillsRefreshKey" />
+              <VaultTab
+                v-show="tab === 'vault'"
+                :store="store"
+                :model="store.model"
+                :version="version"
+              />
               <RunsTab
                 v-show="tab === 'runs'"
                 :runs="runs"
