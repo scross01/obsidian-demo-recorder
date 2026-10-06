@@ -24,7 +24,7 @@ import {
   MIN_PX_PER_SEC,
   PX_PER_SEC,
 } from './regions';
-import StillsTab from './components/StillsTab.vue';
+import OutputTab from './components/OutputTab.vue';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
 import Inspector from './components/Inspector.vue';
@@ -34,14 +34,18 @@ import OpenScreen from './components/OpenScreen.vue';
 
 const state = ref<EditorState | null>(null);
 const loadError = ref<string | null>(null);
-// #stills / #runs deep-links open the editor on a given tab; #review also turns
-// Review on (plan 064 — the one deep link that needs more than a tab swap).
+// #output / #runs deep-links open the editor on a given tab; #review also
+// turns Review on (plan 064 — the one deep link that needs more than a tab
+// swap). #stills is the legacy alias for #output (renamed in plan 074).
 const reviewOn = ref(location.hash === '#review');
-const tab = ref<Tab>(
-  location.hash === '#stills' || location.hash === '#runs'
-    ? (location.hash.slice(1) as Tab)
-    : 'timeline',
-);
+/** #output is canonical; #stills is the legacy alias (renamed in plan 074). */
+function resolveHashTab(hash: string): Tab {
+  const t = hash.slice(1);
+  if (t === 'stills') return 'output';
+  if (t === 'output' || t === 'runs') return t;
+  return 'timeline';
+}
+const tab = ref<Tab>(resolveHashTab(location.hash));
 // Plan 072: px per second — the board's zoom (was a dead literal readout).
 const zoomPx = ref(PX_PER_SEC);
 
@@ -498,7 +502,7 @@ async function doClose(): Promise<void> {
 
     <nav class="tabs">
       <button
-        v-for="t in ['timeline', 'stills', 'runs'] as const"
+        v-for="t in ['timeline', 'output', 'runs'] as const"
         :key="t"
         class="tab"
         :class="{ active: tab === t }"
@@ -629,7 +633,7 @@ async function doClose(): Promise<void> {
                 @scrub="onScrub"
                 @seek="onScrub"
               />
-              <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
+              <OutputTab v-show="tab === 'output'" :refresh-key="stillsRefreshKey" />
               <RunsTab
                 v-show="tab === 'runs'"
                 :runs="runs"
@@ -663,7 +667,7 @@ async function doClose(): Promise<void> {
                 @scrub="onScrub"
                 @seek="onScrub"
               />
-              <StillsTab v-show="tab === 'stills'" :refresh-key="stillsRefreshKey" />
+              <OutputTab v-show="tab === 'output'" :refresh-key="stillsRefreshKey" />
               <RunsTab
                 v-show="tab === 'runs'"
                 :runs="runs"

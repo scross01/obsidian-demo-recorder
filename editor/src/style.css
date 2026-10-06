@@ -907,6 +907,34 @@ input:disabled {
   background: var(--well);
 }
 
+/* Plan 074: recordings join the stills in the Output tab. Same card chrome
+   as .still-card; the thumb is a real <video> poster (or an animated gif). */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.media-card {
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.video-thumb {
+  display: block;
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: var(--well);
+}
+
+.chip.earlier {
+  color: var(--amber);
+}
+
 /* ── Still lightbox (plan 070) ─────────────────────────────────────────────
    A native <dialog> modal: Esc closes, focus is trapped while open and
    restored to the invoker on close. No shadow — the design's one shadow is

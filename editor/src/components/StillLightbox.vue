@@ -12,14 +12,20 @@ import { api, type VerifyEntry } from '../api';
  * owns nothing but "which still is open"; StillsTab owns the open state.
  */
 
-const props = defineProps<{
-  /** The still's file name within its run, or null when closed. */
-  file: string | null;
-  run: string | null;
-  title: string;
-  meta: string;
-  status: 'fresh' | 'stale' | 'missing' | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** The still's file name within its run, or null when closed. */
+    file: string | null;
+    run: string | null;
+    title: string;
+    meta: string;
+    status: 'fresh' | 'stale' | 'missing' | null;
+    /** Plan 074: when true, `file` is a recording — render a playing <video>
+     *  instead of an <img>. GIFs stay images (they animate in <img> already). */
+    video?: boolean;
+  }>(),
+  { video: false },
+);
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -77,8 +83,16 @@ const statusLabel = { fresh: 'FRESH', stale: 'STALE', missing: 'MISSING' } as co
         <X :size="14" :stroke-width="2" />
       </button>
     </header>
+    <video
+      v-if="props.video && props.file"
+      class="lightbox-img"
+      :src="api.videoUrl(props.file)"
+      controls
+      autoplay
+      muted
+    />
     <img
-      v-if="props.file"
+      v-else-if="props.file"
       :src="api.stillsUrl(props.run ?? '', props.file)"
       :alt="props.title"
       class="lightbox-img"

@@ -3,16 +3,17 @@ import { shouldShowBoard, shouldShowPlayer, type Tab } from '../editor/src/revie
 
 /**
  * Review-visibility predicates (plan 066): the player and its empty state must
- * render on the Timeline tab ONLY — never over Stills or Runs — and the board
+ * render on the Timeline tab ONLY — never over Output or Runs — and the board
  * must render on Timeline for both editable and read-only (lossy) scripts.
- * These two functions are the single home of that rule; App.vue consumes them.
+ * These two functions are the single home of that rule; App.vue consumes it.
+ * (Plan 074 renamed the `stills` tab to `output`; the rules did not change.)
  */
 
-const tabs: Tab[] = ['timeline', 'stills', 'runs'];
+const tabs: Tab[] = ['timeline', 'output', 'runs'];
 
 describe('shouldShowPlayer (plan 066)', () => {
-  it('is false on the Stills tab even with Review on', () => {
-    expect(shouldShowPlayer('stills', true)).toBe(false);
+  it('is false on the Output tab even with Review on', () => {
+    expect(shouldShowPlayer('output', true)).toBe(false);
   });
 
   it('is false on the Runs tab even with Review on', () => {
@@ -37,8 +38,8 @@ describe('shouldShowBoard (plan 066)', () => {
     expect(shouldShowBoard('timeline')).toBe(true);
   });
 
-  it('is false on the Stills tab', () => {
-    expect(shouldShowBoard('stills')).toBe(false);
+  it('is false on the Output tab', () => {
+    expect(shouldShowBoard('output')).toBe(false);
   });
 
   it('is false on the Runs tab', () => {

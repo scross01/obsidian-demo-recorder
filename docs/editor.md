@@ -50,7 +50,7 @@ Scripts that aren't pure data — macros, helper functions, template literals, s
 
 ### Review
 
-**Review** plays a recording against the board with one shared playhead. It is a *mode* of the Timeline tab, not a fourth tab: the player is pinned above the scene rows and the rows scroll independently underneath, so the whole script stays readable while the video plays. The player — and its "No recording to review" empty state — is part of the **Timeline tab only**: switch to Stills or Runs and it disappears; the Stills and Runs tabs always render without it. Read-only (lossy) scripts get the same player and all three tabs.
+**Review** plays a recording against the board with one shared playhead. It is a *mode* of the Timeline tab, not a fourth tab: the player is pinned above the scene rows and the rows scroll independently underneath, so the whole script stays readable while the video plays. The player — and its "No recording to review" empty state — is part of the **Timeline tab only**: switch to Output or Runs and it disappears; the Output and Runs tabs always render without it. Read-only (lossy) scripts get the same player and all three tabs.
 
 - Toggle it with **REVIEW** in the header. The button is disabled until the script's output directory contains a recording.
 - **Both directions.** Click an action clip and the video seeks to where that action really began; press play and the playhead advances with the video, highlighting the active clip and scrolling its scene row into view. Dragging the board's playhead scrubs the video; dragging the video's own scrubber moves the board's.
@@ -77,9 +77,9 @@ Once a recording with timing data exists, a **RECORDED** lane appears under the 
 
 It is an overlay, never a re-layout: the scene rows keep their estimated geometry on the shared program axis, so a lane block sits directly above the row it describes and the mismatch between the measured span and the estimated clips is exactly the diagnosis. The lane appears only when a `timeline.json` sidecar is present, and its header stub names the timing state — `real timing`, `timing drift`, or `script changed since this take`, which dims the lane so it cannot be mistaken for authoritative.
 
-### Stills
+### Output
 
-Per-run gallery of everything the script captured, read from the [stills manifest](/cli/) (`manifest.json`). Each card carries the stable id, format, pixel dimensions, density, and clip selector, plus a **FRESH / STALE / MISSING** badge computed by the same hash comparison as `obsidian-demo-recorder verify`. **Click a thumbnail** to read it full size: the enlarged view is a modal dialog (Esc, click-outside or the × closes it; focus returns to the thumbnail) with the id, status badge and capture metadata in a mono caption.
+Per-run **Output** gallery: everything the script produced, stills and recordings together. Recording cards (MP4/WebM with a real frame as the thumbnail via the `#t=0.5` fragment, GIFs animated) sit above the stills grid; a card carrying `earlier recording` was written by an older take and the latest run did not touch it. Clicking a still opens the enlarged view (Esc / click-outside / ×; focus returns); clicking a recording opens it **playing** in the same lightbox. Still cards keep the id, FRESH / STALE / MISSING badge and capture metadata from the [stills manifest](/cli/) (`manifest.json`).
 
 ### Runs
 

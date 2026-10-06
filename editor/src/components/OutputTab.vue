@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import { api, type RunEntry, type VerifyEntry } from '../api';
+import { api, type MediaEntry, type RunEntry, type VerifyEntry } from '../api';
 import StillLightbox from './StillLightbox.vue';
 
 const props = defineProps<{ refreshKey: number }>();
@@ -21,6 +21,43 @@ interface OpenStill {
   status: 'fresh' | 'stale' | 'missing' | null;
 }
 const lightbox = ref<OpenStill | null>(null);
+
+// ── Recordings lightbox (plan 074) ───────────────────────────────────────
+// Same modal, playing media: kind is inferred from the extension (the
+// server's own whitelist is /\.(mp4|webm|gif)$/).
+
+type MediaKind = 'video' | 'gif';
+function mediaKind(file: string): MediaKind {
+  return /\.gif$/i.test(file) ? 'gif' : 'video';
+}
+
+interface OpenMedia {
+  run: string;
+  file: string;
+  kind: MediaKind;
+  title: string;
+  meta: string;
+  status: 'fresh' | 'stale' | 'missing' | null;
+}
+const mediaLightbox = ref<OpenMedia | null>(null);
+
+function openMedia(entry: RunEntry, m: MediaEntry): void {
+  const kind = mediaKind(m.file);
+  mediaLightbox.value = {
+    run: entry.run,
+    file: m.file,
+    kind,
+    title: m.file,
+    meta: [
+      kind === 'gif' ? 'gif' : 'recording',
+      m.mtime,
+      m.fromEarlierRun ? 'earlier recording' : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    status: null, // verify covers stills only
+  };
+}
 
 type StillEntry = NonNullable<RunEntry['manifest']>['stills'] extends (infer S)[] | undefined
   ? S
@@ -88,7 +125,46 @@ function statusFor(run: string, file: string | undefined): 'fresh' | 'stale' | '
         <template v-if="entry.manifest?.generatedAt">
           {{ entry.manifest.generatedAt }} · {{ entry.manifest.script?.file ?? '—' }} ·
         </template>
-        {{ entry.manifest?.stills?.length ?? 0 }} stills
+        {{ entry.manifest?.stills?.length ?? 0 }} stills · {{ (entry.media ?? []).length }}
+        recordings
+      </div>
+
+      <!-- Plan 074: the recordings join the gallery. The <video> thumb uses
+           the #t=0.5 media fragment so Chromium/Safari poster a real frame. -->
+      <div v-if="(entry.media ?? []).length" class="media-grid">
+        <figure v-for="m in entry.media" :key="m.file" class="media-card">
+          <button
+            class="lightbox-thumb"
+            type="button"
+            :title="`View ${m.file}`"
+            @click="openMedia(entry, m)"
+          >
+            <video
+              v-if="mediaKind(m.file) === 'video'"
+              class="video-thumb"
+              :src="`${api.videoUrl(m.file)}#t=0.5`"
+              preload="metadata"
+              muted
+            />
+            <img
+              v-else
+              class="video-thumb"
+              :src="api.videoUrl(m.file)"
+              :alt="m.file"
+              loading="lazy"
+            />
+          </button>
+          <div class="body">
+            <div class="title">
+              <span class="id">{{ m.file }}</span>
+              <span v-if="m.fromEarlierRun" class="chip earlier">earlier recording</span>
+            </div>
+            <div class="chips">
+              <span class="chip">{{ mediaKind(m.file) === 'gif' ? 'gif' : 'video' }}</span>
+              <span class="chip">{{ m.mtime }}</span>
+            </div>
+          </div>
+        </figure>
       </div>
       <p
         v-if="(entry.media ?? []).some((m) => m.fromEarlierRun)"
@@ -151,6 +227,16 @@ function statusFor(run: string, file: string | undefined): 'fresh' | 'stale' | '
       :meta="lightbox?.meta ?? ''"
       :status="lightbox?.status ?? null"
       @close="lightbox = null"
+    />
+
+    <StillLightbox
+      :file="mediaLightbox?.file ?? null"
+      :run="mediaLightbox?.run ?? null"
+      :title="mediaLightbox?.title ?? ''"
+      :meta="mediaLightbox?.meta ?? ''"
+      :status="mediaLightbox?.status ?? null"
+      :video="mediaLightbox?.kind === 'video'"
+      @close="mediaLightbox = null"
     />
   </div>
 </template>

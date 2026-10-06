@@ -8,7 +8,9 @@
  * silently the next time someone adds a tab.
  */
 
-export type Tab = 'timeline' | 'stills' | 'runs';
+/** Renamed from `stills` in plan 074 — `#stills` deep links still resolve
+ *  (the legacy alias lives in App.vue's hash parsing). */
+export type Tab = 'timeline' | 'output' | 'runs';
 
 /** The player and its empty state belong to the Timeline tab alone. */
 export function shouldShowPlayer(tab: Tab, reviewOn: boolean): boolean {
