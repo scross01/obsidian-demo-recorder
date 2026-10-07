@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -1555,6 +1555,67 @@ describe('plan 031: screenshot capture upgrade', () => {
     expect(send).toHaveBeenCalledTimes(2); // only the first capture's override + restore
     expect((p.screenshot.mock.calls[1] as [Record<string, unknown>])[0].scale).toBeUndefined();
     expect(r.captures[1]).toMatchObject({ density: 1 });
+    logSpy.mockRestore();
+  });
+});
+
+describe('right-click macOS capture warning (plan 057)', () => {
+  // `process.platform` is a plain property on the process object: swap it and
+  // restore so both halves of the platform check are testable on any host OS.
+  // (Reading the module-level IS_MAC constant would bake the host platform in
+  // at import time and make the non-darwin half untestable on macOS.)
+  const realPlatform = process.platform;
+  const setPlatform = (value: string) => {
+    Object.defineProperty(process, 'platform', { value, configurable: true });
+  };
+
+  afterEach(() => setPlatform(realPlatform));
+
+  it('warns on darwin that the context menu is not captured, and still performs the click', async () => {
+    setPlatform('darwin');
+    const p = mockPage();
+    p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await r.runAction({ type: 'right-click', selector: '.btn' } as Action);
+
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('! right-click on macOS'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('open-command-palette'));
+    // The warning does not gate execution — the click still runs.
+    expect(p.locator('.btn').first().click).toHaveBeenCalledWith(
+      expect.objectContaining({ button: 'right' }),
+    );
+    logSpy.mockRestore();
+  });
+
+  it('does not warn for a plain click, even on darwin', async () => {
+    setPlatform('darwin');
+    const p = mockPage();
+    p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await r.runAction({ type: 'click', selector: '.btn' } as Action);
+
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(p.locator('.btn').first().click).toHaveBeenCalled();
+    logSpy.mockRestore();
+  });
+
+  it('stays silent off darwin, and still performs the click', async () => {
+    setPlatform('linux');
+    const p = mockPage();
+    p.evaluate = vi.fn(async () => ({ x: 42, y: 88 }));
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await r.runAction({ type: 'right-click', selector: '.btn' } as Action);
+
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(p.locator('.btn').first().click).toHaveBeenCalledWith(
+      expect.objectContaining({ button: 'right' }),
+    );
     logSpy.mockRestore();
   });
 });

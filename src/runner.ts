@@ -454,6 +454,18 @@ export class SceneRunner {
         break;
 
       case 'right-click':
+        // Plan 057: on macOS the context menu is drawn by the OS outside the
+        // page, so it is never captured — the recording shows a green ripple
+        // and nothing else. Warn at the moment of the mistake; the click still
+        // runs (valid on Linux/Windows and for plugins that render their own
+        // in-DOM menu). Read the platform at call time, not via the module-level
+        // IS_MAC constant, so tests can stub process.platform for both halves.
+        if (process.platform === 'darwin') {
+          this.log(
+            'normal',
+            '! right-click on macOS: the context menu is drawn by the OS outside the page and is never captured — the recording shows a green ripple and nothing else. Prefer open-command-palette, open-panel, command, or an in-DOM menu via evaluate.',
+          );
+        }
         await this.performClick(action, { button: 'right' });
         break;
 
