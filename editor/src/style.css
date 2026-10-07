@@ -16,6 +16,8 @@
   --ink-faint: #71717a;
   --violet: #a78bfa;
   --amber: #f5c518;
+  --error: #f87171;
+  --ok: #9ece6a;
   --hairline: rgba(255, 255, 255, 0.09);
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
   --face: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -207,7 +209,7 @@ input:disabled {
   margin-left: auto;
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -303,7 +305,7 @@ input:disabled {
 .panel-tab {
   padding: 6px 10px;
   font-size: 11.5px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
@@ -358,7 +360,7 @@ input:disabled {
 .panel-toggle-btn {
   padding: 4px 9px;
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   border: 1px solid var(--hairline);
   border-radius: 4px;
 }
@@ -419,6 +421,10 @@ input:disabled {
   position: relative;
   min-height: 100%;
   cursor: text;
+  /* Horizontal gestures scrub (pointer capture), vertical still scrolls —
+     touch scroll takeover then fires pointercancel, which the board's
+     stateless scrub survives. */
+  touch-action: pan-y;
 }
 
 .track-header {
@@ -487,7 +493,7 @@ input:disabled {
   padding: 5px 0 0 4px;
   font-family: var(--mono);
   font-size: 10px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   pointer-events: none;
 }
 
@@ -686,7 +692,7 @@ input:disabled {
   padding: 7px 10px;
   border: 1px dashed rgba(255, 255, 255, 0.22);
   border-radius: 6px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 11px;
   background: none;
 }
@@ -704,7 +710,7 @@ input:disabled {
   height: 16px;
   padding: 0;
   border-radius: 4px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 12px;
   line-height: 16px;
 }
@@ -727,7 +733,7 @@ input:disabled {
   margin-top: 2px;
   font-family: var(--mono);
   font-size: 10px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .clip.card {
@@ -775,9 +781,24 @@ input:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   padding: 24px;
   text-align: center;
+}
+
+/* RunsTab overrides: the generic .placeholder centres absolutely; the runs
+   column is a normal flow list. */
+.placeholder.static {
+  position: static;
+}
+
+.run-error {
+  color: var(--error);
+  font-size: 12px;
+}
+
+.checkbox-auto {
+  width: auto;
 }
 
 .lossy-banner {
@@ -832,7 +853,7 @@ input:disabled {
   display: block;
   font-size: 10px;
   letter-spacing: 0.08em;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   margin-bottom: 5px;
 }
 
@@ -848,7 +869,7 @@ input:disabled {
 
 .inspector .hint {
   margin-top: 20px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 11.5px;
 }
 
@@ -888,7 +909,7 @@ input:disabled {
 }
 
 .transport .timecode .faint {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 /* ── Stills gallery ──────────────────────────────────────────────────── */
@@ -912,7 +933,7 @@ input:disabled {
 .run-section .meta {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   margin-bottom: 10px;
 }
 
@@ -1022,7 +1043,7 @@ input:disabled {
   flex: 1;
   text-align: right;
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .lightbox-close {
@@ -1069,7 +1090,7 @@ input:disabled {
 }
 
 .badge {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
   border-radius: 4px;
@@ -1077,7 +1098,7 @@ input:disabled {
 }
 
 .badge.fresh {
-  color: #9ece6a;
+  color: var(--ok);
   border: 1px solid rgba(158, 206, 106, 0.4);
 }
 
@@ -1087,7 +1108,7 @@ input:disabled {
 }
 
 .badge.missing {
-  color: #f7768e;
+  color: var(--error);
   border: 1px solid rgba(247, 118, 142, 0.4);
 }
 
@@ -1105,7 +1126,7 @@ input:disabled {
 }
 
 .run-media .media-label {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1158,7 +1179,7 @@ input:disabled {
 }
 
 .run-row .mono {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 11px;
 }
 
@@ -1183,7 +1204,7 @@ input:disabled {
 .btn-stop {
   background: transparent;
   border: 1px solid rgba(247, 118, 142, 0.5);
-  color: #f7768e;
+  color: var(--error);
   border-radius: 6px;
   padding: 6px 12px;
   font-weight: 600;
@@ -1287,7 +1308,7 @@ input:disabled {
 }
 
 .save-banner.err {
-  color: #f87171;
+  color: var(--error);
   border: 1px solid rgba(248, 113, 113, 0.4);
 }
 
@@ -1306,7 +1327,7 @@ input:disabled {
 
 .validation-panel .validation-title {
   margin: 0 0 4px;
-  color: #f87171;
+  color: var(--error);
   font-size: 12px;
 }
 
@@ -1323,7 +1344,7 @@ input:disabled {
   position: absolute;
   left: 2px;
   top: 8px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   cursor: grab;
   font-size: 12px;
   user-select: none;
@@ -1373,7 +1394,7 @@ input:disabled {
 }
 
 .btn-mini.danger:hover:not(:disabled) {
-  color: #f87171;
+  color: var(--error);
   border-color: rgba(248, 113, 113, 0.5);
 }
 
@@ -1423,6 +1444,8 @@ input:disabled {
   width: 9px;
   cursor: ew-resize;
   border-radius: 0 6px 6px 0;
+  /* A resize control must own its gesture; pointercancel discards. */
+  touch-action: none;
 }
 
 .clip:hover .retime-handle,
@@ -1446,27 +1469,27 @@ input:disabled {
 
 .inspector .kicker {
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   margin: 0 0 10px;
   letter-spacing: 0.03em;
 }
 
 .inspector .opt {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-style: normal;
-  font-size: 9px;
+  font-size: 10px;
   margin-left: 4px;
 }
 
 .inspector .field-error {
   margin: 3px 0 0;
-  color: #f87171;
+  color: var(--error);
   font-size: 11px;
 }
 
 .inspector .field-help {
   margin: 3px 0 0;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 10.5px;
 }
 
@@ -1491,7 +1514,7 @@ input.raw-err {
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   border-top: 1px solid var(--hairline);
   padding-top: 12px;
   margin: 14px 0 8px;
@@ -1503,7 +1526,7 @@ input.raw-err {
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   border-top: 1px solid var(--hairline);
   padding-top: 12px;
   margin: 18px 0 8px;
@@ -1526,7 +1549,7 @@ input.raw-err {
 
 .unknown-drawer .chev {
   float: right;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .unknown-drawer .drawer-body {
@@ -1598,7 +1621,7 @@ input.raw-err {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .picker-group .picker-types {
@@ -1632,7 +1655,7 @@ input.raw-err {
   display: block;
   text-align: left;
   padding: 0;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   margin: 12px 0;
 }
 
@@ -1746,7 +1769,7 @@ input.raw-err {
 .open-error {
   max-width: 1200px;
   margin: 0 auto 12px;
-  color: #f87171;
+  color: var(--error);
   border: 1px solid rgba(248, 113, 113, 0.4);
   border-radius: 6px;
   background: var(--well);
@@ -1779,24 +1802,24 @@ input.raw-err {
 }
 
 .open-panel .empty {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 12px;
   margin: 6px 0;
 }
 
 .open-panel .empty.err {
-  color: #f87171;
+  color: var(--error);
 }
 
 .open-panel .field-error {
   margin: 3px 0 0;
-  color: #f87171;
+  color: var(--error);
   font-size: 11px;
 }
 
 .open-panel .hint {
   margin: 14px 0 0;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 11.5px;
 }
 
@@ -1833,7 +1856,7 @@ input.raw-err {
 }
 
 .recent-row .when {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   font-size: 11px;
   white-space: nowrap;
 }
@@ -1871,7 +1894,7 @@ input.raw-err {
 }
 
 .crumb-sep {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .entry {
@@ -1893,13 +1916,13 @@ button.entry:hover .name {
 }
 
 .entry.inert {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
 }
 
 .entry .glyph {
   display: inline-flex;
   align-items: center;
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   width: 12px;
   flex-shrink: 0;
 }

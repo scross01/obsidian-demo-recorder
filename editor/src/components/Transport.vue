@@ -20,17 +20,18 @@ const timecodeLabel = computed(() => `${timecode(props.playheadMs)} / ${timecode
 
 <template>
   <div class="transport">
-    <button class="skip" title="To start" @click="emit('scrub', 0)">
+    <button class="skip" title="To start" aria-label="To start" @click="emit('scrub', 0)">
       <SkipBack :size="14" :stroke-width="2" />
     </button>
     <button
       class="skip"
       title="Scrub: drag on the timeline"
+      aria-label="Back 1 second"
       @click="emit('scrub', Math.max(0, props.playheadMs - 1000))"
     >
       <ChevronLeft :size="14" :stroke-width="2" />
     </button>
-    <button class="skip" title="To end" @click="emit('scrub', props.totalMs)">
+    <button class="skip" title="To end" aria-label="To end" @click="emit('scrub', props.totalMs)">
       <SkipForward :size="14" :stroke-width="2" />
     </button>
     <button

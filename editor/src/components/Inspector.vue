@@ -512,13 +512,14 @@ function setupValueJson(key: string): string {
              columns (plan 068); the drawers and op-rows below stay full-width. -->
         <div class="fields">
           <div v-for="entry in fieldList" :key="entry.prefix + entry.field.key" class="field">
-            <label>
+            <label :for="`fld-${entry.prefix}-${entry.field.key}`">
               {{ entry.field.label.toUpperCase() }}
               <em v-if="entry.field.optional" class="opt">opt</em>
             </label>
 
             <select
               v-if="controlKind(entry.field) === 'select'"
+              :id="`fld-${entry.prefix}-${entry.field.key}`"
               :value="entry.value === undefined ? '' : String(entry.value)"
               @change="commitField(entry.field, ($event.target as HTMLSelectElement).value)"
             >
@@ -528,6 +529,7 @@ function setupValueJson(key: string): string {
 
             <textarea
               v-else-if="controlKind(entry.field) === 'textarea'"
+              :id="`fld-${entry.prefix}-${entry.field.key}`"
               :class="{ 'raw-err': entry.error }"
               :value="
                 entry.field.kind === 'raw'
@@ -546,6 +548,7 @@ function setupValueJson(key: string): string {
 
             <input
               v-else-if="entry.field.kind === 'number'"
+              :id="`fld-${entry.prefix}-${entry.field.key}`"
               type="number"
               step="any"
               :value="entry.value === undefined ? '' : Number(entry.value)"
@@ -554,6 +557,7 @@ function setupValueJson(key: string): string {
 
             <input
               v-else
+              :id="`fld-${entry.prefix}-${entry.field.key}`"
               type="text"
               :class="{ 'raw-err': entry.error }"
               :value="entry.value === undefined ? '' : String(entry.value)"

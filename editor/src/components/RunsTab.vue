@@ -32,11 +32,11 @@ const stills = ref(false);
       >
         PREVIEW
       </button>
-      <label><input v-model="stills" type="checkbox" style="width: auto" /> stills-only run</label>
+      <label
+        ><input v-model="stills" type="checkbox" class="checkbox-auto" /> stills-only run</label
+      >
       <button v-if="props.running" class="btn-stop" @click="emit('stop')">Stop</button>
-      <span v-if="props.lastError" style="color: #f7768e; font-size: 12px">{{
-        props.lastError
-      }}</span>
+      <span v-if="props.lastError" class="run-error" role="alert">{{ props.lastError }}</span>
     </div>
 
     <div v-if="props.running || props.logLines.length > 0" class="live-log">
@@ -44,7 +44,7 @@ const stills = ref(false);
       <div v-if="props.running" class="active">▌</div>
     </div>
 
-    <p v-if="props.runs.length === 0" class="placeholder" style="position: static">
+    <p v-if="props.runs.length === 0" class="placeholder static">
       No runs yet — the run history lists every manifest.json under the script's output directory.
     </p>
 

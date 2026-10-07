@@ -510,6 +510,7 @@ async function doClose(): Promise<void> {
         :key="t"
         class="tab"
         :class="{ active: tab === t }"
+        :aria-current="tab === t ? 'page' : undefined"
         @click="tab = t"
       >
         {{ t[0].toUpperCase() + t.slice(1) }}
@@ -518,6 +519,7 @@ async function doClose(): Promise<void> {
         <button
           class="zoom-step"
           title="Zoom out (÷2)"
+          aria-label="Zoom out"
           :disabled="zoomPx <= MIN_PX_PER_SEC"
           @click="stepZoom(-1)"
         >
@@ -527,6 +529,7 @@ async function doClose(): Promise<void> {
         <button
           class="zoom-step"
           title="Zoom in (×2) — or Ctrl/Cmd + wheel on the board"
+          aria-label="Zoom in"
           :disabled="zoomPx >= MAX_PX_PER_SEC"
           @click="stepZoom(1)"
         >

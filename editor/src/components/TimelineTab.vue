@@ -480,6 +480,14 @@ function onRetimeUp(): void {
   retimeReadout.value = null;
 }
 
+// Harden: the browser can revoke the gesture mid-drag — touch scroll takeover
+// fires pointercancel, an unmounted handle fires lostpointercapture. Discard
+// (never apply) so no stale readout or phantom retime survives the interrupt.
+function onRetimeCancel(): void {
+  retimeDrag.value = null;
+  retimeReadout.value = null;
+}
+
 function retimeLabel(drag: RetimeDrag): string {
   return drag.unit === 'ms' ? `${Math.round(drag.live)}ms` : `${drag.live.toFixed(1)}s`;
 }
@@ -753,6 +761,8 @@ watch(
               @pointerdown.stop="onRetimeDown($event, clip)"
               @pointermove="onRetimeMove"
               @pointerup="onRetimeUp"
+              @pointercancel="onRetimeCancel"
+              @lostpointercapture="onRetimeCancel"
             />
             <!-- Plan 073: the one honest way to remove a card — `titleCard.text`
                  is a required inspector field, so emptying it cannot delete. -->
