@@ -1741,22 +1741,24 @@ describe('breakpoint (plan 091)', () => {
 
   it('record run: resolves as a no-op — no pause, no page interaction', async () => {
     const p = mockPage();
-    const waitForEnter = vi.fn().mockResolvedValue(undefined);
-    const r = await makeRunner(p, { waitForEnter });
+    const r = await makeRunner(p);
     await r.runAction({ type: 'breakpoint', message: 'check state' } as Action);
 
-    expect(waitForEnter).not.toHaveBeenCalled();
+    // No overlay injection, no evaluate chatter: the skip is silent.
     expect(p.evaluate).not.toHaveBeenCalled();
     expect(p.waitForTimeout).not.toHaveBeenCalled();
   });
 
-  it('preview run: pauses via the injected resume and then resumes', async () => {
+  it('preview run: pauses on the on-screen Continue pill (terminal Enter is gone)', async () => {
     const p = mockPage();
-    const waitForEnter = vi.fn().mockResolvedValue(undefined);
-    const r = await makeRunner(p, { preview: true, waitForEnter });
+    const r = await makeRunner(p, { preview: true });
     await r.runAction({ type: 'breakpoint', message: 'inspect DOM' } as Action);
 
-    expect(waitForEnter).toHaveBeenCalledTimes(1);
+    // The pill was injected with the message, awaited a click, and cleaned up:
+    // evaluate calls carry the odr-breakpoint id, including the final removal.
+    const evalArgs = p.evaluate.mock.calls.map((c: unknown[]) => JSON.stringify(c));
+    expect(evalArgs.some((a: string) => a.includes('odr-breakpoint'))).toBe(true);
+    expect(evalArgs.some((a: string) => a.includes('inspect DOM'))).toBe(true);
   });
 
   it('record runScene: the phantom breakpoint gets no timing row, the real actions do', async () => {

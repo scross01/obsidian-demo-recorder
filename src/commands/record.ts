@@ -8,7 +8,8 @@ import { launchObsidian, renderWithBackground, type CaptureStats } from '../harn
 import { SceneRunner, type ActionTiming } from '../runner.js';
 import { setupVault, installPlugin, installTheme, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
-import { installPlugins, installThemes } from './install-plugin.js';
+import { installPlugins } from './install-plugin.js';
+import { installCommunityTheme } from '../vault.js';
 import type { Page } from 'playwright';
 import type { ScriptSetup, StillnessConfig, VideoScript } from '../types.js';
 
@@ -654,10 +655,13 @@ async function prepareVault(
     scriptCorePlugins: Record<string, boolean>;
     /** Local theme folders (plan 085) — copied pre-launch so Obsidian sees them at startup. */
     localThemes: Array<{ name: string; sourceDir: string }>;
+    /** Community theme NAMES (plan 085) — installed directly from GitHub
+     *  releases; the 1.13 settings window is invisible to Playwright. */
+    communityThemes: string[];
   },
   tmpVault: string,
 ): Promise<string> {
-  const { setup, scriptSettings, scriptCorePlugins, localThemes } = ctx;
+  const { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes } = ctx;
   if (opts.vault) {
     await fs.promises.cp(opts.vault, tmpVault, { recursive: true });
 
@@ -670,9 +674,15 @@ async function prepareVault(
     for (const theme of localThemes) {
       installTheme(tmpVault, theme.name, theme.sourceDir);
     }
+    for (const name of communityThemes) {
+      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+    }
     return tmpVault;
   }
   if (opts.vaultConfig) {
+    for (const name of communityThemes) {
+      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+    }
     const config = await loadVaultConfig(opts.vaultConfig);
     setupVault(tmpVault, {
       files: [...(config.files || []), ...(setup?.vault?.files || [])],
@@ -696,6 +706,9 @@ async function prepareVault(
     settings: scriptSettings,
     corePlugins: scriptCorePlugins,
   });
+  for (const name of communityThemes) {
+    await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+  }
   return tmpVault;
 }
 
@@ -813,8 +826,10 @@ function mergeScriptContext(script: VideoScript) {
     },
     scriptPlugins: (setup?.plugins ?? []) as string[],
     scriptPluginSettings: setup?.pluginSettings as Record<string, unknown> | undefined,
-    // plan 085: strings install via Obsidian's theme browser (post-launch UI
-    // flow); objects copy a local folder into the vault pre-launch.
+    // plan 085 (rev. 2026-10-08): strings install DIRECTLY from GitHub
+    // releases during vault setup — Obsidian 1.13 moved Settings into its own
+    // window, so the old post-launch UI flow cannot see the browser modal.
+    // Objects copy a local folder into the vault pre-launch (unchanged).
     scriptThemes: (setup?.themes ?? []).filter(
       (t): t is string => typeof t === 'string',
     ) as string[],
@@ -856,7 +871,10 @@ function buildLaunchConfig(
   };
 }
 
-/** Install community themes + plugins via Obsidian's UI (no-op when empty). */
+/** Install community plugins via Obsidian's UI (no-op when empty).
+ *  (Themes are NOT here: since Obsidian 1.13's settings-window redesign,
+ *  community theme NAMES install directly from GitHub during vault setup —
+ *  see prepareVault — because the browser modal is invisible to Playwright.) */
 async function installExtras(
   page: Page,
   ctx: {
@@ -868,8 +886,10 @@ async function installExtras(
   log: Log,
 ): Promise<void> {
   if (ctx.scriptThemes.length > 0) {
-    log('normal', `▸ Installing ${ctx.scriptThemes.length} theme(s)...`);
-    await installThemes(page, ctx.scriptThemes, Number(opts.pluginTimeout));
+    log(
+      'normal',
+      `▸ ${ctx.scriptThemes.length} community theme(s) were installed during vault setup (pre-launch; 1.13 settings-window safe)`,
+    );
   }
   if (ctx.scriptPlugins.length > 0) {
     log('normal', `▸ Installing ${ctx.scriptPlugins.length} plugin(s)...`);
@@ -1065,7 +1085,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
 
     vaultDir = await prepareVault(
       opts,
-      { setup, scriptSettings, scriptCorePlugins, localThemes },
+      { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes: scriptThemes },
       tmpVault,
     );
 

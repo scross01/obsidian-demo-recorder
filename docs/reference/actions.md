@@ -280,7 +280,7 @@ Pause a **preview** run so you can inspect the live Obsidian window, then resume
 |-----------|------|---------|----------|-------------|
 | `message` | string | — | — | Printed when the pause hits |
 
-In preview mode (`--preview`) the run stops before the standard action delay, prints the instruction (and your `message`), and waits for **Enter in the terminal**. The Obsidian window stays fully interactive — inspect the DOM, try selectors, check plugin state. Press Enter to resume.
+In preview mode (`--preview`) the run stops before the standard action delay and shows a **Continue button in the top-right of the Obsidian window** (with your `message`, if set). The Obsidian window stays fully interactive — inspect the DOM, try selectors, check plugin state — then click **Continue ▸** to resume. Works from the editor's Preview too (no terminal needed).
 
 ::: warning
 Breakpoints are **silently skipped when recording** — no pause, no log, no timing entry. Leaving one in a script is always safe for a take, but the preview's timing will not match the recorded take around it.

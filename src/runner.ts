@@ -22,6 +22,7 @@ import {
   showCursor,
 } from './cursor.js';
 import readline from 'readline';
+import { showBreakpointOverlay } from './breakpoint-overlay.js';
 import { formatActionSummary as formatSummary } from './action-summary.js';
 import { showSpotlight, SPOTLIGHT_DEFAULT_DURATION_MS } from './spotlight.js';
 import { normalizeFnString } from './fn-eval.js';
@@ -466,16 +467,17 @@ export class SceneRunner {
         break;
 
       case 'breakpoint': {
-        // Plan 091: record/stills runs skip breakpoints silently — a leftover
-        // breakpoint must never contaminate footage or stills. The standard
-        // actionDelay is applied by runScene like for every other action.
+        // Plan 091 rev. 2026-10-08: the resume is an on-screen Continue pill
+        // (top-right, chrome-only — never demo DOM), NOT terminal Enter: the
+        // editor's spawned preview has no interactive stdin, and the user's
+        // eyes are on Obsidian, not the CLI. Record/stills still skip silently.
         if (!this.config.preview) break;
         const note = action.message ? ` — ${action.message}` : '';
         this.log(
           'normal',
-          `\n⏸ breakpoint${note}\n  Interact with the Obsidian window now — inspect the DOM, try selectors, check state.\n  Press Enter in this terminal to resume the preview.`,
+          `\n⏸ breakpoint${note}\n  Interact with the Obsidian window now — click Continue (top-right of the Obsidian window) to resume.`,
         );
-        await (this.config.waitForEnter ?? waitForEnter)();
+        await showBreakpointOverlay(this.page, action.message);
         this.log('normal', '▶ resuming');
         break;
       }

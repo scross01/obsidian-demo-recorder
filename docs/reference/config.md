@@ -31,7 +31,9 @@ defineScript({
     plugins?: string[],          // Plugin IDs to install via community browser
     pluginSettings?: Record<string, unknown>,  // Per-plugin settings (applied after install)
     themes?: Array<string | { name: string, sourceDir: string }>,
-                                 // Strings: theme names installed via the community theme browser
+                                 // Strings: theme names, installed directly from the theme's
+                                 //   GitHub release during vault setup (Obsidian 1.13's settings
+                                 //   window is invisible to automation)
                                  // Objects: local theme folders copied into .obsidian/themes/<name>/ pre-launch
     corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
     settings?: ObsidianSettings, // Merged with top-level settings

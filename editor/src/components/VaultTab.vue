@@ -199,7 +199,7 @@ function onContent(i: number, value: string): void {
           >setup.themes</span
         >). A folder entry copies a local theme into
         <span class="mono">.obsidian/themes/&lt;name&gt;/</span> before Obsidian launches; a bare
-        string installs that theme from Obsidian's community browser. The
+        string installs that theme directly from its GitHub release during vault setup. The
         <span class="mono">theme</span> action's dropdown lists these names.
       </p>
       <div v-for="(theme, i) in themeEntries" :key="i" class="plugin-row">
@@ -248,7 +248,7 @@ function onContent(i: number, value: string): void {
           v-model="newThemeSourceDir"
           type="text"
           class="mono"
-          placeholder="local folder with theme.css (optional — empty installs from the community browser)"
+          placeholder="local folder with theme.css (optional — empty installs the community theme by name)"
           @keydown.enter="addTheme"
         />
         <button class="btn" @click="addTheme">+ add theme</button>

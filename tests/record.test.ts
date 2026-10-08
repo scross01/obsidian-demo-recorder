@@ -17,6 +17,9 @@ vi.mock('../src/vault.js', () => ({
   setupVault: vi.fn(),
   installPlugin: vi.fn(),
   registerPlugin: vi.fn(),
+  // Plan 085 rev: community theme NAMES install from GitHub at setup time
+  // (the 1.13 settings window is invisible to Playwright).
+  installCommunityTheme: vi.fn(),
 }));
 vi.mock('../src/commands/install-plugin.js', () => ({
   installPlugins: vi.fn(),
