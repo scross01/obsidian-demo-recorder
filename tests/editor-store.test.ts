@@ -346,6 +346,14 @@ describe('themes (plan 087)', () => {
     expect(canonicalJson(s.model)).toBe(canonicalJson(baseModel()));
   });
 
+  it('removeThemeEntry removes a community (string) entry too — the × works for both shapes', () => {
+    const s = store();
+    s.addThemeEntry('wasp');
+    s.addThemeEntry({ name: 'a', sourceDir: '/x' });
+    s.removeThemeEntry(0);
+    expect(s.themeEntries()).toEqual([{ name: 'a', sourceDir: '/x' }]);
+  });
+
   it('removeThemeEntry on an absent array is a no-op', () => {
     const s = store();
     const v0 = s.version;

@@ -272,9 +272,32 @@ input:disabled {
    The panel may dock at the bottom instead of the right rail. It stays a
    SIBLING of .main (not a child) so the floating transport — absolute inside
    .main, z-index 10 — keeps floating over the board just above the panel
-   instead of landing on top of it. */
+   instead of landing on top of it.
+
+   Feedback fix (plan 086 follow-up): the palette must stay visible in BOTH
+   placements. A plain flex-column turned the palette into a full-width row
+   above the board (the "palette takes over" defect), so bottom mode is a
+   grid instead: palette and board share the top row, the inspector spans
+   the full width below. */
 .workarea.is-bottom {
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr auto;
+}
+
+.workarea.is-bottom .action-palette {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.workarea.is-bottom .main {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.workarea.is-bottom .inspector {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 .inspector.is-bottom {

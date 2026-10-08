@@ -96,9 +96,7 @@ function togglePalette(): void {
 // the bottom dock's flex-column workarea (it spanned the full width above
 // the board — the "palette takes over" defect). Pure predicate, exported
 // from the store module so a test can pin it.
-const paletteEffective = computed(
-  () => paletteOpen.value && panel.value !== 'bottom' && tab.value === 'timeline',
-);
+const paletteEffective = computed(() => paletteOpen.value && tab.value === 'timeline');
 
 /** Scene the palette's click-append targets: the selected action/scene. */
 const paletteSceneIndex = computed(() => {
@@ -599,12 +597,7 @@ async function doClose(): Promise<void> {
         class="panel-toggle-btn"
         :class="{ on: paletteOpen }"
         :aria-pressed="paletteOpen"
-        :disabled="panel === 'bottom'"
-        :title="
-          panel === 'bottom'
-            ? 'Palette is available only with the inspector on the right'
-            : 'Toggle the action palette (left of the timeline)'
-        "
+        title="Toggle the action palette (left of the timeline)"
         @click="togglePalette"
       >
         Palette

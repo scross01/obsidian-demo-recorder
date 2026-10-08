@@ -61,8 +61,11 @@ const newThemeSourceDir = ref('');
 function addTheme(): void {
   const name = newThemeName.value.trim();
   const sourceDir = newThemeSourceDir.value.trim();
-  if (!name || !sourceDir) return;
-  props.store?.addThemeEntry({ name, sourceDir });
+  if (!name) return;
+  // Name only → a community-install string (plan 085); with a folder → a
+  // local { name, sourceDir } copy. A bare name previously did nothing,
+  // which read as a dead button.
+  props.store?.addThemeEntry(sourceDir ? { name, sourceDir } : name);
   newThemeName.value = '';
   newThemeSourceDir.value = '';
 }
@@ -245,7 +248,7 @@ function onContent(i: number, value: string): void {
           v-model="newThemeSourceDir"
           type="text"
           class="mono"
-          placeholder="local folder with theme.css"
+          placeholder="local folder with theme.css (optional — empty installs from the community browser)"
           @keydown.enter="addTheme"
         />
         <button class="btn" @click="addTheme">+ add theme</button>
