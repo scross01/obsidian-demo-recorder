@@ -34,6 +34,11 @@ export interface FieldSpec {
   optional?: boolean;
   /** Rendered by a dedicated surface; not part of the generic form (plan 078). */
   hidden?: boolean;
+  /** Plan 087: the field's suggestions come from live editor state, not a
+   *  static list — 'configuredThemes' renders a dropdown of
+   *  `store.configuredThemeNames()` with a manual-typing fallback (themes can
+   *  also be installed outside setup, so validation stays a plain string). */
+  dynamicOptions?: 'configuredThemes';
   help?: string;
 }
 
@@ -324,7 +329,8 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       label: 'CSS theme',
       kind: 'string',
       optional: true,
-      help: 'Installed community theme name (setup.themes installs one). Switches via app.customCss.setTheme.',
+      dynamicOptions: 'configuredThemes',
+      help: 'Installed theme name (setup.themes installs one). Switches via app.customCss.setTheme.',
     },
   ],
   'focus-sidebar': [

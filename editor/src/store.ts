@@ -309,6 +309,54 @@ export class EditorStore {
     this.touch();
   }
 
+  // ── Themes (plan 087) ──────────────────────────────────────────────
+
+  /** Theme entries live at `setup.themes` (plan 085): community-install
+   *  strings or local `{ name, sourceDir }` folders. */
+  themeEntries(): Array<string | { name: string; sourceDir: string }> {
+    const themes = (this.model.setup as Record<string, unknown> | undefined)?.themes as
+      Array<string | { name: string; sourceDir: string }> | undefined;
+    return themes ?? [];
+  }
+
+  /** Names for the theme action's dropdown: object entries' names plus bare
+   *  community-install strings (a string installs AND selects that name). */
+  configuredThemeNames(): string[] {
+    return this.themeEntries().map((t) => (typeof t === 'string' ? t : t.name));
+  }
+
+  addThemeEntry(entry: string | { name: string; sourceDir: string }): void {
+    const setup = (this.model.setup ??= {}) as Record<string, unknown>;
+    const themes = (setup.themes ??= []) as Array<string | { name: string; sourceDir: string }>;
+    themes.push(entry);
+    this.touch();
+  }
+
+  patchThemeEntry(index: number, patch: Partial<{ name: string; sourceDir: string }>): void {
+    const themes = this.themeEntries();
+    const entry = themes[index];
+    if (!entry || typeof entry === 'string') return; // strings are not patchable
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete entry[key as 'name' | 'sourceDir'];
+      else entry[key as 'name' | 'sourceDir'] = value;
+    }
+    this.touch();
+  }
+
+  removeThemeEntry(index: number): void {
+    const setup = this.model.setup as Record<string, unknown> | undefined;
+    const themes = setup?.themes as Array<unknown> | undefined;
+    if (!themes || !themes[index]) return;
+    themes.splice(index, 1);
+    if (themes.length === 0) {
+      delete setup!.themes;
+      // Byte-stable saves: an empty setup object left behind by addThemeEntry
+      // would survive codegen as `setup: {}`.
+      if (setup && Object.keys(setup).length === 0) delete this.model.setup;
+    }
+    this.touch();
+  }
+
   // ── Unknown keys (Design decision 6) ──────────────────────────────────
 
   /** Unknown keys at a model location — candidates for the JSON drawer. */

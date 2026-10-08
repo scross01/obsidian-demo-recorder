@@ -310,6 +310,50 @@ describe('core plugins (plan 078)', () => {
   });
 });
 
+describe('themes (plan 087)', () => {
+  it('themeEntries is empty when setup.themes is absent', () => {
+    expect(store().themeEntries()).toEqual([]);
+  });
+
+  it('addThemeEntry appends strings and folder entries; configuredThemeNames flattens both', () => {
+    const s = store();
+    s.addThemeEntry('community-theme');
+    s.addThemeEntry({ name: 'local-skin', sourceDir: '/tmp/skin' });
+    expect(s.model.setup?.themes).toEqual([
+      'community-theme',
+      { name: 'local-skin', sourceDir: '/tmp/skin' },
+    ]);
+    expect(s.configuredThemeNames()).toEqual(['community-theme', 'local-skin']);
+    expect(validateScriptModel(s.model)).toEqual([]);
+  });
+
+  it('patchThemeEntry edits object entries and refuses strings', () => {
+    const s = store();
+    s.addThemeEntry('bare');
+    s.addThemeEntry({ name: 'a', sourceDir: '/x' });
+    const v0 = s.version;
+    s.patchThemeEntry(0, { name: 'nope' }); // string entry: no-op, no bump
+    expect(s.version).toBe(v0);
+    s.patchThemeEntry(1, { sourceDir: '/y' });
+    expect(s.model.setup?.themes).toEqual(['bare', { name: 'a', sourceDir: '/y' }]);
+  });
+
+  it('removeThemeEntry deletes the array wholesale when the last entry goes', () => {
+    const s = store();
+    s.addThemeEntry({ name: 'a', sourceDir: '/x' });
+    s.removeThemeEntry(0);
+    expect(s.model.setup?.themes).toBeUndefined(); // Save stays byte-stable
+    expect(canonicalJson(s.model)).toBe(canonicalJson(baseModel()));
+  });
+
+  it('removeThemeEntry on an absent array is a no-op', () => {
+    const s = store();
+    const v0 = s.version;
+    s.removeThemeEntry(0);
+    expect(s.version).toBe(v0);
+  });
+});
+
 describe('EditorStore onChange (plan 081)', () => {
   it('fires on every mutation and passes the bumped version', () => {
     const s = store();

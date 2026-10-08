@@ -325,6 +325,12 @@ function controlKind(field: FieldSpec): string {
   return 'input';
 }
 
+// Plan 087: live suggestions for dynamicOptions fields (datalist source).
+const configuredThemeNames = computed(() => {
+  void props.version;
+  return props.store?.configuredThemeNames() ?? [];
+});
+
 // ── Unknown keys drawer ───────────────────────────────────────────────────
 
 const unknownDrawerOpen = ref(false);
@@ -433,6 +439,10 @@ function setupValueJson(key: string): string {
 
 <template>
   <aside class="inspector" :class="{ 'is-bottom': placement === 'bottom' }">
+    <!-- Plan 087: suggestions for dynamicOptions fields (theme names) -->
+    <datalist id="configured-themes">
+      <option v-for="name in configuredThemeNames" :key="name" :value="name" />
+    </datalist>
     <!-- Plan 068: Script / Scene / Action tabs. Placement-independent. With
          nothing selected, Scene and Action have nothing to edit — they grey
          out rather than vanish, so the strip stays learnable. -->
@@ -555,6 +565,24 @@ function setupValueJson(key: string): string {
               :value="entry.value === undefined ? '' : Number(entry.value)"
               @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
             />
+
+            <!-- Plan 087: dynamic suggestions (configured themes) — a plain
+                 text input with an attached datalist. Free-typing stays valid
+                 (themes can be installed outside setup); the list only helps. -->
+            <template v-else-if="entry.field.dynamicOptions === 'configuredThemes'">
+              <input
+                :id="`fld-${entry.prefix}-${entry.field.key}`"
+                type="text"
+                list="configured-themes"
+                :class="{ 'raw-err': entry.error }"
+                :value="entry.value === undefined ? '' : String(entry.value)"
+                @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+              />
+              <p v-if="configuredThemeNames.length === 0" class="field-help">
+                No themes configured — add one on the Vault tab, or type the name of a theme
+                installed outside setup.
+              </p>
+            </template>
 
             <input
               v-else

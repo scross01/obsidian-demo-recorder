@@ -49,6 +49,23 @@ const setupCorePlugins = computed(() => {
   return setup?.corePlugins as Record<string, boolean> | undefined;
 });
 const newPluginId = ref('');
+
+// ── Themes (plan 087) ──────────────────────────────────────────────────
+// setup.themes (plan 085): community-install strings or local theme folders
+// copied into .obsidian/themes/ pre-launch. Local folder validation (the
+// sourceDir exists, contains theme.css) stays record-time — vault.ts's
+// installTheme fails loud on a bad folder.
+const newThemeName = ref('');
+const newThemeSourceDir = ref('');
+
+function addTheme(): void {
+  const name = newThemeName.value.trim();
+  const sourceDir = newThemeSourceDir.value.trim();
+  if (!name || !sourceDir) return;
+  props.store?.addThemeEntry({ name, sourceDir });
+  newThemeName.value = '';
+  newThemeSourceDir.value = '';
+}
 function addPlugin(): void {
   const id = newPluginId.value.trim();
   if (!id || !/^[a-z0-9-]+$/.test(id)) return;
@@ -59,6 +76,13 @@ function addPlugin(): void {
 function onToggle(id: string, enabled: boolean): void {
   props.store?.patchCorePlugin(id, enabled);
 }
+
+const themeEntries = computed(() => {
+  void props.version;
+  if (props.store) return props.store.themeEntries();
+  const setup = props.model.setup as Record<string, unknown> | undefined;
+  return (setup?.themes as Array<string | { name: string; sourceDir: string }> | undefined) ?? [];
+});
 
 function onPath(i: number, value: string): void {
   props.store?.patchVaultFile(i, { path: value });
@@ -164,6 +188,70 @@ function onContent(i: number, value: string): void {
           Object.keys(setupCorePlugins).join(', ')
         }}</span
         >) — those values win over these at record time. Edit them in the script source.
+      </p>
+
+      <h3 class="group-title">themes</h3>
+      <p class="hint">
+        Themes installed into the recording's vault before the script runs (<span class="mono"
+          >setup.themes</span
+        >). A folder entry copies a local theme into
+        <span class="mono">.obsidian/themes/&lt;name&gt;/</span> before Obsidian launches; a bare
+        string installs that theme from Obsidian's community browser. The
+        <span class="mono">theme</span> action's dropdown lists these names.
+      </p>
+      <div v-for="(theme, i) in themeEntries" :key="i" class="plugin-row">
+        <template v-if="typeof theme === 'string'">
+          <label class="mono">{{ theme }}</label>
+          <span class="hint">community install</span>
+        </template>
+        <template v-else>
+          <input
+            type="text"
+            class="mono"
+            placeholder="theme name"
+            :value="theme.name"
+            :disabled="readOnly"
+            @change="store!.patchThemeEntry(i, { name: ($event.target as HTMLInputElement).value })"
+          />
+          <input
+            type="text"
+            class="mono"
+            placeholder="/path/to/theme-folder"
+            :value="theme.sourceDir"
+            :disabled="readOnly"
+            @change="
+              store!.patchThemeEntry(i, { sourceDir: ($event.target as HTMLInputElement).value })
+            "
+          />
+        </template>
+        <button
+          v-if="!readOnly"
+          class="btn-mini danger"
+          title="Remove this theme"
+          @click="store!.removeThemeEntry(i)"
+        >
+          ×
+        </button>
+      </div>
+      <div v-if="!readOnly" class="plugin-add">
+        <input
+          v-model="newThemeName"
+          type="text"
+          class="mono"
+          placeholder="theme name (e.g. my-theme)"
+          @keydown.enter="addTheme"
+        />
+        <input
+          v-model="newThemeSourceDir"
+          type="text"
+          class="mono"
+          placeholder="local folder with theme.css"
+          @keydown.enter="addTheme"
+        />
+        <button class="btn" @click="addTheme">+ add theme</button>
+      </div>
+      <p v-if="themeEntries.length === 0 && readOnly" class="placeholder">
+        No themes configured in this script.
       </p>
     </div>
   </div>
