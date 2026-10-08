@@ -10,6 +10,7 @@ import {
   type RunEntry,
 } from './api';
 import { buildTimeline, type Clip } from './timeline';
+import ActionPalette from './components/ActionPalette.vue';
 import { buildSyncMap, type Sidecar } from './sync';
 import { shouldShowPlayer, type Tab } from './review-view';
 import { canonicalJson } from '../../src/editor-schema.js';
@@ -66,6 +67,35 @@ const selection = ref<Selection>(null);
 // computed over the store's plain `version` field never re-fires.
 const version = ref(0);
 const snap = ref(true); // snap retime drags to the 1 s grid
+
+// Plan 084: optional action palette left of the timeline. Persisted per
+// browser like the inspector placement; a localStorage failure must not
+// break the editor.
+const PALETTE_KEY = 'odr.palette';
+const paletteOpen = ref(readPalette());
+
+function readPalette(): boolean {
+  try {
+    return localStorage.getItem(PALETTE_KEY) === 'open';
+  } catch {
+    return false;
+  }
+}
+function togglePalette(): void {
+  paletteOpen.value = !paletteOpen.value;
+  try {
+    localStorage.setItem(PALETTE_KEY, paletteOpen.value ? 'open' : 'closed');
+  } catch {
+    /* private mode: session-only */
+  }
+}
+
+/** Scene the palette's click-append targets: the selected action/scene. */
+const paletteSceneIndex = computed(() => {
+  const s = selection.value;
+  if (s?.kind === 'action' || s?.kind === 'scene' || s?.kind === 'dead') return s.sceneIndex;
+  return 0;
+});
 
 // ── Inspector placement (plan 068) ──────────────────────────────────────────
 // The approved right rail by default; bottom docking opt-in. Persisted per
@@ -534,6 +564,16 @@ async function doClose(): Promise<void> {
       <label v-if="store" class="snap-toggle" title="Snap retiming drags to the 1 s grid">
         <input v-model="snap" type="checkbox" /> snap 1s
       </label>
+      <button
+        v-if="store"
+        class="panel-toggle-btn"
+        :class="{ on: paletteOpen }"
+        :aria-pressed="paletteOpen"
+        title="Toggle the action palette (left of the timeline)"
+        @click="togglePalette"
+      >
+        Palette
+      </button>
       <span class="panel-toggle" role="group" aria-label="Inspector placement">
         <button
           class="panel-toggle-btn"
@@ -566,6 +606,15 @@ async function doClose(): Promise<void> {
     </div>
 
     <div class="workarea" :class="{ 'is-bottom': panel === 'bottom' }">
+      <!-- Plan 084: optional left palette; shown only on the timeline tab
+           (it exists to feed the board). -->
+      <ActionPalette
+        v-if="paletteOpen && store && tab === 'timeline'"
+        :store="store"
+        :selected-scene-index="paletteSceneIndex"
+        draggable-rows
+        @navigate="selection = $event"
+      />
       <main class="main" :class="{ review: reviewOn }">
         <p v-if="loadError" class="placeholder">Editor server unreachable: {{ loadError }}</p>
 

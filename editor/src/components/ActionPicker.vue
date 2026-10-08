@@ -15,15 +15,30 @@ import { ACTION_ICONS } from '../action-icons';
 
 type ActionTypeName = Action['type'];
 
-defineProps<{
-  /** When true, render rows in a single column (palette mode) instead of wrapped chips. */
-  stacked?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** When true, render rows in a single column (palette mode) instead of wrapped chips. */
+    stacked?: boolean;
+    /** Plan 084: rows double as drag sources for the palette's drag-in.
+     *  Click still chooses — dragging is never the only way to insert. */
+    draggable?: boolean;
+  }>(),
+  { stacked: false, draggable: false },
+);
 
 const emit = defineEmits<{
   choose: [type: ActionTypeName];
   escape: [];
 }>();
+
+function onDragStart(e: DragEvent, t: ActionTypeName): void {
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'copy';
+    // The plain-text payload is the action type — the board's drop handler
+    // reads it back. (Also required for Firefox to start the drag at all.)
+    e.dataTransfer.setData('text/plain', t);
+  }
+}
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
@@ -45,7 +60,9 @@ function onKeydown(e: KeyboardEvent): void {
           type="button"
           class="btn-mini picker-row"
           :title="t"
+          :draggable="props.draggable || undefined"
           @click.stop="emit('choose', t)"
+          @dragstart="props.draggable ? onDragStart($event, t) : undefined"
         >
           <component :is="ACTION_ICONS[t]" :size="13" :stroke-width="2" />
           <span class="picker-row-label">{{ t }}</span>

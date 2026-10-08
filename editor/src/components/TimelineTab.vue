@@ -437,6 +437,66 @@ function closePicker(refocus: boolean): void {
   }
 }
 
+// ── Palette drag-in (plan 084) ────────────────────────────────────────────
+// The palette (ActionPalette.vue, left column) drags action types onto the
+// board with native DnD. The drop decision reuses the board's insertion rule
+// in MODEL space (plan 081's lesson: translate through data-action-index, or
+// overlay clips will skew the slot).
+const paletteDrop = ref<{ sceneIndex: number; index: number; x: number } | null>(null);
+
+function paletteDragActive(e: DragEvent): boolean {
+  return e.dataTransfer?.types.includes('text/plain') === true && dragItem === null;
+}
+
+function paletteSlotAt(trackEl: HTMLElement, x: number): number {
+  const slots = Array.from(trackEl.querySelectorAll<HTMLElement>('.clip.is-action')).map((el) => {
+    const r = el.getBoundingClientRect();
+    return { m: Number(el.dataset.actionIndex), centre: r.left + r.width / 2 };
+  });
+  let n = 0;
+  for (const s of slots) if (s.centre < x) n++;
+  return n === 0 ? 0 : slots[n - 1]!.m + 1;
+}
+
+function onPaletteDragOver(e: DragEvent): void {
+  if (!paletteDragActive(e) || !props.store) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  const trackEl = (e.target as HTMLElement).closest?.(
+    '.track-body[data-scene-index]',
+  ) as HTMLElement | null;
+  if (!trackEl) {
+    paletteDrop.value = null;
+    return;
+  }
+  const sceneIndex = Number(trackEl.dataset.sceneIndex);
+  paletteDrop.value = {
+    sceneIndex,
+    index: paletteSlotAt(trackEl, e.clientX),
+    x: e.clientX - trackEl.getBoundingClientRect().left,
+  };
+}
+
+function onPaletteDragLeave(e: DragEvent): void {
+  if (!paletteDrop.value) return;
+  const leaving = (e.target as HTMLElement).closest?.('.track-body[data-scene-index]');
+  const entering = e.relatedTarget
+    ? (e.relatedTarget as HTMLElement).closest?.('.track-body[data-scene-index]')
+    : null;
+  if (leaving && leaving !== entering) paletteDrop.value = null;
+}
+
+function onPaletteDrop(e: DragEvent): void {
+  const type = e.dataTransfer?.getData('text/plain') as Action['type'] | '';
+  const target = paletteDrop.value;
+  paletteDrop.value = null;
+  if (!type || !target || !props.store) return; // no valid target: no-op
+  const action = defaultAction(type);
+  const index = Math.min(target.index, props.store.scene(target.sceneIndex).actions.length);
+  props.store.insertAction(target.sceneIndex, index, action);
+  emit('selectScene', { kind: 'action', sceneIndex: target.sceneIndex, actionIndex: index });
+}
+
 function deleteScene(sceneIndex: number): void {
   const scene = props.model.scenes[sceneIndex];
   if (!window.confirm(`Delete scene "${scene.name}" and its ${scene.actions.length} action(s)?`)) {
@@ -727,6 +787,9 @@ watch(
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @pointerleave="onPointerUp"
+        @dragover="onPaletteDragOver"
+        @dragleave="onPaletteDragLeave"
+        @drop="onPaletteDrop"
       >
         <div class="ruler" :style="{ width: `${contentWidth}px` }">
           <div
@@ -791,6 +854,16 @@ watch(
             class="drop-rule"
             aria-hidden="true"
             :style="{ left: `${dropPreview?.x ?? 0}px` }"
+          />
+          <!-- Plan 084: the slot a palette drag will insert into. Same rule
+               class as the clip-drag preview — one visual language. -->
+          <div
+            v-if="
+              track.id.startsWith('scene:') && paletteDrop?.sceneIndex === trackSceneIndex(track)
+            "
+            class="drop-rule"
+            aria-hidden="true"
+            :style="{ left: `${paletteDrop?.x ?? 0}px` }"
           />
           <!-- Plan 067: a scene row's own extent on the program axis, so the
                space to its left reads as position rather than as a gap. -->
