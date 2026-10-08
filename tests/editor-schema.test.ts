@@ -67,7 +67,7 @@ const ACTION_TYPE_KEYS: ActionKeys = {
   'open-command-palette': ['type'],
   'open-switcher': ['type'],
   'toggle-view': ['type', 'mode'],
-  theme: ['type', 'mode'],
+  theme: ['type', 'mode', 'theme'],
   'focus-sidebar': ['type', 'side'],
   'open-panel': ['type', 'panel'],
   'open-and-focus': ['type', 'name'],
@@ -234,6 +234,34 @@ describe('editor schema (plan 035)', () => {
     });
     expect(errors.some((e) => e.includes('ms'))).toBe(true);
     expect(errors.some((e) => e.includes('unknown action type'))).toBe(true);
+  });
+
+  // plan 085: both `theme` fields are optional, but the action must do
+  // something — a mode flip, a CSS theme, or both.
+  it('validateScriptModel rejects a theme action with neither mode nor theme', () => {
+    const errors = validateScriptModel({
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 100,
+      height: 100,
+      fps: 30,
+      scenes: [{ id: 's', name: 'S', actions: [{ type: 'theme' }] }],
+    });
+    expect(errors.some((e) => e.includes('theme action needs "mode"'))).toBe(true);
+  });
+
+  it('validateScriptModel accepts a theme action selecting only a CSS theme', () => {
+    const errors = validateScriptModel({
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 100,
+      height: 100,
+      fps: 30,
+      scenes: [{ id: 's', name: 'S', actions: [{ type: 'theme', theme: 'minimal' }] }],
+    });
+    expect(errors).toEqual([]);
   });
 
   it('validateScriptModel refuses empty strings for required fields (save refusal path)', () => {

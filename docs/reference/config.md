@@ -30,7 +30,9 @@ defineScript({
     },
     plugins?: string[],          // Plugin IDs to install via community browser
     pluginSettings?: Record<string, unknown>,  // Per-plugin settings (applied after install)
-    themes?: string[],           // Theme names to install via community theme browser
+    themes?: Array<string | { name: string, sourceDir: string }>,
+                                 // Strings: theme names installed via the community theme browser
+                                 // Objects: local theme folders copied into .obsidian/themes/<name>/ pre-launch
     corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
     settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },
@@ -312,7 +314,7 @@ Note: The vault config file provides `files`, `settings`, and `corePlugins`. Plu
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `themeMode` | string | `'dark'` | Base theme: `'light'` or `'dark'` (maps to `appearance.json` `theme`). Seeds the vault before recording; the [`theme` action](/reference/actions#theme) flips it mid-run, and the last call wins |
-| `theme` | string | `'obsidian'` | CSS theme name (maps to `appearance.json` `cssTheme`) |
+| `theme` | string | `'obsidian'` | CSS theme name (maps to `appearance.json` `cssTheme`). The named theme must be installed — via `setup.themes` — or the switch fails loud; a bare name pointing at nothing silently falls back to the default (that is Obsidian's behavior, so `setup.themes` exists to prevent it) |
 | `baseFontSize` | number | `16` | Base font size in pixels |
 | `interfaceFontSize` | number | `14` | UI font size in pixels |
 | `accentColor` | string | `''` | Accent color hex |

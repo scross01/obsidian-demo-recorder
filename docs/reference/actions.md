@@ -602,25 +602,33 @@ No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
 
 ### `theme`
 
-Flip Obsidian's base theme **during** a run — light ↔ dark, in one continuous
-take.
+Flip Obsidian's base theme **during** a run — light ↔ dark — and/or select an
+installed **community CSS theme**, in one continuous take.
 
 ```typescript
-{ type: 'theme', mode: 'light' | 'dark' }
+{ type: 'theme', mode?: 'light' | 'dark', theme?: string }
 ```
 
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
-| `mode` | string | — | ✅ | Target base theme |
+| `mode` | string | — | if `theme` is absent | Target base theme (`'light'` or `'dark'`) |
+| `theme` | string | — | if `mode` is absent | Installed CSS theme name (e.g. `'Minimal'`) |
 
-Composes with `setup.settings.themeMode`: the setup value seeds the vault
-before recording starts, and the last `theme` action wins for the rest of the
-run.
+At least one of the two is required — a `theme` action with neither does
+nothing, and the runner refuses it. Install a community theme first via
+[`setup.themes`](/reference/config#setup) (a community name, or a local
+`{ name, sourceDir }` folder); the action fails loud when the name is not
+installed.
+
+Composes with `setup.settings.themeMode` / `setup.settings.theme`: the setup
+values seed the vault before recording starts, and the last `theme` action
+wins for the rest of the run.
 
 ```typescript
-{ type: 'theme', mode: 'dark' },   // open dark
+{ type: 'theme', mode: 'dark' },          // open dark
 // … narrate …
-{ type: 'theme', mode: 'light' },  // flip mid-scene
+{ type: 'theme', theme: 'Minimal' },      // switch to an installed community theme
+{ type: 'theme', mode: 'light', theme: 'Things' },  // pin the full look at once
 ```
 
 ::: tip Chrome follows the flip
@@ -629,9 +637,14 @@ the recorder, so flipping the theme flips the annotation bar with it. The same
 script yields the same annotations in light and dark — there is nothing to
 restyle between takes.
 
-The flip is verified, not assumed: the action waits for the theme to actually
-change and fails the run if it never does, so a recording can never silently
-capture the wrong theme.
+Both switches are verified, not assumed: the action waits for the theme to
+actually change and fails the run if it never does, so a recording can never
+silently capture the wrong theme.
+
+One caveat that is Obsidian's behavior, not the recorder's: a community theme
+that only barely overrides the CSS variables will leave most of the interface
+looking unchanged — the recorder's chrome reads those same variables and
+follows whatever the theme actually renders.
 :::
 
 ---

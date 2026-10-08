@@ -6,7 +6,7 @@ import { load as yamlLoad } from 'js-yaml';
 import { loadScript } from './load-script.js';
 import { launchObsidian, renderWithBackground, type CaptureStats } from '../harness.js';
 import { SceneRunner, type ActionTiming } from '../runner.js';
-import { setupVault, installPlugin, registerPlugin } from '../vault.js';
+import { setupVault, installPlugin, installTheme, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
 import { installPlugins, installThemes } from './install-plugin.js';
 import type { Page } from 'playwright';
@@ -638,10 +638,12 @@ async function prepareVault(
     setup?: ScriptSetup;
     scriptSettings: Record<string, unknown>;
     scriptCorePlugins: Record<string, boolean>;
+    /** Local theme folders (plan 085) — copied pre-launch so Obsidian sees them at startup. */
+    localThemes: Array<{ name: string; sourceDir: string }>;
   },
   tmpVault: string,
 ): Promise<string> {
-  const { setup, scriptSettings, scriptCorePlugins } = ctx;
+  const { setup, scriptSettings, scriptCorePlugins, localThemes } = ctx;
   if (opts.vault) {
     await fs.promises.cp(opts.vault, tmpVault, { recursive: true });
 
@@ -650,6 +652,9 @@ async function prepareVault(
       const pluginId = path.basename(opts.pluginPath);
       installPlugin(tmpVault, pluginId, opts.pluginPath);
       registerPlugin(tmpVault, pluginId);
+    }
+    for (const theme of localThemes) {
+      installTheme(tmpVault, theme.name, theme.sourceDir);
     }
     return tmpVault;
   }
@@ -660,6 +665,7 @@ async function prepareVault(
       plugin: opts.pluginPath
         ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
         : undefined,
+      themes: localThemes,
       // Script `setup` wins over the vault config (docs/vault/index.md): the
       // script is the recorded artifact, the config file is environment.
       settings: { ...config.settings, ...scriptSettings },
@@ -672,6 +678,7 @@ async function prepareVault(
     plugin: opts.pluginPath
       ? { id: path.basename(opts.pluginPath), sourceDir: opts.pluginPath }
       : undefined,
+    themes: localThemes,
     settings: scriptSettings,
     corePlugins: scriptCorePlugins,
   });
@@ -792,7 +799,14 @@ function mergeScriptContext(script: VideoScript) {
     },
     scriptPlugins: (setup?.plugins ?? []) as string[],
     scriptPluginSettings: setup?.pluginSettings as Record<string, unknown> | undefined,
-    scriptThemes: (setup?.themes ?? []) as string[],
+    // plan 085: strings install via Obsidian's theme browser (post-launch UI
+    // flow); objects copy a local folder into the vault pre-launch.
+    scriptThemes: (setup?.themes ?? []).filter(
+      (t): t is string => typeof t === 'string',
+    ) as string[],
+    localThemes: (setup?.themes ?? []).filter(
+      (t): t is { name: string; sourceDir: string } => typeof t !== 'string',
+    ),
   };
 }
 
@@ -955,6 +969,7 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     scriptPlugins,
     scriptPluginSettings,
     scriptThemes,
+    localThemes,
   } = mergeScriptContext(script);
 
   if (opts.fps !== undefined) requireInt(opts.fps, '--fps');
@@ -1034,7 +1049,11 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       log('normal', `▸ Loading plugin: ${path.basename(opts.pluginPath)}`);
     }
 
-    vaultDir = await prepareVault(opts, { setup, scriptSettings, scriptCorePlugins }, tmpVault);
+    vaultDir = await prepareVault(
+      opts,
+      { setup, scriptSettings, scriptCorePlugins, localThemes },
+      tmpVault,
+    );
 
     // Screencast starts only via startRecording() below, after setup and the
     // title card — the recording captures the demo, not the setup phase.

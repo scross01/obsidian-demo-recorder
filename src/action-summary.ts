@@ -48,7 +48,8 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'open-command-palette': (_action) => `open-command-palette`,
   'open-switcher': (_action) => `open-switcher`,
   'toggle-view': (action) => `toggle-view${action.mode ? ` → ${action.mode}` : ''}`,
-  theme: (action) => `theme → ${action.mode}`,
+  // plan 085: mode is optional when `theme` names an installed CSS theme.
+  theme: (action) => (action.theme ? `theme → ${action.theme}` : `theme → ${action.mode}`),
   'focus-sidebar': (action) => `focus-sidebar ${action.side ?? 'left'}`,
   'open-panel': (action) => `open-panel ${action.panel}`,
   'open-and-focus': (action) => `open-and-focus "${action.name}"`,

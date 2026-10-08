@@ -765,7 +765,7 @@ export class SceneRunner {
       }
 
       case 'theme':
-        await this.switchTheme(action.mode);
+        await this.switchTheme(action);
         break;
 
       case 'focus-sidebar':
@@ -882,7 +882,8 @@ export class SceneRunner {
   }
 
   /**
-   * Flip Obsidian's base theme mid-run (plan 053).
+   * Flip Obsidian's base theme mid-run (plan 053) and/or select an installed
+   * community CSS theme (plan 085).
    *
    * Probed against the installed 1.13 build rather than assumed, because the
    * obvious implementation is a silent no-op. `app.changeTheme(v)` is
@@ -894,18 +895,38 @@ export class SceneRunner {
    * therefore "works" by accident while `changeTheme('dark')` does nothing at
    * all — indistinguishable from success unless you check.
    *
-   * So the flip is verified, never assumed (Invariant 6): wait for the body
-   * theme class to actually match, and throw if it never does. Polling happens
-   * on the Node side so no nested helper is declared inside the page body
-   * (Invariant 2 — an inline arrow assigned to a const gets `__name`-wrapped by
-   * esbuild and dies in the browser as `__name is not defined`).
+   * Plan 085 probe: community themes go through `app.customCss.setTheme(name)`
+   * (verified live — `vault.getConfig('cssTheme')` flipped AND the theme's CSS
+   * landed in the page). `vault.setConfig('cssTheme', …)` alone updates the
+   * config without loading the theme's CSS, so it is not the switch. Both
+   * paths below verify their flip and never assume (Invariant 6); polling
+   * happens on the Node side so no nested helper is declared inside a page
+   * body (Invariant 2 — an inline arrow assigned to a const gets `__name`
+   * -wrapped by esbuild and dies in the browser as `__name is not defined`).
    *
    * Cache: `computeCache` hashes the script source, so adding or removing a
    * `theme` action changes the key. A run that flips mid-run is one output,
    * keyed by the script that performs the flips — the key does not and should
    * not vary by flip position.
    */
-  private async switchTheme(mode: 'light' | 'dark'): Promise<void> {
+  private async switchTheme(action: { mode?: 'light' | 'dark'; theme?: string }): Promise<void> {
+    if (!action.mode && !action.theme) {
+      throw new Error(
+        'theme action does nothing: set "mode" (light/dark) or "theme" (an installed CSS theme name)',
+      );
+    }
+    // Base mode first, CSS theme second — the community theme ends up the
+    // topmost look when both are set in one action.
+    if (action.mode) {
+      await this.switchBaseTheme(action.mode);
+    }
+    if (action.theme) {
+      await this.switchCssTheme(action.theme);
+    }
+  }
+
+  /** Base-mode flip (plan 053, unchanged behavior). */
+  private async switchBaseTheme(mode: 'light' | 'dark'): Promise<void> {
     // Script-facing names → Obsidian config tokens.
     const value = mode === 'light' ? 'moonstone' : 'obsidian';
     const expected = mode === 'light' ? 'theme-light' : 'theme-dark';
@@ -939,6 +960,72 @@ export class SceneRunner {
     }
     throw new Error(
       `theme ${mode}: Obsidian did not switch (still "${current || 'unset'}", expected "${expected}") — app.changeTheme("${value}") was accepted but had no effect on this vault`,
+    );
+  }
+
+  /**
+   * Select an installed community CSS theme (plan 085).
+   *
+   * Probe-verified switch: `app.customCss.setTheme(name)`. Two loud guards
+   * bracket the call — the API must exist (older/simple builds) and the theme
+   * must be installed (Obsidian silently ignores setTheme for an unknown
+   * name, so the fail belongs HERE, before the silent no-op). The verify-poll
+   * watches `vault.getConfig('cssTheme')`, the observable the probe showed
+   * flipping — the same verified-flip contract as the base-mode path.
+   */
+  private async switchCssTheme(name: string): Promise<void> {
+    const installed = await this.page.evaluate((themeName: string) => {
+      const cc = (
+        window as {
+          app?: {
+            customCss?: { themes?: Record<string, unknown>; setTheme?: (n: string) => void };
+          };
+        }
+      ).app?.customCss;
+      if (!cc || typeof cc.setTheme !== 'function') {
+        throw new Error(
+          `theme "${themeName}": this Obsidian build exposes no app.customCss.setTheme() — community themes need a build with the customCss API (check the installed version)`,
+        );
+      }
+      return Object.keys(cc.themes ?? {}).includes(themeName);
+    }, name);
+    if (!installed) {
+      throw new Error(
+        `theme "${name}" is not installed — install it via setup.themes (community name or a local { name, sourceDir } folder) before switching to it`,
+      );
+    }
+
+    await this.page.evaluate((themeName: string) => {
+      // Narrow casts keep the `any` warning count flat (plan-053 pattern).
+      const cc = (window as { app?: { customCss?: { setTheme?: (n: string) => void } } }).app
+        ?.customCss;
+      cc?.setTheme?.(themeName);
+    }, name);
+
+    const deadline = Date.now() + 5_000;
+    let current = '';
+    for (let attempt = 0; attempt < 200 && Date.now() < deadline; attempt++) {
+      current = await this.page.evaluate(() => {
+        const app = (
+          window as {
+            app?: {
+              vault: {
+                getConfig?: (key: string) => unknown;
+                config?: { cssTheme?: unknown };
+              };
+            };
+          }
+        ).app;
+        const cfg = app?.vault.getConfig
+          ? app.vault.getConfig('cssTheme')
+          : app?.vault.config?.cssTheme;
+        return typeof cfg === 'string' ? cfg : '';
+      });
+      if (current === name) return;
+      await this.page.waitForTimeout(25);
+    }
+    throw new Error(
+      `theme "${name}": Obsidian did not switch (cssTheme still "${current || 'unset'}") — app.customCss.setTheme("${name}") was accepted but had no effect on this vault`,
     );
   }
 

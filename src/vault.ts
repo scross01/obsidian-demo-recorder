@@ -93,6 +93,36 @@ export function setupVault(dir: string, config: VaultConfig): void {
     installPlugin(dir, config.plugin.id, config.plugin.sourceDir);
     registerPlugin(dir, config.plugin.id);
   }
+
+  for (const theme of config.themes ?? []) {
+    installTheme(dir, theme.name, theme.sourceDir);
+  }
+}
+
+/**
+ * Copy a local theme folder into `.obsidian/themes/<name>/` (plan 085).
+ *
+ * Obsidian reads the themes directory at launch, so local themes must be
+ * seeded during vault setup — a folder written after startup is invisible to
+ * `app.customCss.themes` (measured in the plan-085 probe: `themesKnown: []`).
+ * Fails loud when the source is missing or not a theme (Invariant 6): a theme
+ * folder without `theme.css` renders nothing and the CSS-theme switch later in
+ * the run would poll forever against a name Obsidian never applied.
+ */
+export function installTheme(vaultDir: string, themeName: string, sourceDir: string): void {
+  if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
+    throw new Error(
+      `theme "${themeName}": source directory not found: ${sourceDir} — setup.themes entries with sourceDir must point at a local theme folder`,
+    );
+  }
+  if (!fs.existsSync(path.join(sourceDir, 'theme.css'))) {
+    throw new Error(
+      `theme "${themeName}": ${sourceDir} has no theme.css — a theme folder needs theme.css (and usually manifest.json) to load`,
+    );
+  }
+  const themeDir = path.join(vaultDir, '.obsidian', 'themes', themeName);
+  fs.mkdirSync(themeDir, { recursive: true });
+  fs.cpSync(sourceDir, themeDir, { recursive: true });
 }
 
 export function installPlugin(vaultDir: string, pluginId: string, sourceDir: string): void {

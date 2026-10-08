@@ -30,6 +30,43 @@ describe('setupVault', () => {
     fs.rmSync(src, { recursive: true, force: true });
   });
 
+  // ── plan 085: local theme folders seed pre-launch ───────────────────────────
+  it('copies a local theme folder into .obsidian/themes/<name>', () => {
+    const src = path.join(os.tmpdir(), `ft-${Date.now()}`);
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'theme.css'), '/* marker */');
+    fs.writeFileSync(path.join(src, 'manifest.json'), '{"name":"My Theme"}');
+    setupVault(tmpDir, { files: [], themes: [{ name: 'my-theme', sourceDir: src }] });
+    const themeDir = path.join(tmpDir, '.obsidian', 'themes', 'my-theme');
+    expect(fs.readFileSync(path.join(themeDir, 'theme.css'), 'utf8')).toBe('/* marker */');
+    expect(JSON.parse(fs.readFileSync(path.join(themeDir, 'manifest.json'), 'utf8'))).toEqual({
+      name: 'My Theme',
+    });
+    fs.rmSync(src, { recursive: true, force: true });
+  });
+
+  it('fails loud when a local theme source directory does not exist', () => {
+    expect(() =>
+      setupVault(tmpDir, {
+        files: [],
+        themes: [{ name: 'ghost', sourceDir: '/nonexistent/odr-theme-src' }],
+      }),
+    ).toThrow(/source directory not found/);
+  });
+
+  it('fails loud when a local theme folder has no theme.css', () => {
+    const src = path.join(os.tmpdir(), `ftnc-${Date.now()}`);
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'manifest.json'), '{}');
+    try {
+      expect(() =>
+        setupVault(tmpDir, { files: [], themes: [{ name: 'bare', sourceDir: src }] }),
+      ).toThrow(/no theme\.css/);
+    } finally {
+      fs.rmSync(src, { recursive: true, force: true });
+    }
+  });
+
   it('is idempotent', () => {
     setupVault(tmpDir, { files: [{ path: 'test.md', content: 'v1' }] });
     setupVault(tmpDir, { files: [{ path: 'test.md', content: 'v2' }] });

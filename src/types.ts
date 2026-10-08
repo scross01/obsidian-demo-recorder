@@ -135,7 +135,16 @@ export type Action =
        * vault, and the last `theme` action wins for the rest of the run.
        */
       type: 'theme';
-      mode: 'light' | 'dark';
+      /** Base mode flip. Optional when `theme` is set (plan 085); required on its own. */
+      mode?: 'light' | 'dark';
+      /**
+       * Installed CSS theme name (plan 085). Selects a community theme via
+       * `app.customCss.setTheme` — the theme must be installed by vault setup
+       * (`setup.themes` or a seeded `.obsidian/themes/<name>/`); an uninstalled
+       * name fails loud at run time. Composes with `mode`: set both to pin the
+       * full look, or pass only `theme` to keep the current base mode.
+       */
+      theme?: string;
     }
   | { type: 'focus-sidebar'; side?: 'left' | 'right' }
   | { type: 'open-panel'; panel: string }
@@ -190,7 +199,14 @@ export interface ScriptSetup {
   };
   plugins?: string[];
   pluginSettings?: Record<string, unknown>;
-  themes?: string[];
+  /**
+   * Themes to make available to the run (plan 085). A plain string installs a
+   * community theme through Obsidian's theme browser after launch; an object
+   * copies a local theme folder into `.obsidian/themes/<name>/` BEFORE launch
+   * (Obsidian reads the themes dir at startup, so local themes must be seeded
+   * pre-launch — measured in the plan-085 probe).
+   */
+  themes?: Array<string | { name: string; sourceDir: string }>;
   settings?: ObsidianSettings;
   corePlugins?: Record<string, boolean>;
   windowSize?: { width: number; height: number };
@@ -281,6 +297,8 @@ export interface VaultConfig {
     id: string;
     sourceDir: string;
   };
+  /** Local theme folders copied into `.obsidian/themes/<name>/` at setup (plan 085). */
+  themes?: Array<{ name: string; sourceDir: string }>;
   settings?: Record<string, unknown>;
   corePlugins?: Record<string, boolean>;
 }

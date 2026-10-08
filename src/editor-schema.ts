@@ -65,7 +65,7 @@ type ScreenshotFormat = NonNullable<Extract<Action, { type: 'screenshot' }>['for
 type ToggleViewMode = NonNullable<Extract<Action, { type: 'toggle-view' }>['mode']>;
 type SidebarSide = NonNullable<Extract<Action, { type: 'focus-sidebar' }>['side']>;
 type CaretPosition = NonNullable<Extract<Action, { type: 'focus-editor' }>['position']>;
-type ThemeMode = Extract<Action, { type: 'theme' }>['mode'];
+type ThemeMode = NonNullable<Extract<Action, { type: 'theme' }>['mode']>; // plan 085: mode is optional when `theme` is set
 type ScriptFormat = VideoScript['format'];
 
 /** Select/enum fields of actions, keyed `type.key` — pinned to the TS unions. */
@@ -313,10 +313,18 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
   theme: [
     {
       key: 'mode',
-      label: 'Theme',
+      label: 'Base mode',
       kind: 'select',
       options: ACTION_ENUM_OPTIONS['theme.mode'],
-      help: 'Flip Obsidian’s base theme mid-run. Composes with setup.settings.themeMode; the last call wins.',
+      optional: true,
+      help: 'Flip Obsidian’s base theme mid-run (light/dark). Optional when a CSS theme name is set.',
+    },
+    {
+      key: 'theme',
+      label: 'CSS theme',
+      kind: 'string',
+      optional: true,
+      help: 'Installed community theme name (setup.themes installs one). Switches via app.customCss.setTheme.',
     },
   ],
   'focus-sidebar': [
@@ -479,6 +487,11 @@ export function defaultAction(type: Action['type']): Action {
         break;
     }
   }
+  // plan 085: every field of `theme` is optional, but the action must still DO
+  // something (validateScriptModel rejects a no-op) — default to a mode flip.
+  if (type === 'theme' && action.mode === undefined && action.theme === undefined) {
+    action.mode = 'light';
+  }
   return action as Action;
 }
 
@@ -595,6 +608,13 @@ export function validateScriptModel(model: unknown): string[] {
             `${at}: "${field.key}" must be one of ${field.options?.join(', ')} (got ${JSON.stringify(value)})`,
           );
         }
+      }
+      // plan 085: a `theme` action must do something — flip the base mode,
+      // select an installed CSS theme, or both. Neither is a silent no-op.
+      if (a.type === 'theme' && a.mode === undefined && a.theme === undefined) {
+        errors.push(
+          `${at}: theme action needs "mode" (light/dark) or "theme" (installed CSS theme name)`,
+        );
       }
       // Plan-030 stable-id rules: kebab-case + unique across the whole script.
       if (a.type === 'screenshot' && typeof a.id === 'string' && a.id) {

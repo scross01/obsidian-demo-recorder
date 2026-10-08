@@ -424,6 +424,21 @@ Toggle between source mode and live preview (or reading view).
 { type: 'toggle-view', mode: 'source' }   // Switch to source explicitly
 ```
 
+### theme
+
+Flip the base theme (light/dark) and/or switch to an installed community CSS
+theme mid-run. Both switches are verified — the run fails rather than
+recording the wrong look.
+
+```typescript
+{ type: 'theme', mode: 'light' }             // Base theme flip
+{ type: 'theme', theme: 'Minimal' }          // Installed community theme
+{ type: 'theme', mode: 'dark', theme: 'Things' }  // Both at once
+```
+
+Install the community theme first in `setup.themes` (see the config
+reference) — an uninstalled name fails the run with a plain message.
+
 ### focus-sidebar
 
 Focus the left or right sidebar.

@@ -397,6 +397,97 @@ describe('SceneRunner', () => {
     });
   });
 
+  // ── plan 085: `theme` selects an installed community CSS theme ─────────────
+  //
+  // Probe-verified: `app.customCss.setTheme(name)` is the switch (it flips
+  // `vault.getConfig('cssTheme')` AND loads the theme's CSS); the verify-poll
+  // watches that config value. Obsidian silently ignores setTheme for an
+  // unknown name, so the uninstalled case must fail BEFORE the call — these
+  // tests pin the dispatch, the pre-call guard, and the verified flip.
+  describe('theme with a CSS theme name (plan 085)', () => {
+    /** Mock page: call 1 = installed check, call 2 = setTheme, call 3+ = poll. */
+    function cssThemePage(opts: { installed?: boolean; cssTheme?: string } = {}) {
+      const p = mockPage();
+      let call = 0;
+      p.evaluate = vi.fn(async () => {
+        call++;
+        if (call === 1) return opts.installed !== false;
+        return opts.cssTheme ?? 'odr';
+      });
+      return p;
+    }
+
+    async function runnerForPage(p: ReturnType<typeof mockPage>) {
+      const { SceneRunner } = await import('../src/runner.js');
+      return new SceneRunner(p as unknown as Page, { showOverlays: false });
+    }
+
+    it('dispatches app.customCss.setTheme(name) and verifies the cssTheme flip', async () => {
+      const setTheme = vi.fn();
+      vi.stubGlobal('window', { app: { customCss: { themes: { odr: {} }, setTheme } } });
+      const p = cssThemePage({ cssTheme: 'odr' });
+      try {
+        const r = await runnerForPage(p);
+        await expect(r.runAction({ type: 'theme', theme: 'odr' })).resolves.toBeUndefined();
+        // The mock page does not run evaluate bodies — execute the setTheme
+        // callback against the stub to prove what gets called.
+        const call = p.evaluate.mock.calls[1] as [(a: unknown) => unknown, unknown];
+        await call[0](call[1]);
+        expect(setTheme).toHaveBeenCalledWith('odr');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('an uninstalled theme name → rejects BEFORE the silent no-op', async () => {
+      const setTheme = vi.fn();
+      vi.stubGlobal('window', { app: { customCss: { themes: {}, setTheme } } });
+      const p = cssThemePage({ installed: false });
+      try {
+        const r = await runnerForPage(p);
+        await expect(r.runAction({ type: 'theme', theme: 'ghost' })).rejects.toThrow(
+          /"ghost" is not installed/,
+        );
+        expect(p.evaluate.mock.calls).toHaveLength(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a build without app.customCss.setTheme → rejects naming the missing API', async () => {
+      const p = cssThemePage();
+      vi.stubGlobal('window', { app: {} });
+      try {
+        const r = await runnerForPage(p);
+        await r.runAction({ type: 'theme', theme: 'odr' });
+        const call = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        await expect(async () => call[0](call[1])).rejects.toThrow('no app.customCss.setTheme()');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a flip that never lands → rejects naming the theme', async () => {
+      vi.stubGlobal('window', { app: { customCss: { themes: { odr: {} }, setTheme: vi.fn() } } });
+      const p = cssThemePage({ cssTheme: 'default' });
+      try {
+        const r = await runnerForPage(p);
+        await expect(r.runAction({ type: 'theme', theme: 'odr' })).rejects.toThrow(
+          /did not switch/,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('an action with neither mode nor theme → rejects as a no-op (Invariant 6)', async () => {
+      const p = cssThemePage();
+      const r = await runnerForPage(p);
+      await expect(r.runAction({ type: 'theme' })).rejects.toThrow(/does nothing/);
+      expect(p.evaluate.mock.calls).toHaveLength(0);
+    });
+  });
+
   it('focus-sidebar right → expands when collapsed, collapses when expanded', async () => {
     await runner.runAction({ type: 'focus-sidebar', side: 'right' });
     const { fn, arg } = await lastEvaluate();
