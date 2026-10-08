@@ -28,6 +28,7 @@ import {
 } from './regions';
 import OutputTab from './components/OutputTab.vue';
 import VaultTab from './components/VaultTab.vue';
+import { errorClips } from './errors';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
 import Inspector from './components/Inspector.vue';
@@ -133,6 +134,11 @@ const saveBanner = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const saveErrors = ref<string[] | null>(null);
 const reloadDialog = ref(false);
+
+// Plan 090: which clips block save — parsed from the server's validation
+// error strings so the board can outline them red. Cleared on successful
+// save (saveErrors resets there).
+const errorClipSet = computed(() => errorClips(saveErrors.value ?? []));
 const closeDialog = ref(false);
 
 const loadedModelJson = ref<string>('null');
@@ -692,6 +698,7 @@ async function doClose(): Promise<void> {
                 :action-marks="laneActionMarks"
                 :program-ms="laneProgramMs"
                 :sync-status="laneStatus"
+                :error-clips="errorClipSet"
                 @select="onSelect"
                 @select-scene="selection = $event"
                 @scrub="onScrub"
@@ -732,6 +739,7 @@ async function doClose(): Promise<void> {
                 :action-marks="laneActionMarks"
                 :program-ms="laneProgramMs"
                 :sync-status="laneStatus"
+                :error-clips="errorClipSet"
                 @select="onSelect"
                 @select-scene="selection = $event"
                 @scrub="onScrub"

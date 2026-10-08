@@ -59,6 +59,51 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
 };
 
 /**
+ * One short description per action type, for the inspector's action header
+ * (plan 090). Imperative voice, ≤ 140 chars — phrasing cribbed from
+ * docs/reference/actions.md's section intros. The `Record` over the union
+ * makes an omission a typecheck error, same guard as ACTION_SUMMARY.
+ */
+export const ACTION_DESCRIPTIONS: Record<Action['type'], string> = {
+  wait: 'Pause the demo for the given duration.',
+  type: 'Type text into the focused editor (optionally clicking a target first).',
+  press: 'Press a keyboard key or modifier combo, e.g. Escape or Control+Shift+P.',
+  click: 'Move the DOM cursor to a target and left-click it.',
+  'right-click': 'Move the DOM cursor to a target and right-click it (not captured on macOS).',
+  dblclick: 'Double-click a target — rename in place, select words, enter edit mode.',
+  hover: 'Glide the DOM cursor onto a target without clicking.',
+  'mouse-move': 'Move the real mouse pointer to coordinates or a target (no DOM cursor glide).',
+  'mouse-click': 'Click at raw viewport coordinates without resolving a target element.',
+  fill: 'Clear an input and set its value in one step.',
+  select: 'Choose an option in a native <select> dropdown.',
+  drag: 'Drag from one target to another — reorder panes, move cards.',
+  'wait-for': 'Block until a selector/text appears (or a predicate turns true), up to a timeout.',
+  evaluate:
+    'Run arbitrary JavaScript in the page — for anything the structured actions cannot express.',
+  command: 'Execute an Obsidian command by ID, like opening the command palette and picking it.',
+  'open-file': 'Open a vault file by basename in a new leaf.',
+  'focus-editor': 'Focus the active markdown editor and place the caret at its start or end.',
+  scroll: 'Scroll the page or a specific element up or down.',
+  'scroll-to': 'Scroll until a target element is visible.',
+  'overlay-show': 'Show a numbered step annotation over the UI — a badge the demo narrates with.',
+  highlight: 'Draw a short-lived ring + wash around an element: “look here”.',
+  'overlay-hide': 'Remove the step annotation overlay.',
+  'cursor-hide': 'Hide the DOM cursor (e.g. for quiet passages).',
+  'cursor-show': 'Show the DOM cursor again at its last position.',
+  screenshot: 'Capture a named still from the viewport or a clipped element.',
+  transition: 'Insert an editorial transition (fade/cut/dissolve) between passages.',
+  'open-command-palette': 'Open Obsidian\u2019s command palette (Control/Cmd+P).',
+  'open-switcher': 'Open the quick switcher (Control/Cmd+O).',
+  'toggle-view': 'Toggle the active pane between source and reading (preview) mode.',
+  theme: 'Flip the base theme light/dark and/or switch to an installed CSS theme.',
+  'focus-sidebar': 'Move keyboard focus into the left or right sidebar.',
+  'open-panel': 'Open a sidebar panel by view type (backlinks, outline, tags, ...).',
+  'open-and-focus': 'Open a file and focus its editor — the composite of open-file + focus-editor.',
+  'type-in-file': 'Open a file, focus its editor, and type text into it.',
+  'move-cursor-to': 'Animate the DOM cursor to an element or coordinates without clicking.',
+};
+
+/**
  * Format a brief summary of an action for CLI output / clip labels. An
  * out-of-union type (typo'd script) degrades to `▸ type` — the runner's
  * dispatch switch remains the fail-fast enforcement point.

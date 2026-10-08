@@ -9,6 +9,8 @@ import {
   defaultAction,
   type FieldSpec,
 } from '../../../src/editor-schema.js';
+import { ACTION_DESCRIPTIONS } from '../../../src/action-summary.js';
+import { ACTION_ICONS } from '../action-icons';
 import ActionDialog from './ActionDialog.vue';
 import type { EditorStore, MetaSubTab, PanelTab, Selection } from '../store';
 
@@ -505,6 +507,16 @@ function setupValueJson(key: string): string {
           <template v-if="i < kicker.length - 1"> · </template>
         </template>
       </p>
+
+      <!-- Plan 090: the Action tab opens with what the action IS — icon,
+           type name, one-line description — before any fields. -->
+      <div v-if="panelTab === 'action' && actionType" class="action-header">
+        <component :is="ACTION_ICONS[actionType]" :size="16" :stroke-width="2" />
+        <div>
+          <p class="action-header-type mono">{{ actionType }}</p>
+          <p class="action-header-desc">{{ ACTION_DESCRIPTIONS[actionType] }}</p>
+        </div>
+      </div>
 
       <!-- Plan 071: a selected scene gap acknowledges focus with a grey board
            outline and explains itself here — no settings exist for a gap. -->

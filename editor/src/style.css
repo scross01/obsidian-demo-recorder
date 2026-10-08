@@ -659,6 +659,46 @@ input:disabled {
   outline-offset: 1px;
 }
 
+/* Plan 090: save-blocking errors — the audited --error token (#f87171),
+   not amber (amber owns warnings/attention; this is a hard refusal). Red
+   ring sits OUTSIDE the violet selection ring (larger offset) so an action
+   can be both selected and in error without the two rings merging. */
+.clip.has-error {
+  outline: 2px solid var(--error);
+  outline-offset: 3px;
+}
+
+.clip.selected.has-error {
+  outline: 2px solid var(--error);
+  outline-offset: 3px;
+}
+
+/* Plan 090: the Action tab's header — icon + type name + one-line
+   description, above the fields. Description carries meaning → --ink-dim
+   (6.6:1 on panel), never --ink-faint. */
+.action-header {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 2px 0 10px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+
+.action-header-type {
+  margin: 0;
+  font-size: 13px;
+}
+
+.action-header-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
 /* Plan 071: a selected scene gap is focused but NOT editable, so it is
    outlined in the ink ramp instead of violet. Grey here means "focus only,
    no settings"; violet stays reserved for editable selection and Record.

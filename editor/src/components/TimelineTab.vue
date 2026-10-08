@@ -43,6 +43,9 @@ const props = withDefaults(
     /** Plan 072: px per second — the board's zoom. Defaults to the base scale
      *  so every existing caller renders exactly as before. */
     pxPerSec?: number;
+    /** Plan 090: `sceneIndex:actionIndex` keys of clips blocking save —
+     *  outlined red until the next successful save. Empty set = no errors. */
+    errorClips?: Set<string>;
   }>(),
   // No lane by default: an absent recording renders exactly as before, and
   // the template's `lanes.length` guard is then simply false.
@@ -65,6 +68,12 @@ const built = computed(() => {
   void props.version; // re-render after every store mutation
   return buildTimeline(props.model);
 });
+
+// Plan 090: red outline on clips whose validation errors block save.
+function isErrorClip(clip: Clip): boolean {
+  if (clip.kind !== 'action') return false;
+  return (props.errorClips ?? new Set<string>()).has(`${clip.sceneIndex}:${clip.actionIndex}`);
+}
 
 // The rows keep their estimated geometry (plan 063 decision 1) — but the axis
 // has to be long enough to hold what was actually recorded, or the lane would
@@ -876,6 +885,7 @@ watch(
               selected: clip.id === selectedId,
               clickable: true,
               'is-action': clip.kind === 'action',
+              'has-error': isErrorClip(clip),
             }"
             :data-action-index="clip.actionIndex"
             :data-clip-id="clip.id"
