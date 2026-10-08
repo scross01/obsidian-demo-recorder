@@ -832,6 +832,28 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       return;
     }
 
+    // ── GET /api/source (plan 092) — the raw script file + its hash ──────
+    // Works for lossy scripts too (view-only there); hash is the same
+    // If-Match guard value both save paths use.
+    if (req.method === 'GET' && url.pathname === '/api/source') {
+      if (!state.script) {
+        sendJson(res, 400, { error: 'no script loaded' });
+        return;
+      }
+      const source = fs.readFileSync(state.script.scriptPath, 'utf8');
+      sendJson(res, 200, { source, hash: scriptHash(source) });
+      return;
+    }
+
+    // ── POST /api/source { source, hash } (plan 092) — apply an edited
+    // script source. Same pipeline as the model save, driven from the text:
+    // hash guard → purity analysis → temp-write + real loader → macro check
+    // → model validation → atomic rename → full state reload.
+    if (req.method === 'POST' && url.pathname === '/api/source') {
+      await handleSourceApply(req, res);
+      return;
+    }
+
     // ── GET /api/browse?dir=<absolutePath> (plan 037) ─────────────────────
     // Read-only, one directory level; dir omitted → the server's cwd.
     if (req.method === 'GET' && url.pathname === '/api/browse') {
@@ -1112,6 +1134,109 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
       hash: scriptHash(source),
     };
     sendJson(res, 200, { ok: true, hash: scriptHash(source) });
+  };
+
+  /**
+   * Plan 092 — apply an edited script source (POST /api/source). Same
+   * pipeline as the model save but driven from the text, since the incoming
+   * payload IS the source: hash guard → purity analysis (plus the macro
+   * check loadScriptInfo applies) → temp-write + the real loader →
+   * validateScriptModel → atomic rename. On success the script is reloaded
+   * through loadScriptInfo — the full openScript state path — so lossy
+   * flags, output dir and recency stay consistent.
+   */
+  const handleSourceApply = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> => {
+    const body = await readJsonBody(req, res);
+    if (body === undefined) return; // readJsonBody already answered
+    if (!state.script) {
+      sendJson(res, 400, { error: 'no script loaded' });
+      return;
+    }
+    if (state.script.lossy) {
+      sendJson(res, 403, {
+        error: 'script is read-only — macro-using or impure scripts cannot be saved',
+      });
+      return;
+    }
+    const postedSource = typeof body.source === 'string' ? body.source : undefined;
+    const postedHash = typeof body.hash === 'string' ? body.hash : undefined;
+    if (!postedSource || !postedHash) {
+      sendJson(res, 400, { error: 'body must be { source, hash }' });
+      return;
+    }
+
+    // If-Match guard: the apply lands on what the client loaded.
+    const currentSource = fs.readFileSync(state.script.scriptPath, 'utf8');
+    if (scriptHash(currentSource) !== postedHash) {
+      sendJson(res, 409, { error: 'file changed on disk — reload' });
+      return;
+    }
+
+    // Purity analysis first — the cheapest check, and it protects the
+    // boilerplate semantically (impure/edits that defineScript cannot
+    // express are refused before anything is written).
+    const analyze = analyzeScript(postedSource);
+    if (analyze.lossy) {
+      sendJson(res, 500, {
+        error: `edited source is not pure data (${analyze.reason}) — nothing was written`,
+      });
+      return;
+    }
+
+    // Temp-write beside the target and load through the real loader.
+    const target = state.script.scriptPath;
+    const dir = path.dirname(target);
+    const ext = path.extname(target) || '.ts';
+    const tempPath = path.join(
+      dir,
+      `.${path.basename(target, ext)}.editor-source-${process.pid}-${Date.now()}${ext}`,
+    );
+    let loadedModel: VideoScript;
+    try {
+      fs.writeFileSync(tempPath, postedSource);
+      const load = options.loadScriptFn ?? loadScript;
+      loadedModel = load(tempPath) as VideoScript;
+    } catch (err: unknown) {
+      fs.rmSync(tempPath, { force: true });
+      sendJson(res, 500, {
+        error: `edited script failed to load — nothing was written: ${(err as Error).message}`,
+      });
+      return;
+    }
+    // Macros on the loaded model are code-shaped — same rule loadScriptInfo
+    // applies at open time.
+    if ((loadedModel as { macros?: unknown }).macros) {
+      fs.rmSync(tempPath, { force: true });
+      sendJson(res, 403, {
+        error: 'script uses macros — macro-generated actions cannot be edited',
+      });
+      return;
+    }
+    const errors = validateScriptModel(loadedModel);
+    if (errors.length > 0) {
+      fs.rmSync(tempPath, { force: true });
+      sendJson(res, 400, { error: 'model failed validation', errors });
+      return;
+    }
+
+    // Atomic rename over the target, then reload the full state exactly as
+    // an open would (this re-analyzes and re-hashes the FINAL file).
+    fs.renameSync(tempPath, target);
+    try {
+      state.script = loadScriptInfo(target, options);
+      delete state.scriptError;
+    } catch (err: unknown) {
+      // The rename succeeded; the load of the identical bytes already
+      // passed. This is defensive only — surface it as a server error.
+      sendJson(res, 500, {
+        error: `applied but failed to reload state: ${(err as Error).message}`,
+      });
+      return;
+    }
+    sendJson(res, 200, { ok: true, hash: scriptHash(postedSource) });
   };
 
   const readJsonBody = async (

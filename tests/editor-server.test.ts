@@ -541,6 +541,165 @@ describe('editor server save endpoint (plan 035)', () => {
 });
 
 /**
+ * GET/POST /api/source (plan 092): the Script source tab. Same fixture +
+ * injected-loader discipline as the save endpoint above.
+ */
+describe('editor server source endpoint (plan 092)', () => {
+  const servers: EditorServer[] = [];
+
+  afterEach(async () => {
+    while (servers.length) {
+      await servers.pop()?.close();
+    }
+  });
+
+  async function start(opts: Parameters<typeof startEditorServer>[0]): Promise<EditorServer> {
+    const server = await startEditorServer({ port: 0, ...opts });
+    servers.push(server);
+    return server;
+  }
+
+  const base = (s: EditorServer) => `http://127.0.0.1:${s.port}`;
+
+  function currentHash(fx: ReturnType<typeof makeFixture>): string {
+    return crypto.createHash('sha256').update(fs.readFileSync(fx.scriptPath, 'utf8')).digest('hex');
+  }
+
+  async function applySource(
+    s: EditorServer,
+    source: string,
+    hash: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await fetch(`${base(s)}/api/source`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, hash }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it('GET /api/source returns the file content + its hash', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const body = (await (await fetch(`${base(s)}/api/source`)).json()) as {
+      source: string;
+      hash: string;
+    };
+    expect(body.source).toBe(PURE_SCRIPT);
+    expect(body.hash).toBe(currentHash(fx));
+  });
+
+  it('GET /api/source works for a lossy (macro) script too', async () => {
+    const fx = makeFixture(MACRO_SCRIPT);
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const res = await fetch(`${base(s)}/api/source`);
+    expect(res.status).toBe(200);
+  });
+
+  it('GET /api/source with no script → 400', async () => {
+    const fx = makeFixture();
+    const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+    const res = await fetch(`${base(s)}/api/source`);
+    expect(res.status).toBe(400);
+  });
+
+  it('happy apply: file rewritten, state reloaded, hash advances, no temp files', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const beforeHash = currentHash(fx); // hash of the PRE-apply file
+    const edited = PURE_SCRIPT.replace('ms: 500', 'ms: 900');
+    const { status, body } = await applySource(s, edited, beforeHash);
+    expect(status).toBe(200);
+    expect((body as { ok: boolean }).ok).toBe(true);
+
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toBe(edited);
+    expect(fs.readdirSync(fx.root).filter((f) => f.includes('editor-source'))).toEqual([]);
+
+    const state = (await (await fetch(`${base(s)}/api/state`)).json()) as {
+      script: { model: VideoScript; hash: string };
+    };
+    expect(state.script.hash).not.toBe(beforeHash);
+    expect((state.script.model.scenes[0].actions[0] as { ms: number }).ms).toBe(900);
+  });
+
+  it('stale hash → 409, nothing written', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const { status, body } = await applySource(
+      s,
+      PURE_SCRIPT.replace('ms: 500', 'ms: 900'),
+      'deadbeef',
+    );
+    expect(status).toBe(409);
+    expect((body as { error: string }).error).toContain('file changed on disk');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('impure source → 500 "not pure data", nothing written', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const impure = PURE_SCRIPT.replace(
+      "actions: [{ type: 'wait', ms: 500 }]",
+      'actions: [{ type: \'wait\', ms: console.log("side effect") }]',
+    );
+    const { status, body } = await applySource(s, impure, currentHash(fx));
+    expect(status).toBe(500);
+    expect((body as { error: string }).error).toContain('not pure data');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('loader-returned macro model → 403 macro rule, nothing written (analyzeScript cannot see it)', async () => {
+    const fx = makeFixture();
+    // The SOURCE is pure but the injected loader plants macros on the model —
+    // the same shape loadScriptInfo's macro rule guards against at open time.
+    const macroLoader = (): VideoScript => {
+      const m = model();
+      (m as unknown as { macros: unknown }).macros = { twice: (n: number) => n * 2 };
+      return m;
+    };
+    const s = await start({
+      scriptPath: fx.scriptPath,
+      cwd: fx.root,
+      loadScriptFn: macroLoader,
+      editorDistDir: fx.root,
+    });
+    const { status, body } = await applySource(s, PURE_SCRIPT, currentHash(fx));
+    expect(status).toBe(403);
+    // The macro model is visible at OPEN time (state.script.lossy), so the
+    // read-only guard fires before the apply-time macro check.
+    expect((body as { error: string }).error).toContain('read-only');
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toBe(PURE_SCRIPT);
+  });
+
+  it('structurally invalid model → 400 with the validator error list, nothing written', async () => {
+    const fx = makeFixture();
+    const s = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const bad = PURE_SCRIPT.replace(
+      "actions: [{ type: 'wait', ms: 500 }]",
+      "actions: [{ type: 'wait' }]",
+    );
+    const { status, body } = await applySource(s, bad, currentHash(fx));
+    expect(status).toBe(400);
+    expect((body as { errors: string[] }).errors.some((e) => e.includes('ms'))).toBe(true);
+    expect(fs.readFileSync(fx.scriptPath, 'utf8')).toContain('ms: 500');
+  });
+
+  it('no script loaded → 400; missing body fields → 400', async () => {
+    const fx = makeFixture();
+    const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+    expect((await applySource(s, PURE_SCRIPT, 'x')).status).toBe(400);
+
+    const s2 = await start({ scriptPath: fx.scriptPath, cwd: fx.root, editorDistDir: fx.root });
+    const noFields = await fetch(`${base(s2)}/api/source`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(noFields.status).toBe(400);
+  });
+});
+
+/**
  * Open-screen endpoints (plan 037 Step 2): browse / open / new / recents.
  * Every server in this block injects a recentsPath inside the fixture root —
  * the real `~/.obsidian-demo-recorder/editor.json` must never be touched by

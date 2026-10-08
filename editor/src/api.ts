@@ -156,6 +156,32 @@ export const api = {
     if (!res.ok) throw new ApiError(String(body.error ?? res.status), res.status);
   },
 
+  /** GET /api/source (plan 092): the raw script file + its If-Match hash. */
+  source: (): Promise<{ source: string; hash: string }> =>
+    getJson<{ source: string; hash: string }>('/api/source'),
+
+  /**
+   * POST /api/source (plan 092): apply an edited script source. Same ApiError
+   * discipline as `save` — 409 → file changed on disk, 400 → validation
+   * refusal carrying the server's error list.
+   */
+  applySource: async (source: string, hash: string): Promise<{ ok: true; hash: string }> => {
+    const res = await fetch('/api/source', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, hash }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    if (!res.ok) {
+      throw new ApiError(
+        String(body.error ?? res.status),
+        res.status,
+        body.errors as string[] | undefined,
+      );
+    }
+    return body as { ok: true; hash: string };
+  },
+
   stillsUrl: (run: string, file: string): string =>
     `/api/stills?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`,
 

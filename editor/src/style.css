@@ -2195,3 +2195,66 @@ button.entry:hover .name {
   border-color: var(--violet);
   color: var(--violet);
 }
+
+/* ── Plan 092: Script source tab ─────────────────────────────────────────── */
+
+.source-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.source-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.source-hint {
+  color: var(--ink-dim);
+  font-size: 11.5px;
+  flex: 1;
+}
+
+/* Two-layer editor: the highlighted <pre> and the transparent <textarea>
+   share every font metric so the caret sits exactly on the colors. The
+   textarea's text is transparent — only the caret shows. */
+.source-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--well, #17171c);
+  overflow: hidden;
+}
+
+.source-layer {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+
+.source-layer.ta {
+  position: absolute;
+  inset: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.source-editor.is-lossy .source-layer {
+  height: 100%;
+}

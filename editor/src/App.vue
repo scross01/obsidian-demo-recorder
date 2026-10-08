@@ -28,6 +28,7 @@ import {
 } from './regions';
 import OutputTab from './components/OutputTab.vue';
 import VaultTab from './components/VaultTab.vue';
+import SourceTab from './components/SourceTab.vue';
 import { errorClips } from './errors';
 import RunsTab from './components/RunsTab.vue';
 import ReviewPlayer from './components/ReviewPlayer.vue';
@@ -46,7 +47,7 @@ const reviewOn = ref(location.hash === '#review');
 function resolveHashTab(hash: string): Tab {
   const t = hash.slice(1);
   if (t === 'stills') return 'output';
-  if (t === 'output' || t === 'runs' || t === 'vault') return t;
+  if (t === 'output' || t === 'runs' || t === 'vault' || t === 'source') return t;
   return 'timeline';
 }
 const tab = ref<Tab>(resolveHashTab(location.hash));
@@ -173,6 +174,10 @@ const logLines = ref<string[]>([]);
 const runError = ref<string | null>(null);
 const runs = ref<RunEntry[]>([]);
 const stillsRefreshKey = ref(0);
+// Plan 092: bumps when the file may have changed on disk (open, save, apply)
+// so the Source tab re-fetches. The save path bumps it too — the model save
+// regenerates the file the Source tab shows.
+const sourceRefreshKey = ref(0);
 let eventSource: EventSource | null = null;
 
 // ── Review (plan 061) ─────────────────────────────────────────────────────
@@ -293,14 +298,23 @@ async function refreshRuns(): Promise<void> {
 
 onMounted(async () => {
   try {
-    state.value = await api.state();
-    await refreshRuns();
-    await refreshReview();
-    loadStore();
+    await reloadState();
   } catch (e) {
     loadError.value = (e as Error).message;
   }
 });
+
+/**
+ * Plan 092: the mount sequence, reusable — the Source tab's Apply reuses it
+ * to reload the model from the server instead of a full page reload (a
+ * targeted re-fetch; the hash, store and selection all stay in place).
+ */
+async function reloadState(): Promise<void> {
+  state.value = await api.state();
+  await refreshRuns();
+  await refreshReview();
+  loadStore();
+}
 
 /** Create the authoring store when a pure-data script is loaded. */
 function loadStore(): void {
@@ -351,6 +365,7 @@ async function save(): Promise<void> {
     scriptHash.value = res.hash;
     loadedModelJson.value = canonicalJson(store.value.model);
     saveBanner.value = 'Saved — TypeScript regenerated.';
+    sourceRefreshKey.value++; // plan 092: the Source tab shows the regenerated file
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
       reloadDialog.value = true;
@@ -488,6 +503,7 @@ async function onOpened(): Promise<void> {
   state.value = await api.state();
   await refreshRuns();
   loadStore();
+  sourceRefreshKey.value++; // plan 092: a new script's source
 }
 
 /**
@@ -545,7 +561,7 @@ async function doClose(): Promise<void> {
 
     <nav class="tabs">
       <button
-        v-for="t in ['vault', 'timeline', 'runs', 'output'] as const"
+        v-for="t in ['vault', 'timeline', 'runs', 'output', 'source'] as const"
         :key="t"
         class="tab"
         :class="{ active: tab === t }"
@@ -721,6 +737,12 @@ async function doClose(): Promise<void> {
                 @preview="startRecord(false, true)"
                 @stop="stopRecord"
               />
+              <SourceTab
+                v-show="tab === 'source'"
+                :editable="false"
+                :lossy="true"
+                :refresh-key="sourceRefreshKey"
+              />
             </template>
 
             <template v-else-if="store">
@@ -761,6 +783,13 @@ async function doClose(): Promise<void> {
                 @record="startRecord($event)"
                 @preview="startRecord(false, true)"
                 @stop="stopRecord"
+              />
+              <SourceTab
+                v-show="tab === 'source'"
+                :editable="store !== null"
+                :lossy="false"
+                :refresh-key="sourceRefreshKey"
+                @applied="reloadState"
               />
             </template>
           </template>

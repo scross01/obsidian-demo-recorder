@@ -89,6 +89,12 @@ Run history for the script's output directory, plus the live view while a record
 
 Per-run **Output** gallery: everything the script produced, stills and recordings together. Recording cards (MP4/WebM with a real frame as the thumbnail via the `#t=0.5` fragment, GIFs animated) sit above the stills grid; a card carrying `earlier recording` was written by an older take and the latest run did not touch it. Clicking a still opens the enlarged view (Esc / click-outside / ×; focus returns); clicking a recording opens it **playing** in the same lightbox. Still cards keep the id, FRESH / STALE / MISSING badge and capture metadata from the [stills manifest](/cli/) (`manifest.json`).
 
+### Source
+
+The generated TypeScript, with syntax highlighting. The **whole file is editable** (imports and helpers included) — **Apply** round-trips your text through the same pipeline the record-time loader uses: purity analysis, the real loader, and model validation all run server-side before anything is written, so a broken edit is refused with the exact error and nothing changes. Apply is disabled until the text differs from the last loaded source, and a file changed on disk (another save, an outside edit) refuses the apply with a 409, same as the model save.
+
+Note that a model save regenerates the file with generated imports and helpers — codegen owns that boilerplate, so hand-written structure around `defineScript` does not survive a SAVE. Read-only (lossy) scripts show the source without the editor.
+
 ## Authoring
 
 Pure-data scripts are editable end to end. **SAVE** regenerates the whole TypeScript file.
