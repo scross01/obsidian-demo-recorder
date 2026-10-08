@@ -186,6 +186,20 @@ interface StillsCacheState {
 }
 
 /**
+ * Artifact freshness (plan 088): compares the raw capture's mtime against the
+ * final video's. A raw capture NEWER than the final mp4 means the render step
+ * never ran (or an older final is sitting next to a fresh capture) — exactly
+ * the "final mp4 is older than the raw capture, no warning" defect. Pure so
+ * tests can pin the rule without touching the CLI flow.
+ */
+export function artifactFreshness(rawMtime: number, outMtime: number): 'stale' | 'fresh' {
+  // 5 s tolerance: legitimate renders land within milliseconds of the capture
+  // they read; only a real skip of the render step leaves raw meaningfully newer.
+  const STALE_TOLERANCE_MS = 5_000;
+  return rawMtime > outMtime + STALE_TOLERANCE_MS ? 'stale' : 'fresh';
+}
+
+/**
  * Stable screenshot ids (R2.2): lowercase kebab-case, filesystem/URL safe,
  * no path separators. Validated fail-fast before any launch (Invariant 6).
  */
@@ -1242,6 +1256,21 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     if (opts.partial && !stillsOnly && !previewMode) {
       console.log(`▸ Partial recording may be available: ${relPath(state!.rawPath)}`);
       console.log(`   (the final .mp4 is produced only after a successful run)`);
+    }
+    // Plan 088: a run that died between capture and render leaves the PREVIOUS
+    // run's final mp4 next to a fresh raw capture — say so instead of letting
+    // the stale file masquerade as this run's output.
+    if (!stillsOnly && !previewMode && fs.existsSync(state!.rawPath) && fs.existsSync(outputPath)) {
+      const rawMtime = fs.statSync(state!.rawPath).mtimeMs;
+      const outMtime = fs.statSync(outputPath).mtimeMs;
+      if (artifactFreshness(rawMtime, outMtime) === 'stale') {
+        console.log(
+          `! final video is older than the raw capture — the render step did not run for this attempt`,
+        );
+        console.log(
+          `  raw capture kept at: ${relPath(state!.rawPath)} (re-run to render, or delete the stale final)`,
+        );
+      }
     }
     process.exitCode = 1;
   } finally {

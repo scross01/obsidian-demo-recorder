@@ -556,10 +556,22 @@ export class SceneRunner {
       }
 
       case 'fill':
+        // Plan 088: fail loud like the hover/click guards — a missing target
+        // previously surfaced as a silent Playwright timeout attributed to
+        // nothing, leaving the rest of the run (and the render cache) looking
+        // "done" with wrong footage.
+        if (!(await this.visibleFirst(action.selector).isVisible())) {
+          throw new Error(`fill target not found or not visible (selector: ${action.selector})`);
+        }
         await this.visibleFirst(action.selector).fill(action.text);
         break;
 
       case 'select':
+        // Plan 088: same guard as fill — an unresolvable select target must
+        // stop the run with a plain, actionable error.
+        if (!(await this.visibleFirst(action.selector).isVisible())) {
+          throw new Error(`select target not found or not visible (selector: ${action.selector})`);
+        }
         await this.visibleFirst(action.selector).selectOption(action.value);
         break;
 

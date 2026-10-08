@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { artifactFreshness } from '../src/commands/record.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -70,6 +71,17 @@ vi.mock('../src/runner.js', async (importOriginal) => {
 });
 
 type OptOverrides = Record<string, unknown>;
+
+describe('artifact freshness (plan 088)', () => {
+  it('flags the final video stale when raw capture is meaningfully newer', () => {
+    expect(artifactFreshness(15_001, 5_000)).toBe('stale');
+  });
+
+  it('fresh when output is newer or within the render tolerance', () => {
+    expect(artifactFreshness(5_000, 10_000)).toBe('fresh'); // normal render ordering
+    expect(artifactFreshness(10_000, 5_000)).toBe('fresh'); // exactly at tolerance, not over
+  });
+});
 
 describe('record.run orchestration (TEST-02)', () => {
   let tmpDir: string;

@@ -733,6 +733,24 @@ describe('SceneRunner', () => {
     expect(page.locator).toHaveBeenCalledWith('select');
   });
 
+  it('plan 088: fill target not found throws (no silent timeout)', async () => {
+    const node = page.locator('input').filter({ visible: true }).first();
+    node.isVisible.mockResolvedValue(false);
+    await expect(runner.runAction({ type: 'fill', selector: 'input', text: 'v' })).rejects.toThrow(
+      /fill target not found or not visible \(selector: input\)/,
+    );
+    expect(node.fill).not.toHaveBeenCalled();
+  });
+
+  it('plan 088: select target not found throws (no silent timeout)', async () => {
+    const node = page.locator('select').filter({ visible: true }).first();
+    node.isVisible.mockResolvedValue(false);
+    await expect(
+      runner.runAction({ type: 'select', selector: 'select', value: 'v' }),
+    ).rejects.toThrow(/select target not found or not visible \(selector: select\)/);
+    expect(node.selectOption).not.toHaveBeenCalled();
+  });
+
   it('overlay-show skipped when showOverlays=false', async () => {
     const n = page.evaluate.mock.calls.length;
     await runner.runAction({ type: 'overlay-show', text: 'X' });
