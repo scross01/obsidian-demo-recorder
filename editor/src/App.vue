@@ -14,6 +14,7 @@ import { buildSyncMap, type Sidecar } from './sync';
 import { shouldShowPlayer, type Tab } from './review-view';
 import { canonicalJson } from '../../src/editor-schema.js';
 import { EditorStore, type Selection } from './store';
+import { selectionForClip } from './selection';
 import HeaderBar from './components/HeaderBar.vue';
 import TimelineTab from './components/TimelineTab.vue';
 import {
@@ -280,25 +281,10 @@ function onSelect(clip: Clip | null): void {
     playheadMs.value = target;
     seekVideo(target);
   }
-  if (clip.kind === 'action') {
-    selection.value = {
-      kind: 'action',
-      sceneIndex: clip.sceneIndex,
-      actionIndex: clip.actionIndex,
-    };
-  } else if (clip.kind === 'card') {
-    // Cards are script-meta fields; land on their sub-tab (plan 077).
-    selection.value = {
-      kind: 'meta',
-      card: clip.id === 'card:title' ? 'titleCard' : 'endCard',
-    };
-  } else if (clip.kind === 'dead') {
-    // Plan 071: a gap has no settings — the selection exists to acknowledge
-    // focus; the inspector explains the gap instead of offering fields.
-    selection.value = { kind: 'dead', sceneIndex: clip.sceneIndex };
-  } else {
-    selection.value = { kind: 'meta' };
-  }
+  // Plan 080: the mapping lives in selection.ts — pure, exhaustively
+  // switched over the clip kinds (the old else-to-meta fallback is what sent
+  // key-overlay clicks to the script-meta pane).
+  selection.value = selectionForClip(clip);
 }
 
 async function save(): Promise<void> {
