@@ -62,7 +62,9 @@ function fmtZoom(v: number): string {
 // ── Authoring state (plan 035) ───────────────────────────────────────────
 const store = shallowRef<EditorStore | null>(null);
 const selection = ref<Selection>(null);
-const version = computed(() => store.value?.version ?? 0);
+// Plan 081: bumped by the store's onChange subscription in loadStore() — a
+// computed over the store's plain `version` field never re-fires.
+const version = ref(0);
 const snap = ref(true); // snap retime drags to the 1 s grid
 
 // ── Inspector placement (plan 068) ──────────────────────────────────────────
@@ -260,7 +262,14 @@ onMounted(async () => {
 function loadStore(): void {
   const info = state.value?.script;
   if (info && !info.lossy) {
-    store.value = new EditorStore(info.model);
+    const s = new EditorStore(info.model);
+    store.value = s;
+    // Plan 081: store.version is a plain field — a computed over it never
+    // re-fires, and the board went stale after every mutation. The store
+    // notifies subscribers instead; this ref is what the template passes down.
+    s.onChange(() => {
+      version.value = s.version;
+    });
     loadedModelJson.value = canonicalJson(info.model);
     scriptHash.value = info.hash;
   } else {

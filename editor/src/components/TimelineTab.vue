@@ -162,9 +162,22 @@ let sortables: Sortable[] = [];
  */
 function undoSortableMove(evt: Sortable.SortableEvent, selector: string): void {
   const item = evt.item;
-  const draggables = Array.from(evt.from.children).filter((el) => el.matches(selector));
+  // Remove the item FIRST, then snapshot the remaining draggables. Plan 081:
+  // snapshotting before removal left the dragged item in the list, so
+  // draggables[oldDraggableIndex] resolved one slot too far (the item itself
+  // occupies oldDraggableIndex in the pre-drag order) and the restore became
+  // a no-op — Sortable's mid-drag DOM order survived the undo and desynced
+  // the physical node order from Vue's model order.
   item.remove();
-  const ref = (evt.oldIndex != null ? draggables[evt.oldIndex] : null) ?? null;
+  const draggables = Array.from(evt.from.children).filter((el) => el.matches(selector));
+  // Plan 081: index among the MATCHING draggables. Sortable's `oldIndex` is
+  // the raw child index (`index(target)` — no selector), so every non-draggable
+  // sibling before the clip (the leading .track-window span, dead-time clips)
+  // overcounts it; `moveAction` then splices the wrong slot, and a
+  // splice-past-end is a silent no-op — drags of a scene's last clips did
+  // nothing at all. `oldDraggableIndex` is the same position measured among
+  // the draggable selector's matches, which is what both call sites mean.
+  const ref = (evt.oldDraggableIndex != null ? draggables[evt.oldDraggableIndex] : null) ?? null;
   evt.from.insertBefore(item, ref);
 }
 
@@ -275,7 +288,14 @@ function initSortables(): void {
             dragItem = null;
             undoSortableMove(evt, '.clip.is-action');
             const fromScene = Number((evt.from as HTMLElement).dataset.sceneIndex);
-            const fromIdx = evt.oldIndex ?? -1;
+            // Plan 081: everything below is in MODEL space. Sortable's indexes
+            // are draggable-space, and the two diverge the moment a scene has
+            // an overlay-show action — its clip (kind 'overlay') carries no
+            // .is-action class, so Sortable neither drags nor counts it while
+            // the model's actions array does. evt.oldIndex additionally
+            // counted the non-draggable .track-window span and dead clips.
+            // The dragged clip's own data-action-index is its model index.
+            const fromIdx = Number((evt.item as HTMLElement).dataset.actionIndex);
             // Chrome coalesces pointermove during drags, so the recorded
             // position can be stale — the native pointerup coordinates are
             // the exact drop point. (The preview uses the coalesced stream
@@ -283,7 +303,7 @@ function initSortables(): void {
             const oe = (evt as unknown as { originalEvent?: PointerEvent }).originalEvent;
             const point =
               oe && typeof oe.clientX === 'number' ? { x: oe.clientX, y: oe.clientY } : dragPointer;
-            if (Number.isNaN(fromScene) || fromIdx < 0 || !point) return;
+            if (Number.isNaN(fromScene) || Number.isNaN(fromIdx) || !point) return;
             const to = trackAtPoint(trackRects(), point.x, point.y);
             if (to === null) return;
             const toScene = to.sceneIndex;
@@ -291,8 +311,24 @@ function initSortables(): void {
               `.track-body[data-scene-index="${toScene}"]`,
             );
             if (!toEl) return;
-            // Same function the live rule uses (plan 069).
-            const toIdx = insertionIndexAt(clipRects(toEl, evt.item), point.x);
+            // Same function the live rule uses (plan 069) — in draggable
+            // space, then translated: the target slot names the draggable clip
+            // the item lands before, whose data-action-index is the model
+            // index `m`. moveAction removes the item first, so landing before
+            // m needs to = m-1 when the item sat left of m (its removal shifts
+            // m left by one); otherwise to = m. Past the last draggable clip
+            // means append after it.
+            const toIdxDraggable = insertionIndexAt(clipRects(toEl, evt.item), point.x);
+            const slots = Array.from(toEl.querySelectorAll<HTMLElement>('.clip.is-action'))
+              .filter((el) => el !== evt.item)
+              .map((el) => Number(el.dataset.actionIndex));
+            const m =
+              toIdxDraggable >= slots.length
+                ? slots.length
+                  ? slots[slots.length - 1]! + 1
+                  : 0
+                : slots[toIdxDraggable]!;
+            const toIdx = m > fromIdx && fromScene === toScene ? m - 1 : m;
             if (fromScene === toScene && fromIdx === toIdx) return;
             props.store!.moveAction(
               { sceneIndex: fromScene, actionIndex: fromIdx },

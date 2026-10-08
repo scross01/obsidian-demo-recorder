@@ -309,3 +309,24 @@ describe('core plugins (plan 078)', () => {
     expect(canonicalJson(s.model)).toBe(canonicalJson(baseModel()));
   });
 });
+
+describe('EditorStore onChange (plan 081)', () => {
+  it('fires on every mutation and passes the bumped version', () => {
+    const s = store();
+    const seen: number[] = [];
+    s.onChange(() => seen.push(s.version));
+    s.moveAction({ sceneIndex: 0, actionIndex: 1 }, { sceneIndex: 0, actionIndex: 0 });
+    s.insertAction(0, 0, { type: 'wait', ms: 50 });
+    expect(seen).toEqual([s.version - 1, s.version]);
+  });
+
+  it('unsubscribe stops notifications (no version bump, no fire)', () => {
+    const s = store();
+    let fired = 0;
+    const off = s.onChange(() => fired++);
+    off();
+    s.deleteAction(0, 0);
+    expect(fired).toBe(0);
+    expect(s.version).toBeGreaterThan(0); // touch still bumps the counter
+  });
+});

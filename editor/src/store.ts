@@ -65,6 +65,15 @@ export class EditorStore {
   model: VideoScript;
   /** Bumped on every mutation — the thin-reactivity hook. */
   version = 0;
+  /**
+   * Mutation subscribers (plan 081). `version` is a plain field on a plain
+   * object — Vue cannot track it, so a computed like
+   * `computed(() => store.version)` NEVER re-fires and the board went stale
+   * after every mutation (a drag moved the model; the DOM only looked right
+   * because Sortable had moved the node itself). Subscribers close that gap
+   * without making this Vue-free class depend on Vue.
+   */
+  private listeners = new Set<() => void>();
   /** Unknown keys the user accepted via "keep as-is — emitted verbatim". */
   private acceptedUnknown = new Set<string>();
 
@@ -74,6 +83,18 @@ export class EditorStore {
 
   private touch(): void {
     this.version++;
+    for (const fn of this.listeners) fn();
+  }
+
+  /**
+   * Subscribe to mutations; returns the unsubscribe function. App.vue wires
+   * this to a real ref so `version` re-renders the board.
+   */
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   }
 
   // ── Actions ───────────────────────────────────────────────────────────
