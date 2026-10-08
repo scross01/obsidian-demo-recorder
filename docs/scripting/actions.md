@@ -160,6 +160,45 @@ Click at absolute coordinates.
 | `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
 | `duration` | number | `300` | Animation duration in ms (natural movement only) |
 
+---
+
+### move-cursor-to
+
+Animate the cursor from its current position to a target element or coordinates. Useful for cursor choreography between UI regions.
+
+```typescript
+{ type: 'move-cursor-to', selector: '.sidebar-header' }
+{ type: 'move-cursor-to', x: 500, y: 300 }
+{ type: 'move-cursor-to', selector: '.sidebar-header', movement: 'natural' }
+{ type: 'move-cursor-to', x: 500, y: 300, movement: 'natural', duration: 800 }  // slow sweep
+```
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `selector` | string | — | CSS selector for the target element |
+| `x` | number | — | Target X coordinate |
+| `y` | number | — | Target Y coordinate |
+| `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
+| `duration` | number | `300` | Animation duration in ms (natural movement only) |
+
+::: tip Movement styles
+- **`natural`** (default): Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
+- **`linear`**: Direct point-to-point movement at constant speed with even stepping.
+
+Natural movement is the default. To force linear movement globally:
+
+```typescript
+const runner = new SceneRunner(page, { movement: 'linear' });
+```
+
+Individual actions override the global default:
+
+```typescript
+// Global natural, but this action uses linear
+{ type: 'mouse-move', x: 100, y: 100, movement: 'linear' }
+```
+:::
+
 ## Form Interactions
 
 ### fill
@@ -254,7 +293,9 @@ Scroll an element into view.
 
 This is useful when you need to ensure a specific element is visible before interacting with it.
 
-## Obsidian Integration
+## Obsidian
+
+These actions drive Obsidian itself — commands, files, panels, themes, and views.
 
 ### command
 
@@ -268,6 +309,8 @@ Execute an Obsidian command by ID.
 
 Command IDs follow the format `plugin-id:command-name`. Use Obsidian's Command Palette (Ctrl/Cmd+P) to discover command IDs.
 
+---
+
 ### open-file
 
 Open a file in the editor by basename (without `.md` extension).
@@ -278,6 +321,8 @@ Open a file in the editor by basename (without `.md` extension).
 
 The file must exist in the vault. Create it via [vault configuration](/vault/files) or ensure it's in an existing vault.
 
+---
+
 ### focus-editor
 
 Click the active editor to focus it. Use this before typing or after switching focus to a sidebar.
@@ -285,6 +330,103 @@ Click the active editor to focus it. Use this before typing or after switching f
 ```typescript
 { type: 'focus-editor' }
 ```
+
+---
+
+### open-and-focus
+
+Open a file by name, wait for it to load, and focus the editor. Replaces the common `open-file` + `wait` + `focus-editor` pattern.
+
+```typescript
+{ type: 'open-and-focus', name: 'My Note' }
+```
+
+---
+
+### type-in-file
+
+Open a file, focus the editor, and type text. Combines four actions into one.
+
+```typescript
+{ type: 'type-in-file', name: 'My Note', text: 'Hello world', delay: 40 }
+```
+
+---
+
+### open-command-palette
+
+Open Obsidian's command palette (Cmd+P on Mac, Ctrl+P on Windows/Linux).
+
+```typescript
+{ type: 'open-command-palette' }
+```
+
+---
+
+### open-switcher
+
+Open the quick file switcher (Cmd+O on Mac, Ctrl+O on Windows/Linux).
+
+```typescript
+{ type: 'open-switcher' }
+```
+
+---
+
+### toggle-view
+
+Toggle between source mode and live preview (or reading view).
+
+```typescript
+{ type: 'toggle-view' }          // Toggle current mode
+{ type: 'toggle-view', mode: 'preview' }  // Switch to preview explicitly
+{ type: 'toggle-view', mode: 'source' }   // Switch to source explicitly
+```
+
+---
+
+### theme
+
+Flip the base theme (light/dark) and/or switch to an installed community CSS
+theme mid-run. Both switches are verified — the run fails rather than
+recording the wrong look.
+
+```typescript
+{ type: 'theme', mode: 'light' }             // Base theme flip
+{ type: 'theme', theme: 'Minimal' }          // Installed community theme
+{ type: 'theme', mode: 'dark', theme: 'Things' }  // Both at once
+```
+
+Install the community theme first in `setup.themes` (see the config
+reference) — an uninstalled name fails the run with a plain message.
+
+---
+
+### focus-sidebar
+
+Focus the left or right sidebar.
+
+```typescript
+{ type: 'focus-sidebar' }        // Focus left sidebar (default)
+{ type: 'focus-sidebar', side: 'right' }  // Focus right sidebar
+```
+
+---
+
+### open-panel
+
+Open a sidebar panel by name.
+
+```typescript
+{ type: 'open-panel', panel: 'backlinks' }
+{ type: 'open-panel', panel: 'outline' }
+{ type: 'open-panel', panel: 'tags' }
+{ type: 'open-panel', panel: 'bookmarks' }
+{ type: 'open-panel', panel: 'graph' }
+{ type: 'open-panel', panel: 'search' }
+```
+
+---
 
 ## Scrolling
 
@@ -393,127 +535,3 @@ Mark a scene transition. The runner waits for the specified duration.
 |-----------|------|---------|-------------|
 | `style` | `'fade'` \| `'cut'` \| `'dissolve'` | — | Transition style (informational — rendering is ffmpeg's responsibility) |
 | `duration` | number | `0.5` | Duration in seconds |
-
-## Obsidian-Specific Actions
-
-These actions simplify common Obsidian interactions. Instead of remembering keyboard shortcuts or command IDs, use descriptive action names.
-
-### open-command-palette
-
-Open Obsidian's command palette (Cmd+P on Mac, Ctrl+P on Windows/Linux).
-
-```typescript
-{ type: 'open-command-palette' }
-```
-
-### open-switcher
-
-Open the quick file switcher (Cmd+O on Mac, Ctrl+O on Windows/Linux).
-
-```typescript
-{ type: 'open-switcher' }
-```
-
-### toggle-view
-
-Toggle between source mode and live preview (or reading view).
-
-```typescript
-{ type: 'toggle-view' }          // Toggle current mode
-{ type: 'toggle-view', mode: 'preview' }  // Switch to preview explicitly
-{ type: 'toggle-view', mode: 'source' }   // Switch to source explicitly
-```
-
-### theme
-
-Flip the base theme (light/dark) and/or switch to an installed community CSS
-theme mid-run. Both switches are verified — the run fails rather than
-recording the wrong look.
-
-```typescript
-{ type: 'theme', mode: 'light' }             // Base theme flip
-{ type: 'theme', theme: 'Minimal' }          // Installed community theme
-{ type: 'theme', mode: 'dark', theme: 'Things' }  // Both at once
-```
-
-Install the community theme first in `setup.themes` (see the config
-reference) — an uninstalled name fails the run with a plain message.
-
-### focus-sidebar
-
-Focus the left or right sidebar.
-
-```typescript
-{ type: 'focus-sidebar' }        // Focus left sidebar (default)
-{ type: 'focus-sidebar', side: 'right' }  // Focus right sidebar
-```
-
-### open-panel
-
-Open a sidebar panel by name.
-
-```typescript
-{ type: 'open-panel', panel: 'backlinks' }
-{ type: 'open-panel', panel: 'outline' }
-{ type: 'open-panel', panel: 'tags' }
-{ type: 'open-panel', panel: 'bookmarks' }
-{ type: 'open-panel', panel: 'graph' }
-{ type: 'open-panel', panel: 'search' }
-```
-
-## Helper Actions
-
-These are compound actions that combine multiple steps into one, reducing boilerplate in your scripts.
-
-### open-and-focus
-
-Open a file by name, wait for it to load, and focus the editor. Replaces the common `open-file` + `wait` + `focus-editor` pattern.
-
-```typescript
-{ type: 'open-and-focus', name: 'My Note' }
-```
-
-### type-in-file
-
-Open a file, focus the editor, and type text. Combines four actions into one.
-
-```typescript
-{ type: 'type-in-file', name: 'My Note', text: 'Hello world', delay: 40 }
-```
-
-### move-cursor-to
-
-Animate the cursor from its current position to a target element or coordinates. Useful for cursor choreography between UI regions.
-
-```typescript
-{ type: 'move-cursor-to', selector: '.sidebar-header' }
-{ type: 'move-cursor-to', x: 500, y: 300 }
-{ type: 'move-cursor-to', selector: '.sidebar-header', movement: 'natural' }
-{ type: 'move-cursor-to', x: 500, y: 300, movement: 'natural', duration: 800 }  // slow sweep
-```
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `selector` | string | — | CSS selector for the target element |
-| `x` | number | — | Target X coordinate |
-| `y` | number | — | Target Y coordinate |
-| `movement` | `'linear'` \| `'natural'` | `'natural'` | Movement style |
-| `duration` | number | `300` | Animation duration in ms (natural movement only) |
-
-::: tip Movement styles
-- **`natural`** (default): Human-like movement with acceleration at the start, deceleration at the end, and a slight curved arc path (quadratic bezier). More realistic for demos.
-- **`linear`**: Direct point-to-point movement at constant speed with even stepping.
-
-Natural movement is the default. To force linear movement globally:
-
-```typescript
-const runner = new SceneRunner(page, { movement: 'linear' });
-```
-
-Individual actions override the global default:
-
-```typescript
-// Global natural, but this action uses linear
-{ type: 'mouse-move', x: 100, y: 100, movement: 'linear' }
-```
-:::

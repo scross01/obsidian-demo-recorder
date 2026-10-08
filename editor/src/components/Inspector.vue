@@ -331,6 +331,18 @@ const configuredThemeNames = computed(() => {
   return props.store?.configuredThemeNames() ?? [];
 });
 
+// Plan 089: static per-field suggestion lists, keyed by the same composite
+// the field ids use, so each datalist attaches to exactly its field.
+const suggestedOptionsLists = computed(() => {
+  const out: Record<string, readonly string[]> = {};
+  for (const fields of Object.values(ACTION_FIELDS)) {
+    for (const field of fields) {
+      if (field.suggestedOptions) out[field.key] = field.suggestedOptions;
+    }
+  }
+  return out;
+});
+
 // ── Unknown keys drawer ───────────────────────────────────────────────────
 
 const unknownDrawerOpen = ref(false);
@@ -442,6 +454,11 @@ function setupValueJson(key: string): string {
     <!-- Plan 087: suggestions for dynamicOptions fields (theme names) -->
     <datalist id="configured-themes">
       <option v-for="name in configuredThemeNames" :key="name" :value="name" />
+    </datalist>
+    <!-- Plan 089: per-field static suggestions (press keys, panel names);
+         keyed by field key — key/panel are unique among suggested fields. -->
+    <datalist v-for="(opts, key) in suggestedOptionsLists" :key="key" :id="`suggested-${key}`">
+      <option v-for="opt in opts" :key="opt" :value="opt" />
     </datalist>
     <!-- Plan 068: Script / Scene / Action tabs. Placement-independent. With
          nothing selected, Scene and Action have nothing to edit — they grey
@@ -566,9 +583,9 @@ function setupValueJson(key: string): string {
               @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
             />
 
-            <!-- Plan 087: dynamic suggestions (configured themes) — a plain
-                 text input with an attached datalist. Free-typing stays valid
-                 (themes can be installed outside setup); the list only helps. -->
+            <!-- Plan 087/089: suggested-value inputs — a plain text input
+                 with an attached datalist. Free-typing stays valid; the list
+                 only helps. -->
             <template v-else-if="entry.field.dynamicOptions === 'configuredThemes'">
               <input
                 :id="`fld-${entry.prefix}-${entry.field.key}`"
@@ -583,6 +600,16 @@ function setupValueJson(key: string): string {
                 installed outside setup.
               </p>
             </template>
+
+            <input
+              v-else-if="entry.field.suggestedOptions"
+              :id="`fld-${entry.prefix}-${entry.field.key}`"
+              type="text"
+              :list="`suggested-${entry.field.key}`"
+              :class="{ 'raw-err': entry.error }"
+              :value="entry.value === undefined ? '' : String(entry.value)"
+              @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+            />
 
             <input
               v-else

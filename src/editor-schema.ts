@@ -39,6 +39,9 @@ export interface FieldSpec {
    *  `store.configuredThemeNames()` with a manual-typing fallback (themes can
    *  also be installed outside setup, so validation stays a plain string). */
   dynamicOptions?: 'configuredThemes';
+  /** Plan 089: static suggestions rendered as a datalist on the text input —
+   *  guidance, not validation (unlike `select`'s `options`). */
+  suggestedOptions?: readonly string[];
   help?: string;
 }
 
@@ -119,6 +122,40 @@ const CLICK_FIELDS: FieldSpec[] = [
 ];
 
 /**
+ * Plan 089: common Playwright key names for the press action's suggestions
+ * (datalist — free typing stays valid; combos like Control+Shift+P are typed).
+ */
+export const PRESS_KEY_SUGGESTIONS: readonly string[] = [
+  'Enter',
+  'Tab',
+  'Escape',
+  'Backspace',
+  'Delete',
+  'Space',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+];
+
+/**
+ * Plan 089: Obsidian's core panel names for open-panel's suggestions
+ * (examples, not an enum — plugins register additional view types).
+ */
+export const PANEL_NAME_SUGGESTIONS: readonly string[] = [
+  'backlinks',
+  'outline',
+  'tags',
+  'bookmarks',
+  'graph',
+  'search',
+];
+
+/**
  * One FieldSpec list per action type, fields in the action's `types.ts`
  * declaration order. Exhaustive by construction: the `Record` over
  * `Action['type']` fails typecheck when a union member is missing.
@@ -131,7 +168,13 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
     { key: 'delay', label: 'Per-keystroke delay (ms)', kind: 'number', optional: true },
   ],
   press: [
-    { key: 'key', label: 'Key', kind: 'string' },
+    {
+      key: 'key',
+      label: 'Key',
+      kind: 'string',
+      suggestedOptions: PRESS_KEY_SUGGESTIONS,
+      help: 'Playwright key name — pick a common one or type any (combos: Control+Shift+P)',
+    },
     { key: 'repeat', label: 'Repeat', kind: 'number', optional: true },
   ],
   click: CLICK_FIELDS,
@@ -342,7 +385,15 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       optional: true,
     },
   ],
-  'open-panel': [{ key: 'panel', label: 'Panel', kind: 'string' }],
+  'open-panel': [
+    {
+      key: 'panel',
+      label: 'Panel',
+      kind: 'string',
+      suggestedOptions: PANEL_NAME_SUGGESTIONS,
+      help: 'Core panels: backlinks, outline, tags, bookmarks, graph, search — or any view type a plugin registers',
+    },
+  ],
   'open-and-focus': [{ key: 'name', label: 'File name', kind: 'string' }],
   'type-in-file': [
     { key: 'name', label: 'File name', kind: 'string' },
@@ -430,7 +481,10 @@ export const SCRIPT_META_FIELDS: FieldSpec[] = [
   },
 ];
 
-/** Action-type picker groups, mirroring docs/reference/actions.md sections. */
+/** Action-type picker groups, mirroring docs/reference/actions.md sections.
+ *  Plan 089 regrouping: the two Obsidian groups merged into one, and helper
+ *  actions moved to the groups they belong with (move-cursor-to is a mouse
+ *  action; open-and-focus/type-in-file are Obsidian workflow composites). */
 export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Action['type'][] }> = [
   { group: 'Text Input', types: ['type', 'press'] },
   {
@@ -442,22 +496,21 @@ export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Actio
       'hover',
       'mouse-move',
       'mouse-click',
+      'move-cursor-to',
       'fill',
       'select',
       'drag',
     ],
   },
   { group: 'Waiting', types: ['wait', 'wait-for'] },
-  { group: 'Obsidian Integration', types: ['command', 'open-file', 'focus-editor'] },
-  { group: 'Scrolling', types: ['scroll', 'scroll-to'] },
-  { group: 'JavaScript Evaluation', types: ['evaluate'] },
-  { group: 'Cursor Control', types: ['cursor-hide', 'cursor-show'] },
-  { group: 'Overlays & Annotations', types: ['overlay-show', 'overlay-hide', 'highlight'] },
-  { group: 'Screenshots', types: ['screenshot'] },
-  { group: 'Transitions', types: ['transition'] },
   {
-    group: 'Obsidian-Specific Actions',
+    group: 'Obsidian',
     types: [
+      'command',
+      'open-file',
+      'focus-editor',
+      'open-and-focus',
+      'type-in-file',
       'open-command-palette',
       'open-switcher',
       'toggle-view',
@@ -466,7 +519,12 @@ export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Actio
       'open-panel',
     ],
   },
-  { group: 'Helper Actions', types: ['open-and-focus', 'type-in-file', 'move-cursor-to'] },
+  { group: 'Scrolling', types: ['scroll', 'scroll-to'] },
+  { group: 'JavaScript Evaluation', types: ['evaluate'] },
+  { group: 'Cursor Control', types: ['cursor-hide', 'cursor-show'] },
+  { group: 'Overlays & Annotations', types: ['overlay-show', 'overlay-hide', 'highlight'] },
+  { group: 'Screenshots', types: ['screenshot'] },
+  { group: 'Transitions', types: ['transition'] },
 ];
 
 /**

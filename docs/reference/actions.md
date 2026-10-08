@@ -3,6 +3,7 @@
 Every action type available in the scripting DSL, with full parameter documentation.
 
 Every action documented here is editable in the [visual editor](/editor).
+
 ## Text Input
 
 ### `type`
@@ -34,7 +35,7 @@ Press a keyboard key.
 | `key` | string | — | ✅ | Key name (e.g. `Enter`, `Escape`, `Tab`, `Control+Shift+P`) |
 | `repeat` | number | `1` | — | Number of times to press the key |
 
-Key names follow [Playwright's key naming](https://playwright.dev/docs/api/class-keyboard#keyboard-page.keyboard.press).
+Key names follow [Playwright's key naming](https://playwright.dev/docs/api/class-keyboard#keyboard-page.keyboard.press). Common keys — arrows, Tab, Enter, Delete, PageUp/PageDown — are offered as suggestions in the editor's key field; any Playwright key name can still be typed.
 
 **Modifier combos:**
 ```typescript
@@ -215,6 +216,14 @@ Drag from one element or coordinate to another.
 
 ---
 
+### `move-cursor-to`
+
+Animate cursor to a target element or coordinates.
+
+```typescript
+{ type: 'move-cursor-to', selector?: string, x?: number, y?: number }
+```
+
 ## Waiting
 
 ### `wait`
@@ -269,7 +278,7 @@ Scroll an element into view.
 
 ---
 
-## Obsidian Integration
+## Obsidian
 
 ### `command`
 
@@ -292,6 +301,8 @@ from a plugin that didn't load is never silently swallowed. Find IDs with the
 
 ---
 
+---
+
 ### `open-file`
 
 Open a file in the editor by basename.
@@ -303,6 +314,8 @@ Open a file in the editor by basename.
 | Parameter | Type | Default | Required | Description |
 |-----------|------|---------|----------|-------------|
 | `name` | string | — | ✅ | File basename (without `.md` extension) |
+
+---
 
 ---
 
@@ -338,6 +351,192 @@ CodeMirror internals, so it needs no version-specific internals and reports an
 unsupported view as a plain error instead of a silent no-op.
 
 ---
+
+---
+
+### `open-and-focus`
+
+Open a file, wait for load, and focus the editor. Combines `open-file` + `wait` + `focus-editor`.
+
+```typescript
+{ type: 'open-and-focus', name: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | File basename (without `.md` extension) |
+
+---
+
+---
+
+### `type-in-file`
+
+Open a file, focus editor, and type text. Combines `open-file` + `wait` + `focus-editor` + `type`.
+
+```typescript
+{ type: 'type-in-file', name: string, text: string, delay?: number }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `name` | string | — | ✅ | File basename |
+| `text` | string | — | ✅ | Text to type |
+| `delay` | number | `50` | — | Milliseconds between characters |
+
+---
+
+---
+
+### `open-command-palette`
+
+Open Obsidian's command palette.
+
+```typescript
+{ type: 'open-command-palette' }
+```
+
+No parameters. Equivalent to pressing Cmd+P (Mac) or Ctrl+P (Windows/Linux).
+
+---
+
+---
+
+### `open-switcher`
+
+Open the quick file switcher.
+
+```typescript
+{ type: 'open-switcher' }
+```
+
+No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
+
+---
+
+---
+
+### `toggle-view`
+
+Switch the active note between **reading mode** (`mode: 'preview'`) and the
+editing view (`mode: 'source'`). This action *ensures* the mode rather than
+blindly flipping it: asking for `preview` while reading mode is already up does
+nothing, and asking for `source` from reading mode exits to the editor
+(where `editor:toggle-source` alone cannot go — it only flips live preview ↔
+raw source *within* editing). That makes the action idempotent and safe to
+repeat across scenes.
+
+```typescript
+{ type: 'toggle-view', mode?: 'source' | 'preview' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `mode` | string | `source` | — | Ensure this mode instead of blindly toggling |
+
+::: tip Selector targeting resolves the first *visible* match
+Obsidian keeps **both** view containers mounted when reading mode is on — the
+hidden `.markdown-source-view` still renders its own copies of callouts,
+tables, and checkboxes at zero size. Selector-based targeting therefore skips
+hidden matches and takes the first one that is actually rendered, exactly like
+`wait-for`. This covers `click`, `right-click`, `dblclick`, `hover`, `type`,
+`fill`, `select`, `scroll`, `scroll-to`, `drag`, and `screenshot`'s `selector`
+clip. You no longer need to scope to the reading view to avoid the invisible
+copy:
+
+```typescript
+// ✓ resolves the checkbox in the reading view, ignoring the hidden duplicate
+{ type: 'click', selector: '.task-list-item-checkbox' }
+```
+
+Scoping still helps when you genuinely mean *one* of several visible matches —
+two same-named controls in different panes, say — so
+`.markdown-reading-view .task-list-item-checkbox` remains a good habit.
+
+:::
+
+---
+
+---
+
+### `theme`
+
+Flip Obsidian's base theme **during** a run — light ↔ dark — and/or select an
+installed **community CSS theme**, in one continuous take.
+
+```typescript
+{ type: 'theme', mode?: 'light' | 'dark', theme?: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `mode` | string | — | if `theme` is absent | Target base theme (`'light'` or `'dark'`) |
+| `theme` | string | — | if `mode` is absent | Installed CSS theme name (e.g. `'Minimal'`) |
+
+At least one of the two is required — a `theme` action with neither does
+nothing, and the runner refuses it. Install a community theme first via
+[`setup.themes`](/reference/config#setup) (a community name, or a local
+`{ name, sourceDir }` folder); the action fails loud when the name is not
+installed.
+
+Composes with `setup.settings.themeMode` / `setup.settings.theme`: the setup
+values seed the vault before recording starts, and the last `theme` action
+wins for the rest of the run.
+
+```typescript
+{ type: 'theme', mode: 'dark' },          // open dark
+// … narrate …
+{ type: 'theme', theme: 'Minimal' },      // switch to an installed community theme
+{ type: 'theme', mode: 'light', theme: 'Things' },  // pin the full look at once
+```
+
+::: tip Chrome follows the flip
+Annotation colors are read from Obsidian at render time rather than baked into
+the recorder, so flipping the theme flips the annotation bar with it. The same
+script yields the same annotations in light and dark — there is nothing to
+restyle between takes.
+
+Both switches are verified, not assumed: the action waits for the theme to
+actually change and fails the run if it never does, so a recording can never
+silently capture the wrong theme.
+
+One caveat that is Obsidian's behavior, not the recorder's: a community theme
+that only barely overrides the CSS variables will leave most of the interface
+looking unchanged — the recorder's chrome reads those same variables and
+follows whatever the theme actually renders.
+:::
+
+---
+
+---
+
+### `focus-sidebar`
+
+Focus a sidebar panel.
+
+```typescript
+{ type: 'focus-sidebar', side?: 'left' | 'right' }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `side` | string | `'left'` | — | Which sidebar to focus |
+
+---
+
+---
+
+### `open-panel`
+
+Open a sidebar panel by name.
+
+```typescript
+{ type: 'open-panel', panel: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `panel` | string | — | ✅ | Obsidian view type. Core panels: `backlinks`, `outline`, `tags`, `bookmarks`, `graph`, `search` — plugins register more. The editor's panel field offers these as suggestions; any registered view type can be typed. |
 
 ## Scrolling
 
@@ -573,185 +772,3 @@ Mark a scene transition.
 |-----------|------|---------|----------|-------------|
 | `style` | string | — | ✅ | Transition style |
 | `duration` | number | `0.5` | — | Duration in seconds |
-
-## Obsidian-Specific Actions
-
-### `open-command-palette`
-
-Open Obsidian's command palette.
-
-```typescript
-{ type: 'open-command-palette' }
-```
-
-No parameters. Equivalent to pressing Cmd+P (Mac) or Ctrl+P (Windows/Linux).
-
----
-
-### `open-switcher`
-
-Open the quick file switcher.
-
-```typescript
-{ type: 'open-switcher' }
-```
-
-No parameters. Equivalent to pressing Cmd+O (Mac) or Ctrl+O (Windows/Linux).
-
----
-
-### `theme`
-
-Flip Obsidian's base theme **during** a run — light ↔ dark — and/or select an
-installed **community CSS theme**, in one continuous take.
-
-```typescript
-{ type: 'theme', mode?: 'light' | 'dark', theme?: string }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `mode` | string | — | if `theme` is absent | Target base theme (`'light'` or `'dark'`) |
-| `theme` | string | — | if `mode` is absent | Installed CSS theme name (e.g. `'Minimal'`) |
-
-At least one of the two is required — a `theme` action with neither does
-nothing, and the runner refuses it. Install a community theme first via
-[`setup.themes`](/reference/config#setup) (a community name, or a local
-`{ name, sourceDir }` folder); the action fails loud when the name is not
-installed.
-
-Composes with `setup.settings.themeMode` / `setup.settings.theme`: the setup
-values seed the vault before recording starts, and the last `theme` action
-wins for the rest of the run.
-
-```typescript
-{ type: 'theme', mode: 'dark' },          // open dark
-// … narrate …
-{ type: 'theme', theme: 'Minimal' },      // switch to an installed community theme
-{ type: 'theme', mode: 'light', theme: 'Things' },  // pin the full look at once
-```
-
-::: tip Chrome follows the flip
-Annotation colors are read from Obsidian at render time rather than baked into
-the recorder, so flipping the theme flips the annotation bar with it. The same
-script yields the same annotations in light and dark — there is nothing to
-restyle between takes.
-
-Both switches are verified, not assumed: the action waits for the theme to
-actually change and fails the run if it never does, so a recording can never
-silently capture the wrong theme.
-
-One caveat that is Obsidian's behavior, not the recorder's: a community theme
-that only barely overrides the CSS variables will leave most of the interface
-looking unchanged — the recorder's chrome reads those same variables and
-follows whatever the theme actually renders.
-:::
-
----
-
-### `toggle-view`
-
-Switch the active note between **reading mode** (`mode: 'preview'`) and the
-editing view (`mode: 'source'`). This action *ensures* the mode rather than
-blindly flipping it: asking for `preview` while reading mode is already up does
-nothing, and asking for `source` from reading mode exits to the editor
-(where `editor:toggle-source` alone cannot go — it only flips live preview ↔
-raw source *within* editing). That makes the action idempotent and safe to
-repeat across scenes.
-
-```typescript
-{ type: 'toggle-view', mode?: 'source' | 'preview' }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `mode` | string | `source` | — | Ensure this mode instead of blindly toggling |
-
-::: tip Selector targeting resolves the first *visible* match
-Obsidian keeps **both** view containers mounted when reading mode is on — the
-hidden `.markdown-source-view` still renders its own copies of callouts,
-tables, and checkboxes at zero size. Selector-based targeting therefore skips
-hidden matches and takes the first one that is actually rendered, exactly like
-`wait-for`. This covers `click`, `right-click`, `dblclick`, `hover`, `type`,
-`fill`, `select`, `scroll`, `scroll-to`, `drag`, and `screenshot`'s `selector`
-clip. You no longer need to scope to the reading view to avoid the invisible
-copy:
-
-```typescript
-// ✓ resolves the checkbox in the reading view, ignoring the hidden duplicate
-{ type: 'click', selector: '.task-list-item-checkbox' }
-```
-
-Scoping still helps when you genuinely mean *one* of several visible matches —
-two same-named controls in different panes, say — so
-`.markdown-reading-view .task-list-item-checkbox` remains a good habit.
-
-:::
-
----
-
-### `focus-sidebar`
-
-Focus a sidebar panel.
-
-```typescript
-{ type: 'focus-sidebar', side?: 'left' | 'right' }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `side` | string | `'left'` | — | Which sidebar to focus |
-
----
-
-### `open-panel`
-
-Open a sidebar panel by name.
-
-```typescript
-{ type: 'open-panel', panel: string }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `panel` | string | — | ✅ | Panel name: `backlinks`, `outline`, `tags`, `bookmarks`, `graph`, `search` |
-
-## Helper Actions
-
-### `open-and-focus`
-
-Open a file, wait for load, and focus the editor. Combines `open-file` + `wait` + `focus-editor`.
-
-```typescript
-{ type: 'open-and-focus', name: string }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `name` | string | — | ✅ | File basename (without `.md` extension) |
-
----
-
-### `type-in-file`
-
-Open a file, focus editor, and type text. Combines `open-file` + `wait` + `focus-editor` + `type`.
-
-```typescript
-{ type: 'type-in-file', name: string, text: string, delay?: number }
-```
-
-| Parameter | Type | Default | Required | Description |
-|-----------|------|---------|----------|-------------|
-| `name` | string | — | ✅ | File basename |
-| `text` | string | — | ✅ | Text to type |
-| `delay` | number | `50` | — | Milliseconds between characters |
-
----
-
-### `move-cursor-to`
-
-Animate cursor to a target element or coordinates.
-
-```typescript
-{ type: 'move-cursor-to', selector?: string, x?: number, y?: number }
-```
