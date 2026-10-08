@@ -394,6 +394,15 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       help: 'Core panels: backlinks, outline, tags, bookmarks, graph, search — or any view type a plugin registers',
     },
   ],
+  breakpoint: [
+    {
+      key: 'message',
+      label: 'Note',
+      kind: 'string',
+      optional: true,
+      help: 'Printed when the pause hits (preview only; ignored when recording)',
+    },
+  ],
   'open-and-focus': [{ key: 'name', label: 'File name', kind: 'string' }],
   'type-in-file': [
     { key: 'name', label: 'File name', kind: 'string' },
@@ -502,7 +511,7 @@ export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Actio
       'drag',
     ],
   },
-  { group: 'Waiting', types: ['wait', 'wait-for'] },
+  { group: 'Waiting', types: ['wait', 'wait-for', 'breakpoint'] },
   {
     group: 'Obsidian',
     types: [

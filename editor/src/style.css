@@ -673,6 +673,20 @@ input:disabled {
   outline-offset: 3px;
 }
 
+/* Plan 091: breakpoint clips — dashed violet outline (violet owns
+   record-intent markers; amber is attention semantics and would read as a
+   warning). Dashed + `inset` distinguishes it from the solid selection ring
+   so the two compose without layout shift. */
+.clip.is-breakpoint {
+  outline: 1.5px dashed var(--violet);
+  outline-offset: -2px;
+}
+
+.clip.selected.is-breakpoint {
+  outline: 2px solid var(--violet);
+  outline-offset: 1px;
+}
+
 /* Plan 090: the Action tab's header — icon + type name + one-line
    description, above the fields. Description carries meaning → --ink-dim
    (6.6:1 on panel), never --ink-faint. */

@@ -21,6 +21,7 @@ import {
   hideCursor,
   showCursor,
 } from './cursor.js';
+import readline from 'readline';
 import { formatActionSummary as formatSummary } from './action-summary.js';
 import { showSpotlight, SPOTLIGHT_DEFAULT_DURATION_MS } from './spotlight.js';
 import { normalizeFnString } from './fn-eval.js';
@@ -32,6 +33,41 @@ export { ACTION_SUMMARY, formatActionSummary } from './action-summary.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_MAC = process.platform === 'darwin';
+
+/**
+ * Plan 091: the breakpoint resume surface — Enter on the terminal running the
+ * preview. Injectable so tests can stub the pause; a per-call readline keeps
+ * the runner free of lifecycle the CLI would have to clean up. Non-TTY stdin
+ * (piped input, the editor's spawned preview) resolves immediately so a
+ * breakpoint cannot hang an unattended run.
+ */
+export async function waitForEnter(stdin: NodeJS.ReadStream = process.stdin): Promise<void> {
+  if (!stdin.isTTY) {
+    return new Promise((resolve) => {
+      // Give piped-but-live stdin one line; EOF (closed) resolves too.
+      const onLine = (): void => {
+        stdin.removeListener('readable', onReadable);
+        resolve();
+      };
+      const onReadable = (): void => {
+        const chunk = stdin.read();
+        if (chunk !== null) onLine();
+      };
+      stdin.on('readable', onReadable);
+      stdin.once('end', () => {
+        stdin.removeListener('readable', onReadable);
+        resolve();
+      });
+    });
+  }
+  const rl = readline.createInterface({ input: stdin, output: process.stderr, terminal: true });
+  return new Promise<void>((resolve) => {
+    rl.once('line', () => {
+      rl.close();
+      resolve();
+    });
+  });
+}
 const EDITOR_SELECTORS = [
   '.workspace-leaf.mod-active .cm-editor',
   '.markdown-source-view .cm-editor',
@@ -303,14 +339,20 @@ export class SceneRunner {
       // The trailing actionDelay is real recorded time — it stays INSIDE the
       // action's span, so the next action starts exactly where this one ended.
       await this.page.waitForTimeout(this.config.actionDelay);
-      this.timings.push({
-        kind: 'action',
-        sceneIndex,
-        actionIndex,
-        type: action.type,
-        startMs,
-        endMs: Date.now() - this.captureStartMs,
-      });
+      // Plan 091: a record-mode breakpoint did nothing (dispatch returns
+      // immediately) — the sidecar must not describe a phantom action. In
+      // preview the pause is real, but preview never writes the sidecar.
+      const silentSkip = action.type === 'breakpoint' && !this.config.preview;
+      if (!silentSkip) {
+        this.timings.push({
+          kind: 'action',
+          sceneIndex,
+          actionIndex,
+          type: action.type,
+          startMs,
+          endMs: Date.now() - this.captureStartMs,
+        });
+      }
     }
 
     if (scene.duration) {
@@ -422,6 +464,21 @@ export class SceneRunner {
       case 'wait':
         await this.page.waitForTimeout(action.ms);
         break;
+
+      case 'breakpoint': {
+        // Plan 091: record/stills runs skip breakpoints silently — a leftover
+        // breakpoint must never contaminate footage or stills. The standard
+        // actionDelay is applied by runScene like for every other action.
+        if (!this.config.preview) break;
+        const note = action.message ? ` — ${action.message}` : '';
+        this.log(
+          'normal',
+          `\n⏸ breakpoint${note}\n  Interact with the Obsidian window now — inspect the DOM, try selectors, check state.\n  Press Enter in this terminal to resume the preview.`,
+        );
+        await (this.config.waitForEnter ?? waitForEnter)();
+        this.log('normal', '▶ resuming');
+        break;
+      }
 
       case 'type':
         if (action.selector) {

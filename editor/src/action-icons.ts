@@ -83,6 +83,7 @@ export const ACTION_ICONS: Record<Action['type'], IconComponent> = {
   'focus-sidebar': PanelLeftOpen,
   'open-panel': PanelRight,
   'type-in-file': PenLine,
+  breakpoint: Hand, // plan 091: "stop here" — Pause is taken by dead-time clips
 };
 
 /** Icon for non-action clips: cards, dead time. Overlay clips are actions. */

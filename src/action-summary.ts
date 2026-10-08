@@ -31,6 +31,7 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
     return `↔ drag ${fromLabel} → ${toLabel}`;
   },
   'wait-for': (action) => `wait-for ${action.selector ?? action.text ?? 'fn'}`,
+  breakpoint: (action) => `breakpoint${action.message ? ` "${action.message}"` : ''}`,
   evaluate: (_action) => `evaluate`,
   command: (action) => `command ${action.id}`,
   'open-file': (action) => `open-file "${action.name}"`,
@@ -78,6 +79,8 @@ export const ACTION_DESCRIPTIONS: Record<Action['type'], string> = {
   select: 'Choose an option in a native <select> dropdown.',
   drag: 'Drag from one target to another — reorder panes, move cards.',
   'wait-for': 'Block until a selector/text appears (or a predicate turns true), up to a timeout.',
+  breakpoint:
+    'Pause a preview run so you can inspect Obsidian, then press Enter to resume. Ignored when recording.',
   evaluate:
     'Run arbitrary JavaScript in the page — for anything the structured actions cannot express.',
   command: 'Execute an Obsidian command by ID, like opening the command palette and picking it.',

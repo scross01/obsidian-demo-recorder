@@ -149,6 +149,18 @@ export type Action =
   | { type: 'focus-sidebar'; side?: 'left' | 'right' }
   | { type: 'open-panel'; panel: string }
   | { type: 'open-and-focus'; name: string }
+  | {
+      /**
+       * Debugging pause (plan 091). In `--preview` runs the runner stops,
+       * prints `message` and waits for Enter in the terminal while the user
+       * interacts with the live Obsidian window; the take resumes untouched.
+       * In record mode the action is a silent no-op — breakpoints left in a
+       * script never contaminate footage.
+       */
+      type: 'breakpoint';
+      /** Optional note printed when the pause hits. */
+      message?: string;
+    }
   | { type: 'type-in-file'; name: string; text: string; delay?: number }
   | {
       type: 'move-cursor-to';
@@ -289,6 +301,12 @@ export interface RecorderConfig {
   /** Device scale factor for stills capture (plan 031): >1 wraps captures in a
    *  CDP device-metrics override with a loud 1× fallback when the build refuses. */
   stillsScale?: number;
+  /** Plan 091: preview mode — `breakpoint` actions pause for interaction and
+   *  wait for Enter in the terminal. In record mode they are silent no-ops. */
+  preview?: boolean;
+  /** Plan 091: test seam — the resume implementation. Defaults to the exported
+   *  `waitForEnter` (terminal Enter; resolves immediately on non-TTY stdin). */
+  waitForEnter?: () => Promise<void>;
 }
 
 export interface VaultConfig {

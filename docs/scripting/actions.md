@@ -282,6 +282,18 @@ Wait for an element to appear, text to show, or a condition to be met. This is m
 Use `wait-for` instead of `wait` whenever you're waiting for Obsidian to load something, a plugin to render, or an animation to complete. It's faster (proceeds as soon as ready) and more robust (doesn't hardcode timing).
 :::
 
+### breakpoint
+
+Pause a **preview** run so you can inspect the live Obsidian window, then resume.
+
+```typescript
+{ type: 'breakpoint', message: 'check the plugin panel state' }
+```
+
+In preview mode (`--preview`) the run stops, prints the instruction (and your `message`), and waits for **Enter in the terminal**. The Obsidian window stays fully interactive — inspect the DOM, try selectors, check plugin state. Press Enter to resume.
+
+Breakpoints are **silently skipped when recording** — no pause, no log, no timing entry. Leaving one in a script is always safe for a take, but the preview's timing will not match the recorded take around it.
+
 ### scroll-to
 
 Scroll an element into view.

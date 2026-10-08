@@ -83,6 +83,7 @@ const ACTION_TYPE_KEYS: ActionKeys = {
     'movement',
     'duration',
   ],
+  breakpoint: ['type', 'message'],
 };
 
 /** Enum members per select field, mirroring the TS unions in types.ts. */

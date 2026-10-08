@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } 
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { EventEmitter } from 'events';
 import type { Page } from 'playwright';
 import type { Action } from '../src/types.js';
 
@@ -1726,5 +1727,61 @@ describe('right-click macOS capture warning (plan 057)', () => {
       expect.objectContaining({ button: 'right' }),
     );
     logSpy.mockRestore();
+  });
+});
+
+// ── Plan 091: breakpoint action ─────────────────────────────────────────────
+
+describe('breakpoint (plan 091)', () => {
+  function makeRunner(p: unknown, extra: Record<string, unknown> = {}) {
+    return import('../src/runner.js').then(
+      ({ SceneRunner }) => new SceneRunner(p as unknown as Page, { showOverlays: false, ...extra }),
+    );
+  }
+
+  it('record run: resolves as a no-op — no pause, no page interaction', async () => {
+    const p = mockPage();
+    const waitForEnter = vi.fn().mockResolvedValue(undefined);
+    const r = await makeRunner(p, { waitForEnter });
+    await r.runAction({ type: 'breakpoint', message: 'check state' } as Action);
+
+    expect(waitForEnter).not.toHaveBeenCalled();
+    expect(p.evaluate).not.toHaveBeenCalled();
+    expect(p.waitForTimeout).not.toHaveBeenCalled();
+  });
+
+  it('preview run: pauses via the injected resume and then resumes', async () => {
+    const p = mockPage();
+    const waitForEnter = vi.fn().mockResolvedValue(undefined);
+    const r = await makeRunner(p, { preview: true, waitForEnter });
+    await r.runAction({ type: 'breakpoint', message: 'inspect DOM' } as Action);
+
+    expect(waitForEnter).toHaveBeenCalledTimes(1);
+  });
+
+  it('record runScene: the phantom breakpoint gets no timing row, the real actions do', async () => {
+    const p = mockPage();
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(p as unknown as Page, { showOverlays: false });
+    await r.runScene({
+      id: 's1',
+      name: 'S',
+      actions: [{ type: 'wait', ms: 5 }, { type: 'breakpoint' }],
+    });
+
+    const actionRows = r.timings.filter((t: { kind: string }) => t.kind === 'action');
+    expect(actionRows).toHaveLength(1);
+    expect(actionRows[0]).toMatchObject({ actionIndex: 0, type: 'wait' });
+    // The breakpoint's standard trailing delay still happens (comparable timing).
+    expect(p.waitForTimeout).toHaveBeenCalledWith(300);
+  });
+
+  it('waitForEnter (non-TTY stdin): resolves on EOF without hanging', async () => {
+    const { waitForEnter } = await import('../src/runner.js');
+    const fakeStdin = new EventEmitter() as unknown as NodeJS.ReadStream;
+    (fakeStdin as unknown as { isTTY: boolean }).isTTY = false;
+    const pending = waitForEnter(fakeStdin);
+    fakeStdin.emit('end');
+    await expect(pending).resolves.toBeUndefined();
   });
 });

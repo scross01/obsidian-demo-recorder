@@ -268,6 +268,26 @@ run when it expires.
 
 ---
 
+### `breakpoint`
+
+Pause a **preview** run so you can inspect the live Obsidian window, then resume.
+
+```typescript
+{ type: 'breakpoint', message?: string }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `message` | string | — | — | Printed when the pause hits |
+
+In preview mode (`--preview`) the run stops before the standard action delay, prints the instruction (and your `message`), and waits for **Enter in the terminal**. The Obsidian window stays fully interactive — inspect the DOM, try selectors, check plugin state. Press Enter to resume.
+
+::: warning
+Breakpoints are **silently skipped when recording** — no pause, no log, no timing entry. Leaving one in a script is always safe for a take, but the preview's timing will not match the recorded take around it.
+:::
+
+---
+
 ### `scroll-to`
 
 Scroll an element into view.

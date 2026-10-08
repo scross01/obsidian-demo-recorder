@@ -885,6 +885,8 @@ watch(
               selected: clip.id === selectedId,
               clickable: true,
               'is-action': clip.kind === 'action',
+              'is-breakpoint':
+                clip.kind === 'action' && !!clip.action && clip.action.type === 'breakpoint',
               'has-error': isErrorClip(clip),
             }"
             :data-action-index="clip.actionIndex"

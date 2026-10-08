@@ -1122,6 +1122,9 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       // beats script stills.scale; the runner applies the CDP override with a
       // loud 1× fallback per run).
       stillsScale,
+      // Plan 091: preview runs honor `breakpoint` actions (pause + resume on
+      // terminal Enter); record/stills runs skip them silently.
+      preview: previewMode,
     });
 
     // Inject cursor overlay and keyboard overlay before recording
