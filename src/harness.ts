@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { BackgroundConfig, HarnessConfig } from './types.js';
 import { createLogger } from './log.js';
+import { writeObsidianLaunchConfig, resetRestrictedMode } from './obsidian-setup.js';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -448,6 +449,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
   await killObsidianOnCDP(config.cdpPort);
   fs.mkdirSync(config.userDataDir, { recursive: true });
 
+  writeObsidianLaunchConfig({ userDataDir: config.userDataDir, vaultName: 'odr-vault' });
   const registry = {
     vaults: { 'odr-vault': { path: config.vaultDir, ts: Date.now(), open: true } },
     vaultTrust: { 'odr-vault': true },
@@ -521,6 +523,10 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     }
 
     await page.setViewportSize({ width: config.width, height: config.height });
+    // Disable the restricted-mode gate and enable community plugins so the
+    // rest of the run (theme/plugin install via UI) can proceed without
+    // visiting Settings.
+    await resetRestrictedMode(page);
     await page.evaluate(
       ({ w, h }) => {
         try {

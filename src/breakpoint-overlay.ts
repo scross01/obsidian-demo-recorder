@@ -1,4 +1,5 @@
 import { Page } from 'playwright';
+import { makeBreakpointDraggable } from './overlay-drag.js';
 
 /**
  * The breakpoint resume surface (plan 091 rev. 2026-10-08).
@@ -31,6 +32,8 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
   await page.evaluate(
     ({ id, label }: { id: string; label: string }) => {
       document.getElementById(id)?.remove();
+      // Render an on-screen pill (chrome only — never demo DOM). The text is
+      // the action's message, or "Breakpoint" when no message is set.
       const wrap = document.createElement('div');
       wrap.id = id;
       wrap.style.cssText = `
@@ -46,13 +49,14 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
         background: color-mix(in srgb, var(--background-primary, #1f1f1f) 92%, transparent);
         border: 1px solid var(--background-modifier-border, #333);
         border-radius: 10px;
-        padding: 8px 10px 8px 16px;
+        padding: 10px 16px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
         backdrop-filter: blur(10px);
         -webkit-backdrop-filter: blur(10px);
       `;
       const text = document.createElement('span');
-      text.style.cssText = 'font-size: 13px; opacity: 0.9; user-select: none;';
+      text.style.cssText =
+        'font-size: 13px; opacity: 0.95; user-select: none; white-space: nowrap;';
       text.textContent = label;
       const btn = document.createElement('button');
       btn.textContent = 'Continue ▸';
@@ -60,7 +64,7 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
         font: inherit;
         font-size: 13px;
         font-weight: 600;
-        cursor: pointer;
+        cursor: grab;
         color: var(--text-on-accent, #1a1a1a);
         background: var(--interactive-accent, #7c3aed);
         border: none;
@@ -71,11 +75,52 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
       wrap.appendChild(text);
       wrap.appendChild(btn);
       document.body.appendChild(wrap);
+      // Make the pill draggable so the user can move it out of the way.
+      try {
+        (window as any).__odr_breakpointDrag ??= (() => {
+          const pill = document.getElementById(id);
+          if (!pill) return;
+          let dragging = false;
+          let lastX = 0;
+          let lastY = 0;
+          const onDown = (e: PointerEvent) => {
+            dragging = true;
+            lastX = e.clientX;
+            lastY = e.clientY;
+            pill.setPointerCapture(e.pointerId);
+            e.preventDefault();
+          };
+          const onMove = (e: PointerEvent) => {
+            if (!dragging) return;
+            const dx = e.clientX - lastX;
+            const dy = e.clientY - lastY;
+            lastX = e.clientX;
+            lastY = e.clientY;
+            const rect = pill.getBoundingClientRect();
+            const x = Math.max(0, Math.min(innerWidth - rect.width, rect.left + dx));
+            const y = Math.max(0, Math.min(innerHeight - rect.height, rect.top + dy));
+            pill.style.transform = `translate(${x - rect.left}px, ${y - rect.top}px)`;
+          };
+          const onUp = (e: PointerEvent) => {
+            dragging = false;
+            try {
+              pill.releasePointerCapture(e.pointerId);
+            } catch {}
+          };
+          pill.addEventListener('pointerdown', onDown);
+          pill.addEventListener('pointermove', onMove);
+          pill.addEventListener('pointerup', onUp);
+          pill.addEventListener('pointercancel', onUp);
+          return () => {
+            pill.removeEventListener('pointerdown', onDown);
+            pill.removeEventListener('pointermove', onMove);
+            pill.removeEventListener('pointerup', onUp);
+            pill.removeEventListener('pointercancel', onUp);
+          };
+        })();
+      } catch {}
     },
-    {
-      id: BREAKPOINT_ID,
-      label: message ? `⏸ ${message}` : '⏸ Breakpoint — interact with Obsidian, then resume',
-    },
+    { id: BREAKPOINT_ID, label: message ? `⏸ ${message}` : 'Breakpoint' },
   );
 
   // One-shot click → remove + resolve. The click handler lives entirely in
