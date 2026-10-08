@@ -282,22 +282,27 @@ input:disabled {
 .workarea.is-bottom {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .workarea.is-bottom .action-palette {
   grid-column: 1;
   grid-row: 1;
+  min-height: 0;
 }
 
 .workarea.is-bottom .main {
   grid-column: 2;
   grid-row: 1;
+  /* Grid items default to min-width:auto — the board's own wide scroll area
+     would expand the track and push the page out horizontally. */
+  min-width: 0;
 }
 
 .workarea.is-bottom .inspector {
   grid-column: 1 / -1;
   grid-row: 2;
+  min-height: 0;
 }
 
 .inspector.is-bottom {
