@@ -153,6 +153,59 @@ export class EditorStore {
     return actionIndex + 1;
   }
 
+  // ── Clipboard (plan 093) ──────────────────────────────────────────────
+  // Session-state clipboard: the payload is an action object; the OS
+  // clipboard is not touched (a hidden write would lose fidelity). One slot.
+  private clipboard: Action | null = null;
+
+  hasClipboard(): boolean {
+    return this.clipboard !== null;
+  }
+
+  /** Deep-clone the action into the clipboard (same JSON round-trip as duplicateAction). */
+  copyAction(sceneIndex: number, actionIndex: number): void {
+    const action = this.scene(sceneIndex).actions[actionIndex];
+    if (!action) return;
+    this.clipboard = JSON.parse(JSON.stringify(action)) as Action;
+  }
+
+  /** Cut = copy + delete. The clipboard keeps a clone taken before the delete. */
+  cutAction(sceneIndex: number, actionIndex: number): void {
+    this.copyAction(sceneIndex, actionIndex);
+    this.deleteAction(sceneIndex, actionIndex);
+  }
+
+  /**
+   * Paste the clipboard before / after the action at (sceneIndex, actionIndex)
+   * or replace it in place. The paste deep-clones again (the clipboard must
+   * survive repeated pastes) and re-runs nextCopyId for id-bearing actions so
+   * stills ids never collide. Returns the pasted clip's selection target.
+   */
+  pasteAction(
+    sceneIndex: number,
+    actionIndex: number,
+    where: 'before' | 'after' | 'replace',
+  ): { sceneIndex: number; actionIndex: number } {
+    if (!this.clipboard) {
+      throw new Error('paste with an empty clipboard');
+    }
+    const scene = this.scene(sceneIndex);
+    const copy: Record<string, unknown> = JSON.parse(JSON.stringify(this.clipboard));
+    if (typeof copy.id === 'string' && copy.id) {
+      copy.id = this.nextCopyId(copy.id);
+    }
+    let at: number;
+    if (where === 'replace') {
+      scene.actions.splice(actionIndex, 1, copy as unknown as Action);
+      at = actionIndex;
+    } else {
+      at = where === 'before' ? actionIndex : actionIndex + 1;
+      scene.actions.splice(at, 0, copy as unknown as Action);
+    }
+    this.touch();
+    return { sceneIndex, actionIndex: at };
+  }
+
   /** First kebab-valid, unique `-copy` suffixed id (then -copy-2, -copy-3…). */
   nextCopyId(id: string): string {
     const used = new Set<string>();

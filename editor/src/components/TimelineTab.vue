@@ -156,6 +156,99 @@ function onClipClick(clip: Clip): void {
   emit('select', clip);
 }
 
+// ── Clip context menu (plan 093) ───────────────────────────────────────────
+// Standard editing grammar in one gesture: cut/copy/paste-before/after/
+// replace/delete, all routed through store mutations so undo/redo and the
+// onChange re-render keep working. Session clipboard, not the OS one — the
+// payload is an action object.
+interface MenuState {
+  x: number;
+  y: number;
+  clip: Clip;
+}
+const menu = ref<MenuState | null>(null);
+
+function closeMenu(): void {
+  menu.value = null;
+}
+
+function onContextMenu(e: MouseEvent, clip: Clip): void {
+  if (!props.store || clip.kind !== 'action' || !clip.action) return;
+  // Right-click selects what it points at (standard behavior).
+  emit('select', clip);
+  // Clamp against the viewport — the exact off-screen bug that killed the
+  // `+ act` popover (plan 086).
+  const W = 160;
+  const H = 200;
+  menu.value = {
+    x: Math.min(e.clientX, window.innerWidth - W - 8),
+    y: Math.min(e.clientY, window.innerHeight - H - 8),
+    clip,
+  };
+}
+
+function menuRun(op: 'cut' | 'copy' | 'before' | 'after' | 'replace' | 'delete'): void {
+  const st = menu.value;
+  closeMenu();
+  const store = props.store;
+  if (!st || !store || st.clip.kind !== 'action') return;
+  const s = st.clip.sceneIndex;
+  const a = st.clip.actionIndex;
+  switch (op) {
+    case 'cut':
+      store.cutAction(s, a);
+      break;
+    case 'copy':
+      store.copyAction(s, a);
+      break;
+    case 'before':
+    case 'after':
+    case 'replace': {
+      const target = store.pasteAction(s, a, op);
+      emit('selectScene', { kind: 'action', ...target });
+      break;
+    }
+    case 'delete':
+      store.deleteAction(s, a);
+      break;
+  }
+}
+
+// Keyboard shortcuts, registered on the board container only — never global —
+// so typing in inspector fields is never hijacked.
+function onBoardKeydown(e: KeyboardEvent): void {
+  if (!props.store) return;
+  const target = e.target as HTMLElement | null;
+  const tag = target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+    return;
+  }
+  const sel = props.selection;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (sel?.kind === 'action') {
+      e.preventDefault();
+      props.store.deleteAction(sel.sceneIndex, sel.actionIndex);
+    }
+    return;
+  }
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'c' && sel?.kind === 'action') {
+    e.preventDefault();
+    props.store.copyAction(sel.sceneIndex, sel.actionIndex);
+  } else if (k === 'x' && sel?.kind === 'action') {
+    e.preventDefault();
+    props.store.cutAction(sel.sceneIndex, sel.actionIndex);
+  } else if (k === 'v' && props.store.hasClipboard()) {
+    // V pastes AFTER the selection (plan's binding); needs an action anchor.
+    if (sel?.kind === 'action') {
+      e.preventDefault();
+      const target = props.store.pasteAction(sel.sceneIndex, sel.actionIndex, 'after');
+      emit('selectScene', { kind: 'action', ...target });
+    }
+  }
+}
+
 function selectScene(sceneIndex: number): void {
   emit('selectScene', { kind: 'scene', sceneIndex });
 }
@@ -788,6 +881,8 @@ watch(
         @dragover="onPaletteDragOver"
         @dragleave="onPaletteDragLeave"
         @drop="onPaletteDrop"
+        tabindex="0"
+        @keydown="onBoardKeydown"
       >
         <div class="ruler" :style="{ width: `${contentWidth}px` }">
           <div
@@ -893,6 +988,7 @@ watch(
             :data-clip-id="clip.id"
             :style="clipStyle(clip)"
             @click.stop="onClipClick(clip)"
+            @contextmenu.prevent.stop="onContextMenu($event, clip)"
           >
             <div class="glyph"><component :is="clipIcon(clip)" :size="13" :stroke-width="2" /></div>
             <div class="label">{{ clip.label }}</div>
@@ -970,5 +1066,47 @@ watch(
       @choose="onDialogChoose"
       @close="onDialogClose"
     />
+
+    <!-- Plan 093: the clip context menu. Fixed overlay closes on any
+         click/Escape; items route through the store's clipboard methods. -->
+    <div
+      v-if="menu"
+      class="ctx-backdrop"
+      @click="closeMenu"
+      @contextmenu.prevent="closeMenu"
+      @keydown.escape="closeMenu"
+    >
+      <div class="ctx-menu" role="menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }">
+        <button role="menuitem" class="ctx-item" @click="menuRun('cut')">Cut</button>
+        <button role="menuitem" class="ctx-item" @click="menuRun('copy')">Copy</button>
+        <div class="ctx-sep"></div>
+        <button
+          role="menuitem"
+          class="ctx-item"
+          :disabled="!store?.hasClipboard()"
+          @click="menuRun('before')"
+        >
+          Paste before
+        </button>
+        <button
+          role="menuitem"
+          class="ctx-item"
+          :disabled="!store?.hasClipboard()"
+          @click="menuRun('after')"
+        >
+          Paste after
+        </button>
+        <button
+          role="menuitem"
+          class="ctx-item"
+          :disabled="!store?.hasClipboard()"
+          @click="menuRun('replace')"
+        >
+          Replace
+        </button>
+        <div class="ctx-sep"></div>
+        <button role="menuitem" class="ctx-item danger" @click="menuRun('delete')">Delete</button>
+      </div>
+    </div>
   </div>
 </template>

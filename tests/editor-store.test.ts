@@ -374,3 +374,58 @@ describe('EditorStore onChange (plan 081)', () => {
     expect(s.version).toBeGreaterThan(0); // touch still bumps the counter
   });
 });
+
+describe('clipboard (plan 093)', () => {
+  it('copy → paste before/after lands at the right index', () => {
+    const s = store();
+    s.copyAction(0, 0);
+    expect(s.hasClipboard()).toBe(true);
+    expect(s.pasteAction(0, 1, 'before')).toEqual({ sceneIndex: 0, actionIndex: 1 });
+    expect(s.scene(0).actions.map((a) => a.type)).toEqual(['wait', 'wait', 'press']);
+    expect(s.pasteAction(0, 0, 'after')).toEqual({ sceneIndex: 0, actionIndex: 1 });
+    expect(s.scene(0).actions.map((a) => a.type)).toEqual(['wait', 'wait', 'wait', 'press']);
+  });
+
+  it('cut removes the source and keeps a clone on the clipboard', () => {
+    const s = store();
+    s.cutAction(0, 0);
+    expect(s.scene(0).actions.map((a) => a.type)).toEqual(['press']);
+    expect(s.hasClipboard()).toBe(true);
+    s.pasteAction(1, 0, 'before');
+    expect(s.scene(1).actions[0]).toEqual({ type: 'wait', ms: 100 });
+  });
+
+  it('replace keeps the position and the pasted action takes it over', () => {
+    const s = store();
+    s.copyAction(0, 0); // wait
+    s.pasteAction(0, 1, 'replace'); // replaces press
+    expect(s.scene(0).actions).toHaveLength(2);
+    expect(s.scene(0).actions[1]).toEqual({ type: 'wait', ms: 100 });
+  });
+
+  it('paste deep-clones — editing the pasted action never mutates the clipboard', () => {
+    const s = store();
+    s.copyAction(0, 0);
+    s.pasteAction(1, 0, 'before');
+    s.patchAction(1, 0, { ms: 777 });
+    s.pasteAction(1, 0, 'after');
+    expect(s.action(1, 1)).toEqual({ type: 'wait', ms: 100 }); // clipboard unchanged
+  });
+
+  it('id-bearing actions get a fresh -copy id on paste (stills ids never collide)', () => {
+    const s = store();
+    s.insertAction(0, 0, { type: 'screenshot', name: 'shot', id: 'shot-one' });
+    s.copyAction(0, 0);
+    const target = s.pasteAction(0, 1, 'after');
+    expect(s.action(target.sceneIndex, target.actionIndex)).toMatchObject({
+      type: 'screenshot',
+      id: 'shot-one-copy',
+    });
+  });
+
+  it('paste with an empty clipboard throws; empty clipboard reports hasClipboard false', () => {
+    const s = store();
+    expect(s.hasClipboard()).toBe(false);
+    expect(() => s.pasteAction(0, 0, 'before')).toThrow(/empty clipboard/);
+  });
+});
