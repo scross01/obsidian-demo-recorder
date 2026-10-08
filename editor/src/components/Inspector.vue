@@ -4,12 +4,12 @@ import { ChevronDown, ChevronRight, ChevronUp, ChevronsDown, ChevronsUp } from '
 import { estimateActionMs } from '../../../src/action-duration.js';
 import {
   ACTION_FIELDS,
-  ACTION_GROUPS,
   SCENE_FIELDS,
   SCRIPT_META_FIELDS,
   defaultAction,
   type FieldSpec,
 } from '../../../src/editor-schema.js';
+import ActionDialog from './ActionDialog.vue';
 import type { EditorStore, MetaSubTab, PanelTab, Selection } from '../store';
 
 /**
@@ -400,9 +400,10 @@ function duplicateCopyId(): string | null {
   return typeof action.id === 'string' ? props.store.nextCopyId(action.id) : null;
 }
 
-// ── Add action (grouped type picker, mirroring docs/reference/actions.md) ─
+// ── Add action (plan 086: the shared searchable ActionDialog — this panel's
+// inline group list duplicated the shared picker rows and had no search) ──
 
-const pickerOpen = ref(false);
+const dialogOpen = ref(false);
 
 function addOf(type: keyof typeof ACTION_FIELDS): void {
   const s = ctx.value;
@@ -410,7 +411,7 @@ function addOf(type: keyof typeof ACTION_FIELDS): void {
   const sceneIndex = s?.kind === 'scene' ? s.sceneIndex : s?.kind === 'action' ? s.sceneIndex : 0;
   const index = props.store.scene(sceneIndex).actions.length;
   props.store.insertAction(sceneIndex, index, defaultAction(type));
-  pickerOpen.value = false;
+  dialogOpen.value = false;
   emit('navigate', { kind: 'action', sceneIndex, actionIndex: index });
 }
 
@@ -645,20 +646,15 @@ function setupValueJson(key: string): string {
           next copy id: {{ duplicateCopyId() }}
         </p>
 
-        <!-- Add action picker -->
+        <!-- Add action: the shared searchable dialog (plan 086) -->
         <div v-if="ctx && ctx.kind !== 'meta'" class="add-action">
-          <button class="btn" @click="pickerOpen = !pickerOpen">+ add action</button>
-          <div v-if="pickerOpen" class="picker">
-            <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
-              <p class="picker-title">{{ group.group }}</p>
-              <div class="picker-types">
-                <button v-for="t in group.types" :key="t" class="btn-mini" @click="addOf(t)">
-                  {{ t }}
-                </button>
-              </div>
-            </div>
-          </div>
+          <button class="btn" @click="dialogOpen = true">+ add action</button>
         </div>
+        <ActionDialog
+          :open="dialogOpen ? 'Add action' : null"
+          @choose="addOf"
+          @close="dialogOpen = false"
+        />
 
         <!-- Plan 075: vault file editing moved to its own Vault tab; the
            read-only setup keys stay with the script's read-only surface. -->

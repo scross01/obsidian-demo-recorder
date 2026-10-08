@@ -1630,26 +1630,58 @@ input.raw-err {
   gap: 4px;
 }
 
-/* Plan 083: `+ act` opens the shared ActionPicker in a popover anchored to
-   the button. Same visual world as the inspector's .picker (well background,
-   hairline border, mono caps group titles), rows add the 13px Lucide glyph. */
-.act-anchor {
-  position: relative;
-  display: inline-flex;
+/* Plan 086: the `+ act` popover became a centered modal (ActionDialog) — the
+   right-anchored popover clipped off-viewport on wide track headers. Same
+   visual world (well background, hairline border, the popover's shadow); a
+   dim backdrop at z-index above the board but below the transport's world. */
+.action-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 16px 16px;
+  background: rgba(0, 0, 0, 0.5);
 }
 
-.act-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  width: 250px;
-  max-height: 60vh;
-  overflow-y: auto;
+.action-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-height: 70vh;
   border: 1px solid var(--hairline);
   border-radius: 8px;
   background: var(--well);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.action-dialog-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.action-dialog-search {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+}
+
+.action-dialog-search:focus {
+  outline: 1px solid var(--violet);
+  outline-offset: -1px;
+}
+
+.action-dialog-body {
+  overflow-y: auto;
   padding: 8px 10px;
 }
 

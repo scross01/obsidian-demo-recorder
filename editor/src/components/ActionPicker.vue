@@ -9,9 +9,11 @@
  * A11y: rows are real buttons (tab focus, Enter/Space choose); the wrapper
  * forwards Escape to the host so focus can return to the trigger.
  */
+import { computed } from 'vue';
 import { ACTION_GROUPS } from '../../../src/editor-schema.js';
 import type { Action } from '../../../src/types.js';
 import { ACTION_ICONS } from '../action-icons';
+import { filterGroups } from '../picker-filter';
 
 type ActionTypeName = Action['type'];
 
@@ -22,8 +24,11 @@ const props = withDefaults(
     /** Plan 084: rows double as drag sources for the palette's drag-in.
      *  Click still chooses — dragging is never the only way to insert. */
     draggable?: boolean;
+    /** Plan 086: case-insensitive substring filter on the type name.
+     *  Empty groups are hidden; null/empty shows everything (unchanged). */
+    filter?: string | null;
   }>(),
-  { stacked: false, draggable: false },
+  { stacked: false, draggable: false, filter: null },
 );
 
 const emit = defineEmits<{
@@ -40,6 +45,8 @@ function onDragStart(e: DragEvent, t: ActionTypeName): void {
   }
 }
 
+const filtered = computed(() => filterGroups(props.filter, ACTION_GROUPS));
+
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -51,7 +58,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 <template>
   <div class="action-picker" :class="{ stacked }" @keydown="onKeydown">
-    <div v-for="group in ACTION_GROUPS" :key="group.group" class="picker-group">
+    <div v-for="group in filtered" :key="group.group" class="picker-group">
       <p class="picker-title">{{ group.group }}</p>
       <div class="picker-types">
         <button

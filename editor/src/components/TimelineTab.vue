@@ -6,7 +6,7 @@ import { defaultAction } from '../../../src/editor-schema.js';
 import { buildTimeline, type Clip, type Track, timecode } from '../timeline';
 import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
-import ActionPicker from './ActionPicker.vue';
+import ActionDialog from './ActionDialog.vue';
 import MeasurementLane from './MeasurementLane.vue';
 import { PX_PER_SEC, tickStepSec, zoomFromWheel, type ActionMark, type Region } from '../regions';
 import {
@@ -405,36 +405,36 @@ watch(
 
 // ── Add / delete scenes and actions ───────────────────────────────────────
 
-// Plan 083 (decision in plan 082): `+ act` opens the shared action-type
-// picker instead of appending a hardcoded wait — the type list derives from
-// ACTION_GROUPS, so new action types appear here automatically.
-const pickerForScene = ref<number | null>(null);
-const pickerAnchor = ref<HTMLElement | null>(null);
+// Plan 086 (replacing plan 083's anchored popover, which clipped off-viewport
+// when the track header was wide): `+ act` opens the shared action dialog —
+// a centered modal with search, mounted once per TimelineTab instance. The
+// insertion path is unchanged: defaultAction at the end of the target scene.
+const dialogOpen = ref(false);
+const dialogScene = ref(0);
+const dialogAnchor = ref<HTMLElement | null>(null);
 
-function togglePicker(sceneIndex: number, e: MouseEvent): void {
-  if (pickerForScene.value === sceneIndex) {
-    pickerForScene.value = null;
-    return;
-  }
-  pickerForScene.value = sceneIndex;
-  pickerAnchor.value = e.currentTarget as HTMLElement;
+function openDialog(sceneIndex: number, e: MouseEvent): void {
+  dialogScene.value = sceneIndex;
+  dialogAnchor.value = e.currentTarget as HTMLElement;
+  dialogOpen.value = true;
+}
+
+function onDialogChoose(type: Action['type']): void {
+  const sceneIndex = dialogScene.value;
+  dialogOpen.value = false;
+  onPickerChoose(sceneIndex, type);
+}
+
+function onDialogClose(): void {
+  dialogOpen.value = false;
+  dialogAnchor.value?.focus();
 }
 
 function onPickerChoose(sceneIndex: number, type: Action['type']): void {
   if (!props.store) return;
   const index = props.model.scenes[sceneIndex].actions.length;
   props.store.insertAction(sceneIndex, index, defaultAction(type));
-  pickerForScene.value = null;
   emit('selectScene', { kind: 'action', sceneIndex, actionIndex: index });
-}
-
-function closePicker(refocus: boolean): void {
-  const scene = pickerForScene.value;
-  pickerForScene.value = null;
-  if (refocus && scene !== null) {
-    // Escape closes without inserting; focus returns to the trigger button.
-    pickerAnchor.value?.focus();
-  }
 }
 
 // ── Palette drag-in (plan 084) ────────────────────────────────────────────
@@ -748,26 +748,15 @@ watch(
             <div v-else class="sub">{{ track.sub }}</div>
           </div>
           <span v-if="track.id.startsWith('scene:') && store" class="header-actions">
-            <span class="act-anchor" @keydown.escape.stop="closePicker(true)">
-              <button
-                class="btn-mini"
-                title="Add action to this scene"
-                :aria-expanded="pickerForScene === Number(track.id.slice(6))"
-                @click.stop="togglePicker(Number(track.id.slice(6)), $event)"
-              >
-                + act
-              </button>
-              <!-- Plan 083: the picker is anchored to the button, OUTSIDE
-                   .timeline-main, so the scrub pointer-capture guard (which
-                   only retargets .clip/button presses) never sees it. -->
-              <div v-if="pickerForScene === Number(track.id.slice(6))" class="act-popover">
-                <ActionPicker
-                  stacked
-                  @choose="(t) => onPickerChoose(Number(track.id.slice(6)), t)"
-                  @escape="closePicker(true)"
-                />
-              </div>
-            </span>
+            <!-- Plan 086: the popover became a modal (ActionDialog below) —
+                 no more right-anchored clipping. The button only opens it. -->
+            <button
+              class="btn-mini"
+              title="Add action to this scene"
+              @click.stop="openDialog(Number(track.id.slice(6)), $event)"
+            >
+              + act
+            </button>
             <button
               class="btn-mini danger"
               title="Delete this scene"
@@ -961,5 +950,13 @@ watch(
     >
       {{ retimeLabel(retimeDrag) }}
     </div>
+
+    <!-- Plan 086: the shared searchable action dialog (one mount per board;
+         the popover it replaces clipped off-viewport on wide headers). -->
+    <ActionDialog
+      :open="dialogOpen ? `Add action — scene ${dialogScene + 1}` : null"
+      @choose="onDialogChoose"
+      @close="onDialogClose"
+    />
   </div>
 </template>

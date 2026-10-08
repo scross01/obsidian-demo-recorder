@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ACTION_GROUPS, ACTION_FIELDS, defaultAction } from '../src/editor-schema.js';
 import { ACTION_ICONS } from '../editor/src/action-icons.js';
+import { filterGroups } from '../editor/src/picker-filter.js';
 import type { Action } from '../src/types.js';
 
 /**
@@ -39,6 +40,35 @@ describe('action picker derivation (plan 083)', () => {
     for (const t of allTypes) {
       const a = defaultAction(t);
       expect(a.type).toBe(t);
+    }
+  });
+});
+
+describe('action picker search filter (plan 086)', () => {
+  it('empty/null query shows every group and type unchanged', () => {
+    for (const q of ['', '   ', null]) {
+      const groups = filterGroups(q, ACTION_GROUPS);
+      expect(groups.map((g) => g.group)).toEqual(ACTION_GROUPS.map((g) => g.group));
+      expect(groups.flatMap((g) => g.types)).toEqual([...allTypes]);
+    }
+  });
+
+  it('substring match is case-insensitive on the type name', () => {
+    const groups = filterGroups('SCREE', ACTION_GROUPS);
+    const types = groups.flatMap((g) => g.types);
+    expect(types).toContain('screenshot');
+    expect(types.every((t) => t.toLowerCase().includes('scree'))).toBe(true);
+  });
+
+  it('groups with no matches are hidden', () => {
+    const groups = filterGroups('screenshot', ACTION_GROUPS);
+    expect(groups.map((g) => g.group)).toEqual(['Screenshots']);
+  });
+
+  it('every type remains reachable through some query (filter cannot strand a type)', () => {
+    for (const t of allTypes) {
+      const reachable = filterGroups(t, ACTION_GROUPS).flatMap((g) => g.types);
+      expect(reachable).toContain(t);
     }
   });
 });

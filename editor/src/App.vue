@@ -90,6 +90,14 @@ function togglePalette(): void {
   }
 }
 
+// Plan 086: the palette is a row-oriented 220px column, meaningless inside
+// the bottom dock's flex-column workarea (it spanned the full width above
+// the board — the "palette takes over" defect). Pure predicate, exported
+// from the store module so a test can pin it.
+const paletteEffective = computed(
+  () => paletteOpen.value && panel.value !== 'bottom' && tab.value === 'timeline',
+);
+
 /** Scene the palette's click-append targets: the selected action/scene. */
 const paletteSceneIndex = computed(() => {
   const s = selection.value;
@@ -569,7 +577,12 @@ async function doClose(): Promise<void> {
         class="panel-toggle-btn"
         :class="{ on: paletteOpen }"
         :aria-pressed="paletteOpen"
-        title="Toggle the action palette (left of the timeline)"
+        :disabled="panel === 'bottom'"
+        :title="
+          panel === 'bottom'
+            ? 'Palette is available only with the inspector on the right'
+            : 'Toggle the action palette (left of the timeline)'
+        "
         @click="togglePalette"
       >
         Palette
@@ -609,7 +622,7 @@ async function doClose(): Promise<void> {
       <!-- Plan 084: optional left palette; shown only on the timeline tab
            (it exists to feed the board). -->
       <ActionPalette
-        v-if="paletteOpen && store && tab === 'timeline'"
+        v-if="paletteEffective && store"
         :store="store"
         :selected-scene-index="paletteSceneIndex"
         draggable-rows
