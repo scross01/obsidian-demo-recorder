@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Sortable from 'sortablejs';
-import type { VideoScript } from '../../../src/types.js';
+import type { Action, VideoScript } from '../../../src/types.js';
+import { defaultAction } from '../../../src/editor-schema.js';
 import { buildTimeline, type Clip, type Track, timecode } from '../timeline';
 import { clipIcon } from '../action-icons';
 import { EditorStore, RETIME_TARGETS, type Selection } from '../store';
+import ActionPicker from './ActionPicker.vue';
 import MeasurementLane from './MeasurementLane.vue';
 import { PX_PER_SEC, tickStepSec, zoomFromWheel, type ActionMark, type Region } from '../regions';
 import {
@@ -403,18 +405,36 @@ watch(
 
 // ── Add / delete scenes and actions ───────────────────────────────────────
 
-async function addAction(sceneIndex: number): Promise<void> {
-  // Appends a default wait; retype it via the inspector (or use the scene
-  // selection's grouped picker there).
-  props.store?.insertAction(sceneIndex, props.model.scenes[sceneIndex].actions.length, {
-    type: 'wait',
-    ms: 500,
-  });
-  emit('selectScene', {
-    kind: 'action',
-    sceneIndex,
-    actionIndex: props.model.scenes[sceneIndex].actions.length - 1,
-  });
+// Plan 083 (decision in plan 082): `+ act` opens the shared action-type
+// picker instead of appending a hardcoded wait — the type list derives from
+// ACTION_GROUPS, so new action types appear here automatically.
+const pickerForScene = ref<number | null>(null);
+const pickerAnchor = ref<HTMLElement | null>(null);
+
+function togglePicker(sceneIndex: number, e: MouseEvent): void {
+  if (pickerForScene.value === sceneIndex) {
+    pickerForScene.value = null;
+    return;
+  }
+  pickerForScene.value = sceneIndex;
+  pickerAnchor.value = e.currentTarget as HTMLElement;
+}
+
+function onPickerChoose(sceneIndex: number, type: Action['type']): void {
+  if (!props.store) return;
+  const index = props.model.scenes[sceneIndex].actions.length;
+  props.store.insertAction(sceneIndex, index, defaultAction(type));
+  pickerForScene.value = null;
+  emit('selectScene', { kind: 'action', sceneIndex, actionIndex: index });
+}
+
+function closePicker(refocus: boolean): void {
+  const scene = pickerForScene.value;
+  pickerForScene.value = null;
+  if (refocus && scene !== null) {
+    // Escape closes without inserting; focus returns to the trigger button.
+    pickerAnchor.value?.focus();
+  }
 }
 
 function deleteScene(sceneIndex: number): void {
@@ -668,13 +688,26 @@ watch(
             <div v-else class="sub">{{ track.sub }}</div>
           </div>
           <span v-if="track.id.startsWith('scene:') && store" class="header-actions">
-            <button
-              class="btn-mini"
-              title="Add action to this scene"
-              @click.stop="addAction(Number(track.id.slice(6)))"
-            >
-              + act
-            </button>
+            <span class="act-anchor" @keydown.escape.stop="closePicker(true)">
+              <button
+                class="btn-mini"
+                title="Add action to this scene"
+                :aria-expanded="pickerForScene === Number(track.id.slice(6))"
+                @click.stop="togglePicker(Number(track.id.slice(6)), $event)"
+              >
+                + act
+              </button>
+              <!-- Plan 083: the picker is anchored to the button, OUTSIDE
+                   .timeline-main, so the scrub pointer-capture guard (which
+                   only retargets .clip/button presses) never sees it. -->
+              <div v-if="pickerForScene === Number(track.id.slice(6))" class="act-popover">
+                <ActionPicker
+                  stacked
+                  @choose="(t) => onPickerChoose(Number(track.id.slice(6)), t)"
+                  @escape="closePicker(true)"
+                />
+              </div>
+            </span>
             <button
               class="btn-mini danger"
               title="Delete this scene"

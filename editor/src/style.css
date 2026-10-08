@@ -1630,6 +1630,58 @@ input.raw-err {
   gap: 4px;
 }
 
+/* Plan 083: `+ act` opens the shared ActionPicker in a popover anchored to
+   the button. Same visual world as the inspector's .picker (well background,
+   hairline border, mono caps group titles), rows add the 13px Lucide glyph. */
+.act-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.act-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  width: 250px;
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 8px 10px;
+}
+
+.action-picker.stacked .picker-types {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+.action-picker .picker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  text-align: left;
+  width: auto;
+}
+
+.action-picker.stacked .picker-row {
+  width: 100%;
+}
+
+.action-picker .picker-row svg {
+  flex: 0 0 auto;
+}
+
+.action-picker .picker-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .vault-file {
   margin-bottom: 10px;
 }
