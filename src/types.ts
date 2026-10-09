@@ -146,6 +146,20 @@ export type Action =
        */
       theme?: string;
     }
+  | {
+      /**
+       * Enable or disable a staged community plugin mid-run (plan 096).
+       * The plugin must already be staged by `setup.plugins` (plan 095);
+       * this action flips it at run time — e.g. demo a vault without the
+       * plugin, then switch it on. Enable uses Obsidian's own load path
+       * (the 1.13 localStorage gate + `loadPlugin`); disable unloads it.
+       */
+      type: 'toggle-plugin';
+      /** Community plugin id or name, matched case-insensitively against staged plugins. */
+      plugin: string;
+      /** `true` loads+enables the plugin; `false` unloads+disables it. */
+      enabled: boolean;
+    }
   | { type: 'focus-sidebar'; side?: 'left' | 'right' }
   | { type: 'open-panel'; panel: string }
   | { type: 'open-and-focus'; name: string }

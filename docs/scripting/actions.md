@@ -414,6 +414,22 @@ reference) — an uninstalled name fails the run with a plain message.
 
 ---
 
+### toggle-plugin
+
+Enable or disable a staged community plugin mid-run. The plugin must be
+staged by `setup.plugins` (community id/name, or a local `{ id, sourceDir }`
+build); the id or display name matches case-insensitively against what is
+staged. The loaded set is verified — an un-staged plugin or a toggle that
+never lands fails the run.
+
+```typescript
+setup: { plugins: [{ id: 'dataview', enabled: false }] },
+// … demo the plain vault …
+{ type: 'toggle-plugin', plugin: 'dataview', enabled: true },
+```
+
+---
+
 ### focus-sidebar
 
 Focus the left or right sidebar.

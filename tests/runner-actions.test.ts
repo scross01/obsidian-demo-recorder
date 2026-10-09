@@ -550,6 +550,144 @@ describe('SceneRunner', () => {
     });
   });
 
+  // ── plan 096: `toggle-plugin` — enable/disable a staged plugin ────────────
+  // Probe-verified 2026-10-09: app.plugins.manifests lists staged-but-disabled
+  // plugins on this build, so resolution is manifests ∪ loaded. Enable uses
+  // the plan-036-proven gate+loadPlugin path; the poll watches the LOADED set.
+  describe('toggle-plugin (plan 096)', () => {
+    /** Mock page: call 1 = resolve (key or null), call 2 = load/unload,
+     *  call 3+ = loaded poll. `executeResolve` runs the real body instead. */
+    function togglePage(opts: {
+      resolved: string | null;
+      loaded?: boolean;
+      executeResolve?: boolean;
+    }) {
+      const p = mockPage();
+      let call = 0;
+      p.evaluate = vi.fn(async (fn: unknown, arg: unknown) => {
+        call++;
+        if (call === 1) {
+          return opts.executeResolve ? (fn as (a: unknown) => unknown)(arg) : opts.resolved;
+        }
+        if (call === 2) return undefined;
+        return opts.loaded ?? false;
+      });
+      return p;
+    }
+
+    async function runnerForToggle(p: ReturnType<typeof mockPage>) {
+      const { SceneRunner } = await import('../src/runner.js');
+      return new SceneRunner(p as unknown as Page, { showOverlays: false });
+    }
+
+    it('enable: staged → sets the localStorage gate and awaits loadPlugin', async () => {
+      const loadPlugin = vi.fn().mockResolvedValue(undefined);
+      const setItem = vi.fn();
+      vi.stubGlobal('window', { app: { appId: 'test-app', plugins: { loadPlugin } } });
+      vi.stubGlobal('localStorage', { setItem });
+      const p = togglePage({ resolved: 'dataview', loaded: true });
+      try {
+        const r = await runnerForToggle(p);
+        await expect(
+          r.runAction({ type: 'toggle-plugin', plugin: 'dataview', enabled: true }),
+        ).resolves.toBeUndefined();
+        // Execute the real act body against the stub — the gate + loadPlugin
+        // path is the plan-036-proven one, not enablePluginAndSave.
+        const act = p.evaluate.mock.calls[1] as [(a: unknown) => unknown, unknown];
+        await act[0](act[1]);
+        expect(setItem).toHaveBeenCalledWith('enable-plugin-test-app', 'true');
+        expect(loadPlugin).toHaveBeenCalledWith('dataview');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('disable: loaded → awaits disablePlugin; poll returns once absent', async () => {
+      const disablePlugin = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('window', { app: { plugins: { disablePlugin } } });
+      const p = togglePage({ resolved: 'dataview', loaded: false });
+      try {
+        const r = await runnerForToggle(p);
+        await expect(
+          r.runAction({ type: 'toggle-plugin', plugin: 'dataview', enabled: false }),
+        ).resolves.toBeUndefined();
+        const act = p.evaluate.mock.calls[1] as [(a: unknown) => unknown, unknown];
+        await act[0](act[1]);
+        expect(disablePlugin).toHaveBeenCalledWith('dataview');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('un-staged plugin → rejects with is not staged in this vault', async () => {
+      const p = togglePage({ resolved: null });
+      const r = await runnerForToggle(p);
+      await expect(
+        r.runAction({ type: 'toggle-plugin', plugin: 'ghost', enabled: true }),
+      ).rejects.toThrow(/"ghost" is not staged in this vault/);
+      // Only the resolve ran — no act, no poll.
+      expect(p.evaluate.mock.calls).toHaveLength(1);
+    });
+
+    it('resolution is case-insensitive (DataView → dataview, real body)', async () => {
+      vi.stubGlobal('window', {
+        app: { plugins: { manifests: { dataview: {} }, plugins: {} } },
+      });
+      const p = togglePage({ resolved: 'dataview', executeResolve: true, loaded: true });
+      try {
+        const r = await runnerForToggle(p);
+        // runAction executes the REAL resolve body against the stub: the ci
+        // match on manifests resolves 'DataView' → 'dataview' and the action
+        // completes (poll sees it loaded).
+        await expect(
+          r.runAction({ type: 'toggle-plugin', plugin: 'DataView', enabled: true }),
+        ).resolves.toBeUndefined();
+        // Re-execute the captured body for the remaining resolution paths.
+        const resolve = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        expect(await resolve[0]('DataView')).toBe('dataview');
+        // Loaded-only fallback: a plugin whose manifest is absent still
+        // resolves from the loaded set.
+        vi.stubGlobal('window', {
+          app: { plugins: { manifests: {}, plugins: { canvas: {} } } },
+        });
+        expect(await resolve[0]('canvas')).toBe('canvas');
+        // Staged nowhere → null (the guard turns that into the loud error).
+        vi.stubGlobal('window', { app: { plugins: { manifests: {}, plugins: {} } } });
+        expect(await resolve[0]('ghost')).toBe(null);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('a build without app.plugins → rejects naming the missing API', async () => {
+      vi.stubGlobal('window', { app: {} });
+      const p = togglePage({ resolved: null, executeResolve: true });
+      try {
+        const r = await runnerForToggle(p);
+        // The real resolve body runs inside runAction and throws loudly.
+        await expect(
+          r.runAction({ type: 'toggle-plugin', plugin: 'dataview', enabled: true }),
+        ).rejects.toThrow('exposes no app.plugins');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('the loaded set never changes → rejects naming the plugin and the gate', async () => {
+      vi.stubGlobal('window', { app: { appId: 'a', plugins: { loadPlugin: vi.fn() } } });
+      vi.stubGlobal('localStorage', { setItem: vi.fn() });
+      const p = togglePage({ resolved: 'dataview', loaded: false });
+      try {
+        const r = await runnerForToggle(p);
+        await expect(
+          r.runAction({ type: 'toggle-plugin', plugin: 'dataview', enabled: true }),
+        ).rejects.toThrow(/"dataview" did not load within 5s/);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it('focus-sidebar right → expands when collapsed, collapses when expanded', async () => {
     await runner.runAction({ type: 'focus-sidebar', side: 'right' });
     const { fn, arg } = await lastEvaluate();

@@ -51,6 +51,7 @@ export const ACTION_SUMMARY: Record<Action['type'], (action: any) => string> = {
   'toggle-view': (action) => `toggle-view${action.mode ? ` → ${action.mode}` : ''}`,
   // plan 085: mode is optional when `theme` names an installed CSS theme.
   theme: (action) => (action.theme ? `theme → ${action.theme}` : `theme → ${action.mode}`),
+  'toggle-plugin': (action) => `toggle-plugin ${action.plugin} → ${action.enabled ? 'on' : 'off'}`,
   'focus-sidebar': (action) => `focus-sidebar ${action.side ?? 'left'}`,
   'open-panel': (action) => `open-panel ${action.panel}`,
   'open-and-focus': (action) => `open-and-focus "${action.name}"`,
@@ -99,6 +100,7 @@ export const ACTION_DESCRIPTIONS: Record<Action['type'], string> = {
   'open-switcher': 'Open the quick switcher (Control/Cmd+O).',
   'toggle-view': 'Toggle the active pane between source and reading (preview) mode.',
   theme: 'Flip the base theme light/dark and/or switch to an installed CSS theme.',
+  'toggle-plugin': 'Enable or disable a staged community plugin mid-run.',
   'focus-sidebar': 'Move keyboard focus into the left or right sidebar.',
   'open-panel': 'Open a sidebar panel by view type (backlinks, outline, tags, ...).',
   'open-and-focus': 'Open a file and focus its editor — the composite of open-file + focus-editor.',

@@ -839,6 +839,10 @@ export class SceneRunner {
         await this.switchTheme(action);
         break;
 
+      case 'toggle-plugin':
+        await this.togglePlugin(action);
+        break;
+
       case 'focus-sidebar':
         await this.page.evaluate((side: string) => {
           const app = (window as any).app;
@@ -1108,6 +1112,93 @@ export class SceneRunner {
     }
     throw new Error(
       `theme "${name}": Obsidian did not switch (cssTheme still "${current || 'unset'}") — app.customCss.setTheme("${resolvedKey}") was accepted but had no effect on this vault`,
+    );
+  }
+
+  /**
+   * Enable/disable a staged community plugin (plan 096, probe-verified
+   * 2026-10-09: `app.plugins.manifests` lists staged-but-disabled plugins on
+   * this build — manifests ∪ loaded is the resolution set).
+   *
+   * Same guard/act/verify shape as switchCssTheme: resolve loudly first
+   * (an un-staged plugin is a setup error, not a runtime surprise), act
+   * through Obsidian's own load/unload path, then poll-verify the LOADED set.
+   * Invariant 2: every helper is declared inside its evaluate body.
+   */
+  private async togglePlugin(action: { plugin: string; enabled: boolean }): Promise<void> {
+    const resolved = await this.page.evaluate((input: string) => {
+      const app = (
+        window as {
+          app?: {
+            plugins?: {
+              manifests?: Record<string, unknown>;
+              plugins?: Record<string, unknown>;
+            };
+          };
+        }
+      ).app;
+      if (!app?.plugins) {
+        throw new Error(
+          `toggle-plugin "${input}": this Obsidian build exposes no app.plugins — plugin toggling needs a build with the plugins API (check the installed version)`,
+        );
+      }
+      const keys = new Set([
+        ...Object.keys(app.plugins.manifests ?? {}),
+        ...Object.keys(app.plugins.plugins ?? {}),
+      ]);
+      const q = input.trim().toLowerCase();
+      return [...keys].find((k) => k.toLowerCase() === q) ?? null;
+    }, action.plugin);
+    if (!resolved) {
+      throw new Error(
+        `toggle-plugin: plugin "${action.plugin}" is not staged in this vault — add it to setup.plugins (plan 095 stages plugins at vault setup; strings install from the community index, { id, sourceDir } copies a local build)`,
+      );
+    }
+
+    if (action.enabled) {
+      // Plan-036 proven path: the localStorage gate decides whether
+      // loadPlugin actually loads; enablePluginAndSave resolves without
+      // loading on the affected 1.13+ builds, so it is never the only step.
+      await this.page.evaluate(async (id: string) => {
+        const app = (
+          window as {
+            app?: {
+              appId?: string;
+              plugins?: { loadPlugin?: (p: string) => Promise<unknown> };
+            };
+          }
+        ).app!;
+        localStorage.setItem('enable-plugin-' + app.appId, 'true');
+        // Await but do NOT return the loadPlugin result — it resolves to the
+        // plugin instance, which Playwright cannot serialize.
+        await app.plugins?.loadPlugin?.(id);
+      }, resolved);
+    } else {
+      await this.page.evaluate(async (id: string) => {
+        const app = (
+          window as {
+            app?: { plugins?: { disablePlugin?: (p: string) => Promise<unknown> } };
+          }
+        ).app;
+        // Await-only for the same serialization reason as loadPlugin above.
+        await app?.plugins?.disablePlugin?.(id);
+      }, resolved);
+    }
+
+    // Poll-verify the LOADED set (same verified-flip contract as switchTheme).
+    const deadline = Date.now() + 5_000;
+    for (let attempt = 0; attempt < 200 && Date.now() < deadline; attempt++) {
+      const loaded = await this.page.evaluate(
+        (id: string) =>
+          !!(window as { app?: { plugins?: { plugins?: Record<string, unknown> } } }).app?.plugins
+            ?.plugins?.[id],
+        resolved,
+      );
+      if (loaded === action.enabled) return;
+      await this.page.waitForTimeout(25);
+    }
+    throw new Error(
+      `toggle-plugin: plugin "${resolved}" did not ${action.enabled ? 'load' : 'unload'} within 5s — Obsidian accepted the call but the loaded set never changed (see docs/troubleshooting.md for the 1.13 enable-plugin gate)`,
     );
   }
 

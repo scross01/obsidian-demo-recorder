@@ -530,6 +530,44 @@ follows whatever the theme actually renders.
 
 ---
 
+### `toggle-plugin`
+
+Enable or disable a **staged** community plugin during a run — e.g. demo a
+plain vault, then switch Dataview on mid-narration.
+
+```typescript
+{ type: 'toggle-plugin', plugin: string, enabled: boolean }
+```
+
+| Parameter | Type | Default | Required | Description |
+|-----------|------|---------|----------|-------------|
+| `plugin` | string | — | ✓ | Staged plugin id **or display name** (matched case-insensitively) |
+| `enabled` | boolean | — | ✓ | `true` loads + enables; `false` unloads + disables |
+
+The plugin must already be staged by [`setup.plugins`](/vault/plugins) —
+vault setup installs community plugins from their GitHub releases before
+Obsidian launches, so by the time the run starts the plugin exists in the
+vault (possibly disabled via `{ id, enabled: false }`). This action flips it
+at run time:
+
+- **enable** uses Obsidian's own load path (the 1.13 localStorage
+  enable-gate + `loadPlugin`)
+- **disable** unloads the plugin through `disablePlugin`
+- the loaded set is **poll-verified** — the run fails rather than recording
+  an action that silently did nothing
+
+An un-staged plugin fails loud before any toggle attempt, naming
+`setup.plugins` as the fix.
+
+```typescript
+setup: { plugins: [{ id: 'dataview', enabled: false }] },
+// … demo the plain vault …
+{ type: 'toggle-plugin', plugin: 'dataview', enabled: true },
+// … narrate what appeared …
+```
+
+---
+
 ### `focus-sidebar`
 
 Focus a sidebar panel.

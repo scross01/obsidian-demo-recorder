@@ -294,6 +294,14 @@ function commitField(field: FieldSpec, raw: string): void {
     return;
   }
 
+  // plan 096: checkbox fields commit 'true'/'false' strings from the change
+  // event — normalize to a real boolean (validation rejects non-booleans).
+  if (field.kind === 'boolean') {
+    applyValue(field, raw === 'true');
+    delete fieldErrors.value[errKey];
+    return;
+  }
+
   if (field.kind === 'select') {
     if (raw === '') {
       if (field.optional) applyValue(field, undefined);
@@ -331,6 +339,12 @@ function controlKind(field: FieldSpec): string {
 const configuredThemeNames = computed(() => {
   void props.version;
   return props.store?.configuredThemeNames() ?? [];
+});
+
+// Plan 096: toggle-plugin's dropdown — the setup.plugins entries.
+const configuredPluginNames = computed(() => {
+  void props.version;
+  return props.store?.configuredPluginNames() ?? [];
 });
 
 // Plan 089: static per-field suggestion lists, keyed by the same composite
@@ -456,6 +470,10 @@ function setupValueJson(key: string): string {
     <!-- Plan 087: suggestions for dynamicOptions fields (theme names) -->
     <datalist id="configured-themes">
       <option v-for="name in configuredThemeNames" :key="name" :value="name" />
+    </datalist>
+    <!-- Plan 096: staged plugin ids/names (toggle-plugin) -->
+    <datalist id="configured-plugins">
+      <option v-for="name in configuredPluginNames" :key="name" :value="name" />
     </datalist>
     <!-- Plan 089: per-field static suggestions (press keys, panel names);
          keyed by field key — key/panel are unique among suggested fields. -->
@@ -595,6 +613,24 @@ function setupValueJson(key: string): string {
               @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
             />
 
+            <!-- Plan 096: boolean fields render as the Vault tab's checkbox
+                 pattern (.plugin-toggle — checkbox + state text, no new CSS). -->
+            <label
+              v-else-if="entry.field.kind === 'boolean'"
+              class="plugin-toggle"
+              :for="`fld-${entry.prefix}-${entry.field.key}`"
+            >
+              <input
+                :id="`fld-${entry.prefix}-${entry.field.key}`"
+                type="checkbox"
+                :checked="entry.value === true"
+                @change="
+                  commitField(entry.field, String(($event.target as HTMLInputElement).checked))
+                "
+              />
+              {{ entry.value === true ? 'enabled' : 'disabled' }}
+            </label>
+
             <!-- Plan 087/089: suggested-value inputs — a plain text input
                  with an attached datalist. Free-typing stays valid; the list
                  only helps. -->
@@ -610,6 +646,22 @@ function setupValueJson(key: string): string {
               <p v-if="configuredThemeNames.length === 0" class="field-help">
                 No themes configured — add one on the Vault tab, or type the name of a theme
                 installed outside setup.
+              </p>
+            </template>
+
+            <!-- Plan 096: same datalist pattern, sourced from setup.plugins. -->
+            <template v-else-if="entry.field.dynamicOptions === 'configuredPlugins'">
+              <input
+                :id="`fld-${entry.prefix}-${entry.field.key}`"
+                type="text"
+                list="configured-plugins"
+                :class="{ 'raw-err': entry.error }"
+                :value="entry.value === undefined ? '' : String(entry.value)"
+                @change="commitField(entry.field, ($event.target as HTMLInputElement).value)"
+              />
+              <p v-if="configuredPluginNames.length === 0" class="field-help">
+                No plugins staged — add one on the Vault tab, or type the id of a plugin staged
+                outside setup.
               </p>
             </template>
 

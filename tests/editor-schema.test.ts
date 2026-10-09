@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   ACTION_FIELDS,
   ACTION_ENUM_OPTIONS,
+  ACTION_GROUPS,
   SCENE_FIELDS,
   SCRIPT_META_FIELDS,
   defaultAction,
@@ -68,6 +69,7 @@ const ACTION_TYPE_KEYS: ActionKeys = {
   'open-switcher': ['type'],
   'toggle-view': ['type', 'mode'],
   theme: ['type', 'mode', 'theme'],
+  'toggle-plugin': ['type', 'plugin', 'enabled'],
   'focus-sidebar': ['type', 'side'],
   'open-panel': ['type', 'panel'],
   'open-and-focus': ['type', 'name'],
@@ -235,6 +237,34 @@ describe('editor schema (plan 035)', () => {
     });
     expect(errors.some((e) => e.includes('ms'))).toBe(true);
     expect(errors.some((e) => e.includes('unknown action type'))).toBe(true);
+  });
+
+  // ── plan 096: toggle-plugin ─────────────────────────────────────────────────
+  it('plan 096: defaultAction(toggle-plugin) → { plugin: "", enabled: true }', () => {
+    const action = defaultAction('toggle-plugin');
+    expect(action).toEqual({ type: 'toggle-plugin', plugin: '', enabled: true });
+  });
+
+  it('plan 096: validation rejects a missing enabled and a missing plugin', () => {
+    const errors = validateScriptModel({
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 100,
+      height: 100,
+      fps: 30,
+      scenes: [
+        { id: 's', name: 'S', actions: [{ type: 'toggle-plugin', plugin: 'dataview' } as never] },
+      ],
+    });
+    expect(errors.some((e) => e.includes('enabled'))).toBe(true);
+  });
+
+  it('plan 096: toggle-plugin sits in the Obsidian group after theme', () => {
+    const obsidian = ACTION_GROUPS.find((g) => g.group === 'Obsidian');
+    expect(obsidian?.types).toContain('toggle-plugin');
+    const types = obsidian?.types ?? [];
+    expect(types.indexOf('toggle-plugin')).toBe(types.indexOf('theme') + 1);
   });
 
   // plan 085: both `theme` fields are optional, but the action must do

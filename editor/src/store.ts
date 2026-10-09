@@ -378,6 +378,16 @@ export class EditorStore {
     return this.themeEntries().map((t) => (typeof t === 'string' ? t : t.name));
   }
 
+  /** Plugin names for the toggle-plugin action's dropdown (plan 096): object
+   *  entries' ids plus bare community strings — a string stages an enabled
+   *  plugin under its resolved id, and the id is what the action matches at
+   *  runtime, so object ids are listed verbatim. */
+  configuredPluginNames(): string[] {
+    const plugins = (this.model.setup as Record<string, unknown> | undefined)?.plugins as
+      Array<string | { id: string }> | undefined;
+    return (plugins ?? []).map((p) => (typeof p === 'string' ? p : p.id));
+  }
+
   addThemeEntry(entry: string | { name: string; sourceDir: string }): void {
     const setup = (this.model.setup ??= {}) as Record<string, unknown>;
     const themes = (setup.themes ??= []) as Array<string | { name: string; sourceDir: string }>;

@@ -37,8 +37,10 @@ export interface FieldSpec {
   /** Plan 087: the field's suggestions come from live editor state, not a
    *  static list — 'configuredThemes' renders a dropdown of
    *  `store.configuredThemeNames()` with a manual-typing fallback (themes can
-   *  also be installed outside setup, so validation stays a plain string). */
-  dynamicOptions?: 'configuredThemes';
+   *  also be installed outside setup, so validation stays a plain string).
+   *  Plan 096: 'configuredPlugins' renders `store.configuredPluginNames()` —
+   *  the `setup.plugins` entries (strings and object ids), same fallback. */
+  dynamicOptions?: 'configuredThemes' | 'configuredPlugins';
   /** Plan 089: static suggestions rendered as a datalist on the text input —
    *  guidance, not validation (unlike `select`'s `options`). */
   suggestedOptions?: readonly string[];
@@ -376,6 +378,16 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       help: 'Installed theme name (setup.themes installs one). Switches via app.customCss.setTheme.',
     },
   ],
+  'toggle-plugin': [
+    {
+      key: 'plugin',
+      label: 'Plugin',
+      kind: 'string',
+      dynamicOptions: 'configuredPlugins',
+      help: 'Staged community plugin (setup.plugins) — id or name. Enable loads it; disable unloads it.',
+    },
+    { key: 'enabled', label: 'Enabled', kind: 'boolean' },
+  ],
   'focus-sidebar': [
     {
       key: 'side',
@@ -524,6 +536,7 @@ export const ACTION_GROUPS: ReadonlyArray<{ group: string; types: readonly Actio
       'open-switcher',
       'toggle-view',
       'theme',
+      'toggle-plugin',
       'focus-sidebar',
       'open-panel',
     ],
@@ -554,6 +567,9 @@ export function defaultAction(type: Action['type']): Action {
         break;
       case 'raw':
         action[field.key] = type === 'drag' ? '' : { x: 0, y: 0 };
+        break;
+      case 'boolean':
+        action[field.key] = true;
         break;
       default:
         action[field.key] = '';

@@ -327,6 +327,16 @@ describe('themes (plan 087)', () => {
     expect(validateScriptModel(s.model)).toEqual([]);
   });
 
+  it('plan 096: configuredPluginNames mixes strings and object ids; empty when absent', () => {
+    const s = store();
+    expect(s.configuredPluginNames()).toEqual([]); // setup.plugins absent
+    s.patchSetup({
+      plugins: ['dataview', { id: 'obsidian-charts', sourceDir: './build', enabled: false }],
+    });
+    expect(s.configuredPluginNames()).toEqual(['dataview', 'obsidian-charts']);
+    expect(validateScriptModel(s.model)).toEqual([]);
+  });
+
   it('patchThemeEntry edits object entries and refuses strings', () => {
     const s = store();
     s.addThemeEntry('bare');
