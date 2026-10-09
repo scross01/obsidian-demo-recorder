@@ -117,6 +117,12 @@ export interface ExitEvent {
 
 export type RunEvent = LogEvent | ExitEvent;
 
+/** Raw community-index courier result (plan 097): entries are the index's
+ *  own objects — the client extracts ids/names, the server never reshapes. */
+export type CommunityIndexResult =
+  | { ok: true; entries: Array<Record<string, unknown>>; fetchedAt: number }
+  | { ok: false; error: string };
+
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} → ${res.status}`);
@@ -159,6 +165,21 @@ export const api = {
   /** GET /api/source (plan 092): the raw script file + its If-Match hash. */
   source: (): Promise<{ source: string; hash: string }> =>
     getJson<{ source: string; hash: string }>('/api/source'),
+
+  /**
+   * GET /api/community-index (plan 097): Obsidian's curated plugin/theme
+   * index, cached server-side. NEVER THROWS on upstream failure — the
+   * endpoint answers 502 with `{ ok: false, error }` and the caller
+   * degrades ("added — unverified"), per the Vault tab's design decision 2.
+   */
+  communityIndex: async (kind: 'plugins' | 'themes'): Promise<CommunityIndexResult> => {
+    try {
+      const res = await fetch(`/api/community-index?kind=${kind}`);
+      return (await res.json()) as CommunityIndexResult;
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  },
 
   /**
    * POST /api/source (plan 092): apply an edited script source. Same ApiError

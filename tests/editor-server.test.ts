@@ -1,11 +1,15 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
-import { startEditorServer, type EditorServer } from '../src/commands/editor.js';
+import {
+  startEditorServer,
+  clearCommunityIndexCache,
+  type EditorServer,
+} from '../src/commands/editor.js';
 import type { VideoScript } from '../src/types.js';
 
 /**
@@ -155,6 +159,100 @@ describe('editor server (plan 034)', () => {
     const body = await (await fetch(`${base(s)}/api/summary`)).json();
     expect(body.node).toBe(process.version);
     expect('obsidian' in body && 'ffmpeg' in body).toBe(true);
+  });
+
+  // ── plan 097: community-index courier (Vault tab add-time validation) ──
+  describe('GET /api/community-index (plan 097)', () => {
+    const realFetch = globalThis.fetch;
+
+    /** Pass loopback through; intercept ONLY the GitHub index fetches. */
+    function stubIndexFetch(
+      impl: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>,
+    ) {
+      const calls: string[] = [];
+      vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('127.0.0.1') || url.includes('localhost'))
+          return realFetch(input as never);
+        calls.push(url);
+        return impl(url);
+      });
+      return calls;
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      clearCommunityIndexCache();
+    });
+
+    it('success: ok + raw entries + fetchedAt; second request is a cache hit', async () => {
+      const fx = makeFixture();
+      const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+      const calls = stubIndexFetch(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'dataview', name: 'Dataview', repo: 'a/b' }],
+      }));
+
+      const first = await (await fetch(`${base(s)}/api/community-index?kind=plugins`)).json();
+      expect(first.ok).toBe(true);
+      expect(first.entries).toEqual([{ id: 'dataview', name: 'Dataview', repo: 'a/b' }]);
+      expect(first.fetchedAt).toBeTypeOf('number');
+      expect(calls).toHaveLength(1);
+
+      // Cache hit: no second upstream fetch, same entries.
+      const second = await (await fetch(`${base(s)}/api/community-index?kind=plugins`)).json();
+      expect(second.ok).toBe(true);
+      expect(second.entries).toEqual(first.entries);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('kinds cache independently (plugins hit does not satisfy themes)', async () => {
+      const fx = makeFixture();
+      const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+      const calls = stubIndexFetch(async (url) => ({
+        ok: true,
+        status: 200,
+        json: async () => (url.includes('css-themes') ? [{ name: 'Minimal' }] : [{ id: 'p' }]),
+      }));
+
+      const p = await (await fetch(`${base(s)}/api/community-index?kind=plugins`)).json();
+      const t = await (await fetch(`${base(s)}/api/community-index?kind=themes`)).json();
+      expect(p.entries).toEqual([{ id: 'p' }]);
+      expect(t.entries).toEqual([{ name: 'Minimal' }]);
+      expect(calls).toHaveLength(2);
+    });
+
+    it('invalid kind → 400 (no fetch)', async () => {
+      const fx = makeFixture();
+      const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+      const calls = stubIndexFetch(async () => {
+        throw new Error('should not fetch');
+      });
+      const res = await fetch(`${base(s)}/api/community-index?kind=nope`);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('kind');
+      expect(calls).toHaveLength(0);
+    });
+
+    it('upstream failure → 502 with ok:false + reason (client degrades)', async () => {
+      const fx = makeFixture();
+      const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+      stubIndexFetch(async () => ({ ok: false, status: 404, json: async () => ({}) }));
+      const res = await fetch(`${base(s)}/api/community-index?kind=plugins`);
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body.ok).toBe(false);
+      expect(body.error).toContain('unreachable');
+    });
+
+    it('non-array upstream payload → 502 (not cached as valid)', async () => {
+      const fx = makeFixture();
+      const s = await start({ cwd: fx.root, editorDistDir: fx.root });
+      stubIndexFetch(async () => ({ ok: true, status: 200, json: async () => ({ not: 'array' }) }));
+      const res = await fetch(`${base(s)}/api/community-index?kind=themes`);
+      expect(res.status).toBe(502);
+    });
   });
 
   it('GET /api/runs lists fixture manifests (script-loaded and script-less)', async () => {

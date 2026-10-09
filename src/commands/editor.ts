@@ -42,6 +42,27 @@ export const DEFAULT_PORT = 9345;
 const JSON_BODY_LIMIT = 1024 * 1024; // 1 MB
 const RECENTS_LIMIT = 10;
 
+// ── Community index courier (plan 097) ────────────────────────────────
+// GET /api/community-index caches Obsidian's curated indexes for the Vault
+// tab's add-time validation. The server is a DUMB COURIER (fetch + cache):
+// id-or-name resolution policy lives in the recorder (src/vault.ts) and the
+// client keeps only a thin add-time check, so client and recorder cannot
+// drift. 10-minute TTL; failures surface as 502 and the client degrades.
+const COMMUNITY_INDEX_URLS: Record<'plugins' | 'themes', string> = {
+  plugins:
+    'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json',
+  themes:
+    'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-css-themes.json',
+};
+const COMMUNITY_INDEX_TTL_MS = 10 * 60 * 1000;
+const communityIndexCache = new Map<string, { fetchedAt: number; entries: unknown[] }>();
+
+/** Test hook: drop the cached indexes (each server instance shares the
+ *  module-level cache, so suites must reset it between assertions). */
+export function clearCommunityIndexCache(): void {
+  communityIndexCache.clear();
+}
+
 export interface EditorScriptInfo {
   model: VideoScript;
   lossy: boolean;
@@ -669,6 +690,41 @@ export async function startEditorServer(options: EditorServerOptions = {}): Prom
         obsidian: findObsidian(),
         ffmpeg: findFfmpegVersion(),
       });
+      return;
+    }
+
+    // ── GET /api/community-index?kind=plugins|themes (plan 097) ────────
+    // Courier for Obsidian's curated indexes: raw entries + fetchedAt,
+    // cached 10 min. The Vault tab validates add-time input against it and
+    // degrades to "unverified" on failure — a 502 is a normal answer here.
+    if (req.method === 'GET' && url.pathname === '/api/community-index') {
+      const kind = url.searchParams.get('kind');
+      if (kind !== 'plugins' && kind !== 'themes') {
+        sendJson(res, 400, { error: 'kind must be "plugins" or "themes"' });
+        return;
+      }
+      const cached = communityIndexCache.get(kind);
+      if (cached && Date.now() - cached.fetchedAt < COMMUNITY_INDEX_TTL_MS) {
+        sendJson(res, 200, { ok: true, entries: cached.entries, fetchedAt: cached.fetchedAt });
+        return;
+      }
+      try {
+        const res_ = await fetch(COMMUNITY_INDEX_URLS[kind], {
+          signal: AbortSignal.timeout(15_000),
+          headers: { 'User-Agent': 'obsidian-demo-recorder' },
+        });
+        if (!res_.ok) throw new Error(`index fetch → HTTP ${res_.status}`);
+        const entries = (await res_.json()) as unknown;
+        if (!Array.isArray(entries)) throw new Error('index is not an array');
+        const fetchedAt = Date.now();
+        communityIndexCache.set(kind, { fetchedAt, entries });
+        sendJson(res, 200, { ok: true, entries, fetchedAt });
+      } catch (err) {
+        sendJson(res, 502, {
+          ok: false,
+          error: `community ${kind} index unreachable: ${(err as Error).message}`,
+        });
+      }
       return;
     }
 

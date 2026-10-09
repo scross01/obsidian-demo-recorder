@@ -2359,3 +2359,9 @@ button.entry:hover .name {
 .plugin-add-msg .mono {
   color: var(--ink);
 }
+
+/* Plan 097: add-time validation refusal (bad community id/name) — the
+   audited --error token, same as the save-blocking errors above. */
+.plugin-add-msg.err {
+  color: var(--error);
+}

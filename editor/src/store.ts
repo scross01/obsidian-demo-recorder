@@ -420,6 +420,87 @@ export class EditorStore {
     this.touch();
   }
 
+  // ── Community plugins (plan 097) ───────────────────────────────
+
+  /** Plugin entries live at `setup.plugins` (plan 095): community-install
+   *  strings (id or name) or local `{ id, sourceDir?, enabled? }` objects. */
+  pluginEntries(): Array<string | { id: string; sourceDir?: string; enabled?: boolean }> {
+    const plugins = (this.model.setup as Record<string, unknown> | undefined)?.plugins as
+      Array<string | { id: string; sourceDir?: string; enabled?: boolean }> | undefined;
+    return plugins ?? [];
+  }
+
+  addPluginEntry(entry: string | { id: string; sourceDir?: string; enabled?: boolean }): void {
+    const setup = (this.model.setup ??= {}) as Record<string, unknown>;
+    const plugins = (setup.plugins ??= []) as Array<
+      string | { id: string; sourceDir?: string; enabled?: boolean }
+    >;
+    plugins.push(entry);
+    this.touch();
+  }
+
+  /** Patch an object entry. Patching `enabled` on a STRING entry promotes it
+   *  to `{ id, enabled }` first (design decision 4: a bare string always
+   *  means "install enabled", so flipping it must materialize the object). */
+  patchPluginEntry(
+    index: number,
+    patch: Partial<{ id: string; sourceDir: string; enabled: boolean }>,
+  ): void {
+    type PluginEntry = { id: string; sourceDir?: string; enabled?: boolean };
+    const applyPatch = (entry: PluginEntry, p: typeof patch): void => {
+      for (const [key, value] of Object.entries(p)) {
+        if (value === undefined) delete (entry as Record<string, unknown>)[key];
+        else (entry as Record<string, unknown>)[key] = value;
+      }
+    };
+    const plugins = this.pluginEntries();
+    const current = plugins[index];
+    if (!current) return;
+    if (typeof current === 'string') {
+      if (patch.enabled === undefined) return; // strings stay strings until enabled is patched
+      const { enabled, ...rest } = patch;
+      const promoted: PluginEntry = { id: current, enabled };
+      applyPatch(promoted, rest); // the rest of the patch lands on the new object
+      const arr = ((this.model.setup ??= {}) as Record<string, unknown>).plugins as PluginEntry[];
+      arr[index] = promoted;
+    } else {
+      applyPatch(current, patch);
+    }
+    this.touch();
+  }
+
+  removePluginEntry(index: number): void {
+    const setup = this.model.setup as Record<string, unknown> | undefined;
+    const plugins = setup?.plugins as Array<unknown> | undefined;
+    if (!plugins || !plugins[index]) return;
+    plugins.splice(index, 1);
+    if (plugins.length === 0) {
+      delete setup!.plugins;
+      // Byte-stable saves (same rule as removeThemeEntry).
+      if (setup && Object.keys(setup).length === 0) delete this.model.setup;
+    }
+    this.touch();
+  }
+
+  /** Write a scalar `setup.settings` key (plan 097, default-theme picker):
+   *  `undefined` (or '') deletes the key, then prunes empty `settings`/`setup`
+   *  objects so saves stay byte-stable — no `settings: {}` litter. */
+  patchSetupSetting(key: 'theme', value: string | undefined): void {
+    const setup = (this.model.setup ??= {}) as Record<string, unknown>;
+    if (value === undefined || value === '') {
+      const settings = setup.settings as Record<string, unknown> | undefined;
+      if (settings) {
+        delete settings[key];
+        if (Object.keys(settings).length === 0) delete setup.settings;
+      }
+    } else {
+      ((setup.settings ??= {}) as Record<string, unknown>)[key] = value;
+    }
+    // add-created setup must not outlive its purpose (byte-stable saves).
+    if (Object.keys(setup).length === 0) delete this.model.setup;
+    this.touch();
+  }
+
   // ── Unknown keys (Design decision 6) ──────────────────────────────────
 
   /** Unknown keys at a model location — candidates for the JSON drawer. */

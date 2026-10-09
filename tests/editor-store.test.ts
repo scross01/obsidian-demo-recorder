@@ -337,6 +337,63 @@ describe('themes (plan 087)', () => {
     expect(validateScriptModel(s.model)).toEqual([]);
   });
 
+  // ── plan 097: setup.plugins block mirrors the themes block ──────────────
+  it('plan 097: add/patch/remove plugin entries incl. string→object promotion', () => {
+    const s = store();
+    s.addPluginEntry('dataview');
+    s.addPluginEntry({ id: 'local-plugin', sourceDir: './build' });
+    expect(s.pluginEntries()).toEqual(['dataview', { id: 'local-plugin', sourceDir: './build' }]);
+    expect(validateScriptModel(s.model)).toEqual([]);
+
+    // Patching enabled on a string promotes it to { id, enabled } (D4).
+    s.patchPluginEntry(0, { enabled: false });
+    expect(s.pluginEntries()[0]).toEqual({ id: 'dataview', enabled: false });
+    // Patching without enabled leaves strings alone.
+    s.addPluginEntry('templater');
+    const v = s.version;
+    s.patchPluginEntry(2, { sourceDir: './x' });
+    expect(s.version).toBe(v); // no-op, no bump
+    expect(s.pluginEntries()[2]).toBe('templater');
+
+    // Object patch round-trip; undefined deletes keys.
+    s.patchPluginEntry(1, { enabled: true });
+    expect(s.pluginEntries()[1]).toEqual({
+      id: 'local-plugin',
+      sourceDir: './build',
+      enabled: true,
+    });
+    s.patchPluginEntry(1, { sourceDir: undefined });
+    expect(s.pluginEntries()[1]).toEqual({ id: 'local-plugin', enabled: true });
+
+    // Remove all → setup pruned (byte-stable).
+    s.removePluginEntry(2);
+    s.removePluginEntry(1);
+    s.removePluginEntry(0);
+    expect(s.model.setup).toBeUndefined();
+    expect(validateScriptModel(s.model)).toEqual([]);
+  });
+
+  it('plan 097: patchSetupSetting theme writes, clears, and prunes byte-stably', () => {
+    const s = store();
+    s.patchSetupSetting('theme', 'Minimal');
+    expect((s.model.setup as Record<string, unknown>).settings).toEqual({ theme: 'Minimal' });
+    expect(validateScriptModel(s.model)).toEqual([]);
+
+    s.patchSetupSetting('theme', undefined); // delete + prune empty settings/setup
+    expect(s.model.setup).toBeUndefined(); // byte-stable: no `setup: {}` litter
+
+    // '' behaves like undefined (the select's empty option).
+    s.patchSetupSetting('theme', 'Obsidian');
+    s.patchSetupSetting('theme', '');
+    expect(s.model.setup).toBeUndefined();
+
+    // Other setup keys survive the prune.
+    s.patchSetup({ themes: ['Minimal'] });
+    s.patchSetupSetting('theme', 'Minimal');
+    s.patchSetupSetting('theme', undefined);
+    expect((s.model.setup as Record<string, unknown>).themes).toEqual(['Minimal']);
+  });
+
   it('patchThemeEntry edits object entries and refuses strings', () => {
     const s = store();
     s.addThemeEntry('bare');
