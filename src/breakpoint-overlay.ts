@@ -4,13 +4,13 @@ import { makeBreakpointDraggable } from './overlay-drag.js';
 /**
  * The breakpoint resume surface (plan 091 rev. 2026-10-08).
  *
- * The original resume was "press Enter in the terminal" — which the editor's
- * spawned preview never has (piped stdin), and which forces the user back to
- * the CLI while their eyes are on Obsidian. The resume is now a **Continue
- * button rendered by the page itself**: a fixed, top-right pill (the demo
- * content lives in the workspace below and the keyboard overlay is bottom-
- * center, so top-right collides with nothing), `pointer-events: auto` only on
- * the button.
+ * Original resume was "press Enter in the terminal" — the editor's spawned
+ * preview never has interactive stdin, and which forces the user back to the
+ * CLI while their eyes are on Obsidian. The resume is now an on-screen
+ * **Continue** button rendered by the page itself: a fixed, top-right pill
+ * that is draggable (pointer-capture drag, clamped to viewport) so the user
+ * can move it out of the way. The demo content lives in the workspace below
+ * and the keyboard overlay is bottom-center, so top-right collides with nothing.
  *
  * It is still chrome, never demo content: the id is namespaced, the element
  * is removed before the promise resolves, and nothing in the workspace DOM is
@@ -75,53 +75,16 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
       wrap.appendChild(text);
       wrap.appendChild(btn);
       document.body.appendChild(wrap);
-      // Make the pill draggable so the user can move it out of the way.
-      try {
-        (window as any).__odr_breakpointDrag ??= (() => {
-          const pill = document.getElementById(id);
-          if (!pill) return;
-          let dragging = false;
-          let lastX = 0;
-          let lastY = 0;
-          const onDown = (e: PointerEvent) => {
-            dragging = true;
-            lastX = e.clientX;
-            lastY = e.clientY;
-            pill.setPointerCapture(e.pointerId);
-            e.preventDefault();
-          };
-          const onMove = (e: PointerEvent) => {
-            if (!dragging) return;
-            const dx = e.clientX - lastX;
-            const dy = e.clientY - lastY;
-            lastX = e.clientX;
-            lastY = e.clientY;
-            const rect = pill.getBoundingClientRect();
-            const x = Math.max(0, Math.min(innerWidth - rect.width, rect.left + dx));
-            const y = Math.max(0, Math.min(innerHeight - rect.height, rect.top + dy));
-            pill.style.transform = `translate(${x - rect.left}px, ${y - rect.top}px)`;
-          };
-          const onUp = (e: PointerEvent) => {
-            dragging = false;
-            try {
-              pill.releasePointerCapture(e.pointerId);
-            } catch {}
-          };
-          pill.addEventListener('pointerdown', onDown);
-          pill.addEventListener('pointermove', onMove);
-          pill.addEventListener('pointerup', onUp);
-          pill.addEventListener('pointercancel', onUp);
-          return () => {
-            pill.removeEventListener('pointerdown', onDown);
-            pill.removeEventListener('pointermove', onMove);
-            pill.removeEventListener('pointerup', onUp);
-            pill.removeEventListener('pointercancel', onUp);
-          };
-        })();
-      } catch {}
     },
-    { id: BREAKPOINT_ID, label: message ? `⏸ ${message}` : 'Breakpoint' },
+    {
+      id: BREAKPOINT_ID,
+      label: message ? message : 'Breakpoint',
+    },
   );
+
+  // Drag behaviour lives in ONE place (overlay-drag.ts) so the pill can't end
+  // up with two competing pointer-capture bindings (double-speed drag).
+  await makeBreakpointDraggable(page);
 
   // One-shot click → remove + resolve. The click handler lives entirely in
   // the page (evaluate promise); Node polls for the button's removal.
@@ -138,9 +101,6 @@ export async function showBreakpointOverlay(page: Page, message?: string): Promi
     BREAKPOINT_ID,
   );
 
-  // The evaluate promise never resolves if the user never clicks (that IS the
-  // pause) — the await above is the pause. Remove any leftovers defensively
-  // (e.g. a second breakpoint racing a stuck one).
   await page.evaluate((id: string) => document.getElementById(id)?.remove(), BREAKPOINT_ID);
 }
 

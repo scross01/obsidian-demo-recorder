@@ -240,6 +240,27 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(copied).toHaveLength(0); // finally DID rm it — the temp copy never outlives the run
   });
 
+  it('default path: setup.themes community names install at vault setup (regression: the loop was dropped)', async () => {
+    const { installCommunityTheme } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { themes: ['minimal'] },
+    } as never);
+
+    await runRecord();
+
+    // Without this install the theme action fails at runtime: the runner
+    // guards on app.customCss.themes and throws for an uninstalled name.
+    expect(installCommunityTheme).toHaveBeenCalledTimes(1);
+    expect(installCommunityTheme).toHaveBeenCalledWith(
+      expect.any(String),
+      'minimal',
+      expect.any(Number),
+    );
+  });
+
   it('--vault-config: script setup overrides config settings (docs precedence)', async () => {
     const { setupVault } = await import('../src/vault.js');
     fs.writeFileSync(rawPath(), 'raw-bytes');

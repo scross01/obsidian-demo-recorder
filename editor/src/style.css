@@ -551,6 +551,12 @@ input:disabled {
   color: var(--ink-dim);
   font-size: 11px;
   margin-top: 3px;
+  /* The stub is locked to 34px to mirror .measure-lane (grid invariant
+     above) — a wrapped second line would spill over the row below it, so the
+     diverged notice truncates instead of wrapping. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A lane whose script has since changed is labelled, never authoritative. */
@@ -2339,4 +2345,17 @@ button.entry:hover .name {
 
 .source-editor.is-lossy .source-layer {
   height: 100%;
+}
+
+.theme-add-msg,
+.plugin-add-msg {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ink-dim);
+  font-family: var(--mono);
+}
+
+.theme-add-msg .mono,
+.plugin-add-msg .mono {
+  color: var(--ink);
 }

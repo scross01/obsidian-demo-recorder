@@ -49,6 +49,7 @@ const setupCorePlugins = computed(() => {
   return setup?.corePlugins as Record<string, boolean> | undefined;
 });
 const newPluginId = ref('');
+const addedPluginId = ref<string | null>(null);
 
 // ── Themes (plan 087) ──────────────────────────────────────────────────
 // setup.themes (plan 085): community-install strings or local theme folders
@@ -57,6 +58,7 @@ const newPluginId = ref('');
 // installTheme fails loud on a bad folder.
 const newThemeName = ref('');
 const newThemeSourceDir = ref('');
+const addedThemeId = ref<string | null>(null);
 
 function addTheme(): void {
   const name = newThemeName.value.trim();
@@ -74,7 +76,11 @@ function addPlugin(): void {
   if (!id || !/^[a-z0-9-]+$/.test(id)) return;
   if (pluginEntries.value.some((e) => e.id === id)) return;
   props.store?.patchCorePlugin(id, true);
+  addedPluginId.value = id;
   newPluginId.value = '';
+  setTimeout(() => {
+    addedPluginId.value = '';
+  }, 2200);
 }
 function onToggle(id: string, enabled: boolean): void {
   props.store?.patchCorePlugin(id, enabled);
@@ -181,10 +187,16 @@ function onContent(i: number, value: string): void {
           v-model="newPluginId"
           type="text"
           class="mono"
-          placeholder="plugin-id (e.g. backlinks, graph)"
+          autocapitalize="none"
+          spellcheck="false"
+          inputmode="text"
+          placeholder="plugin id (e.g. backlinks, graph — lowercase IDs match Obsidian's community index)"
           @keydown.enter="addPlugin"
         />
         <button class="btn" @click="addPlugin">+ add plugin</button>
+        <p v-if="addedPluginId" class="plugin-add-msg">
+          Installed as: <span class="mono">{{ addedPluginId }}</span>
+        </p>
       </div>
       <p v-if="setupCorePlugins" class="hint read-only-note">
         This script also sets <span class="mono">setup.corePlugins</span> (<span class="mono">{{
@@ -241,17 +253,26 @@ function onContent(i: number, value: string): void {
           v-model="newThemeName"
           type="text"
           class="mono"
-          placeholder="theme name (e.g. my-theme)"
+          autocapitalize="none"
+          spellcheck="false"
+          inputmode="text"
+          placeholder="theme name (e.g. minimal, muse — lowercase IDs match Obsidian's community index)"
           @keydown.enter="addTheme"
         />
         <input
           v-model="newThemeSourceDir"
           type="text"
           class="mono"
+          autocapitalize="none"
+          spellcheck="false"
+          inputmode="text"
           placeholder="local folder with theme.css (optional — empty installs the community theme by name)"
           @keydown.enter="addTheme"
         />
         <button class="btn" @click="addTheme">+ add theme</button>
+        <p v-if="addedThemeId" class="theme-add-msg">
+          Installed as: <span class="mono">{{ addedThemeId }}</span>
+        </p>
       </div>
       <p v-if="themeEntries.length === 0 && readOnly" class="placeholder">
         No themes configured in this script.

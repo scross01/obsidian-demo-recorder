@@ -675,23 +675,13 @@ async function prepareVault(
       installTheme(tmpVault, theme.name, theme.sourceDir);
     }
     for (const name of communityThemes) {
-      try {
-        await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
-      } catch (err) {
-        const msg = String((err as Error).message).slice(0, 120);
-        console.error(`  ✗ theme "${name}" install failed — ${msg}`);
-      }
+      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
     }
     return tmpVault;
   }
   if (opts.vaultConfig) {
     for (const name of communityThemes) {
-      try {
-        await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
-      } catch (err) {
-        const msg = String((err as Error).message).slice(0, 120);
-        console.error(`  ✗ theme "${name}" install failed — ${msg}`);
-      }
+      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
     }
     const config = await loadVaultConfig(opts.vaultConfig);
     setupVault(tmpVault, {
@@ -716,6 +706,9 @@ async function prepareVault(
     settings: scriptSettings,
     corePlugins: scriptCorePlugins,
   });
+  for (const name of communityThemes) {
+    await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+  }
   return tmpVault;
 }
 
