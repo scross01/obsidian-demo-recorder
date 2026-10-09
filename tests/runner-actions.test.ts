@@ -406,13 +406,16 @@ describe('SceneRunner', () => {
   // unknown name, so the uninstalled case must fail BEFORE the call — these
   // tests pin the dispatch, the pre-call guard, and the verified flip.
   describe('theme with a CSS theme name (plan 085)', () => {
-    /** Mock page: call 1 = installed check, call 2 = setTheme, call 3+ = poll. */
-    function cssThemePage(opts: { installed?: boolean; cssTheme?: string } = {}) {
+    /** Mock page: call 1 = installed check (plan 095: returns the RESOLVED
+     *  key, not a boolean), call 2 = setTheme, call 3+ = poll. */
+    function cssThemePage(
+      opts: { installed?: boolean; cssTheme?: string; resolvedKey?: string } = {},
+    ) {
       const p = mockPage();
       let call = 0;
       p.evaluate = vi.fn(async () => {
         call++;
-        if (call === 1) return opts.installed !== false;
+        if (call === 1) return opts.installed === false ? null : (opts.resolvedKey ?? 'odr');
         return opts.cssTheme ?? 'odr';
       });
       return p;
@@ -486,6 +489,64 @@ describe('SceneRunner', () => {
       const r = await runnerForPage(p);
       await expect(r.runAction({ type: 'theme' })).rejects.toThrow(/does nothing/);
       expect(p.evaluate.mock.calls).toHaveLength(0);
+    });
+
+    // ── plan 095: setup installs community themes under the index's
+    // CANONICAL name, so the runtime switch must resolve (ci) too ──────────
+    it('plan 095: a case-mismatched name resolves to the installed key and switches to it', async () => {
+      const setTheme = vi.fn();
+      vi.stubGlobal('window', { app: { customCss: { themes: { Minimal: {} }, setTheme } } });
+      const p = cssThemePage({ resolvedKey: 'Minimal', cssTheme: 'Minimal' });
+      try {
+        const r = await runnerForPage(p);
+        await expect(r.runAction({ type: 'theme', theme: 'minimal' })).resolves.toBeUndefined();
+        // Execute the real evaluate bodies: call 1 resolves the installed key
+        // (ci match against the stubbed themes map), call 2 switches to the
+        // RESOLVED key — not the typed string.
+        const check = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        expect(await check[0](check[1])).toBe('Minimal');
+        const call = p.evaluate.mock.calls[1] as [(a: unknown) => unknown, unknown];
+        await call[0](call[1]);
+        expect(setTheme).toHaveBeenCalledWith('Minimal');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('plan 095: kebab-slug input matches the installed display name', async () => {
+      const setTheme = vi.fn();
+      vi.stubGlobal('window', {
+        app: { customCss: { themes: { 'Shimmering Focus': {} }, setTheme } },
+      });
+      const p = cssThemePage({ resolvedKey: 'Shimmering Focus', cssTheme: 'Shimmering Focus' });
+      try {
+        const r = await runnerForPage(p);
+        await expect(
+          r.runAction({ type: 'theme', theme: 'shimmering-focus' }),
+        ).resolves.toBeUndefined();
+        const check = p.evaluate.mock.calls[0] as [(a: unknown) => unknown, unknown];
+        expect(await check[0](check[1])).toBe('Shimmering Focus');
+        const call = p.evaluate.mock.calls[1] as [(a: unknown) => unknown, unknown];
+        await call[0](call[1]);
+        expect(setTheme).toHaveBeenCalledWith('Shimmering Focus');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('plan 095: an uninstalled name still throws is-not-installed before setTheme', async () => {
+      const setTheme = vi.fn();
+      vi.stubGlobal('window', { app: { customCss: { themes: { Minimal: {} }, setTheme } } });
+      const p = cssThemePage({ installed: false });
+      try {
+        const r = await runnerForPage(p);
+        await expect(r.runAction({ type: 'theme', theme: 'ghost' })).rejects.toThrow(
+          /"ghost" is not installed/,
+        );
+        expect(setTheme).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

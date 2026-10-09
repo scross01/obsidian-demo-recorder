@@ -4,7 +4,7 @@ Configure community plugins and core plugins for your recording.
 
 ## Community plugins
 
-List community plugins in the `setup` block of your script. Plugins are installed automatically via Obsidian's built-in community plugin browser using Playwright UI automation.
+List community plugins in the `setup` block of your script. A plain string resolves the plugin by **ID or display name** (case-insensitive) in Obsidian's community plugin index and installs it directly from its GitHub release **during vault setup — before Obsidian launches**.
 
 ```typescript
 import { defineScript } from 'obsidian-demo-recorder';
@@ -12,7 +12,8 @@ import { defineScript } from 'obsidian-demo-recorder';
 export default defineScript({
   // ...
   setup: {
-    plugins: ['dataview', 'templater', 'calendar'],
+    // id OR display name, case-insensitive — 'dataview' and 'Dataview' both work
+    plugins: ['dataview', 'Templater', 'calendar'],
     pluginSettings: {
       dataview: {
         enableDataviewJs: true,
@@ -27,7 +28,7 @@ export default defineScript({
 });
 ```
 
-Plugins are identified by their **directory name** (the ID shown in Obsidian's community plugin list).
+If nothing matches by id or name, the run fails immediately with the plugin id it could not resolve.
 
 ::: tip
 Find a plugin's ID by looking at its GitHub repository URL:  
@@ -36,33 +37,49 @@ Find a plugin's ID by looking at its GitHub repository URL:
 
 ## How plugin installation works
 
-When plugins are listed in `setup.plugins`, the tool:
+When plugins are listed in `setup.plugins`, the tool — during vault setup, before the recording exists:
 
-1. Opens Obsidian's **Settings → Community plugins** via Playwright
-2. Enables community plugins if not already enabled
-3. Opens the **Browse** tab and searches for each plugin by ID
-4. Clicks **Install**, then **Enable** once installed
-5. Applies any `pluginSettings` via Obsidian's plugin API after installation
+1. Fetches Obsidian's curated community plugin index (`community-plugins.json`)
+2. Resolves each entry by ID or display name (case-insensitive)
+3. Downloads `main.js` + `manifest.json` (and `styles.css` when the release ships one) from the plugin's latest GitHub release
+4. Stages them in the vault's `.obsidian/plugins/<id>/` and registers the plugin in `community-plugins.json`
+5. Post-launch, verifies every registered plugin actually loaded (with one runtime fallback for the Obsidian 1.13+ enable gate), then applies any `pluginSettings`
 
-This uses Obsidian's own UI — no GitHub API or external downloads needed. An internet connection is required before recording starts.
+Because installs happen at setup time, nothing about plugin installation ever appears in the recording.
 
-::: warning
-Plugin installation happens during recording, which adds time to your script. Plan for ~5-10 seconds per plugin. The `--plugin-timeout` CLI option controls the per-plugin install timeout (default: 30s).
-:::
+An internet connection is required before recording starts. The `--plugin-timeout` option controls the per-download timeout (default: 30s).
 
-If a plugin can't be found in the community plugin search, the tool will throw an error with the plugin ID.
+## Staged but disabled
+
+An object entry with `enabled: false` stages the plugin files **without registering** them — the plugin starts disabled, and you can enable it mid-run with the `toggle-plugin` action:
+
+```typescript
+setup: {
+  plugins: [{ id: 'dataview', enabled: false }],
+},
+```
+
+Disabled entries are excluded from the post-launch load verification.
 
 ## Plugin from local build
 
-For testing your own plugin during development, use the `--plugin-path` CLI option:
+For testing your own plugin during development, use a `{ id, sourceDir }` entry (or the `--plugin-path` CLI option):
+
+```typescript
+setup: {
+  // object entries copy a LOCAL build folder pre-launch
+  plugins: [{ id: 'my-plugin', sourceDir: './my-plugin/dist' }],
+},
+```
 
 ```bash
+# --plugin-path is equivalent for a single plugin
 obsidian-demo-recorder record demo.ts --plugin-path ./my-plugin/dist
 ```
 
-This copies `main.js`, `manifest.json`, and `styles.css` from the specified directory into the vault's `.obsidian/plugins/<id>/` directory and enables it via `community-plugins.json`.
+The folder must contain `main.js` + `manifest.json`, and when the manifest declares an `id` it must equal the entry's `id` — Obsidian keys plugins by folder name and silently refuses a mismatch, so the tool fails loud instead. Local entries can also use `enabled: false`.
 
-You can combine `--plugin-path` with `setup.plugins` — local plugins are installed first, then community plugins are installed via the UI.
+You can combine `--plugin-path` with `setup.plugins` — both install at vault setup, before launch.
 
 ## Core plugins
 

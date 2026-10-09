@@ -1045,7 +1045,12 @@ export class SceneRunner {
    * flipping — the same verified-flip contract as the base-mode path.
    */
   private async switchCssTheme(name: string): Promise<void> {
-    const installed = await this.page.evaluate((themeName: string) => {
+    // Plan 095: resolve the typed name (ci) or its kebab slug against the
+    // installed keys and return the RESOLVED key — setup installs community
+    // themes under the index's canonical name, so `theme: 'minimal'` must
+    // find installed 'Minimal'. All declarations stay inside the evaluate
+    // body (Invariant 2).
+    const resolvedKey = await this.page.evaluate((themeName: string) => {
       const cc = (
         window as {
           app?: {
@@ -1058,20 +1063,26 @@ export class SceneRunner {
           `theme "${themeName}": this Obsidian build exposes no app.customCss.setTheme() — community themes need a build with the customCss API (check the installed version)`,
         );
       }
-      return Object.keys(cc.themes ?? {}).includes(themeName);
+      const keys = Object.keys(cc.themes ?? {});
+      const q = themeName.toLowerCase();
+      return (
+        keys.find((k) => k.toLowerCase() === q) ??
+        keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]+/g, '-') === q) ??
+        null
+      );
     }, name);
-    if (!installed) {
+    if (!resolvedKey) {
       throw new Error(
         `theme "${name}" is not installed — install it via setup.themes (community name or a local { name, sourceDir } folder) before switching to it`,
       );
     }
 
-    await this.page.evaluate((themeName: string) => {
+    await this.page.evaluate((themeKey: string) => {
       // Narrow casts keep the `any` warning count flat (plan-053 pattern).
       const cc = (window as { app?: { customCss?: { setTheme?: (n: string) => void } } }).app
         ?.customCss;
-      cc?.setTheme?.(themeName);
-    }, name);
+      cc?.setTheme?.(themeKey);
+    }, resolvedKey);
 
     const deadline = Date.now() + 5_000;
     let current = '';
@@ -1092,11 +1103,11 @@ export class SceneRunner {
           : app?.vault.config?.cssTheme;
         return typeof cfg === 'string' ? cfg : '';
       });
-      if (current === name) return;
+      if (current.toLowerCase() === resolvedKey.toLowerCase()) return;
       await this.page.waitForTimeout(25);
     }
     throw new Error(
-      `theme "${name}": Obsidian did not switch (cssTheme still "${current || 'unset'}") — app.customCss.setTheme("${name}") was accepted but had no effect on this vault`,
+      `theme "${name}": Obsidian did not switch (cssTheme still "${current || 'unset'}") — app.customCss.setTheme("${resolvedKey}") was accepted but had no effect on this vault`,
     );
   }
 

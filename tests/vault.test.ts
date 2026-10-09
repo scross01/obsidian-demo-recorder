@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { setupVault } from '../src/vault.js';
+import {
+  setupVault,
+  installPlugin as installPluginRef,
+  resolveCommunityPluginEntry,
+  resolveCommunityThemeEntry,
+} from '../src/vault.js';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -116,5 +121,79 @@ describe('setupVault', () => {
       fs.readFileSync(path.join(tmpDir, '.obsidian', 'community-plugins.json'), 'utf8'),
     );
     expect(communityPlugins).toEqual([]);
+  });
+
+  // ── plan 095: local plugin folders get the fail-loud contract themes have ──
+  it('fails loud when a local plugin source directory does not exist', () => {
+    expect(() => installPluginRef(tmpDir, 'ghost', '/nonexistent/odr-plugin-src')).toThrow(
+      /source directory not found/,
+    );
+  });
+
+  it('fails loud when a local plugin folder is missing main.js', () => {
+    const src = path.join(os.tmpdir(), `pn-${Date.now()}`);
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'manifest.json'), '{}');
+    try {
+      expect(() => installPluginRef(tmpDir, 'bare', src)).toThrow(/no main\.js/);
+    } finally {
+      fs.rmSync(src, { recursive: true, force: true });
+    }
+  });
+
+  it('fails loud when the manifest id disagrees with the entry id (Obsidian keys by folder)', () => {
+    const src = path.join(os.tmpdir(), `pm-${Date.now()}`);
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'main.js'), '// p');
+    fs.writeFileSync(path.join(src, 'manifest.json'), JSON.stringify({ id: 'real-id' }));
+    try {
+      expect(() => installPluginRef(tmpDir, 'wrong-id', src)).toThrow(/declares id "real-id"/);
+    } finally {
+      fs.rmSync(src, { recursive: true, force: true });
+    }
+  });
+});
+
+// ── plan 095: pure index resolvers (no network — the installers call them) ──
+describe('community index resolvers (plan 095)', () => {
+  const plugins = [
+    { id: 'dataview', name: 'Dataview', repo: 'blacksmithgu/obsidian-dataview' },
+    { id: 'obsidian-charts', name: 'Charts', repo: 'phibr0/obsidian-charts' },
+  ];
+
+  it('resolves a plugin by id (ci) and by name (ci)', () => {
+    expect(resolveCommunityPluginEntry(plugins, 'DATAVIEW').id).toBe('dataview');
+    expect(resolveCommunityPluginEntry(plugins, 'charts').id).toBe('obsidian-charts');
+  });
+
+  it('id wins on collision (a plugin name equal to another plugin id)', () => {
+    const colliding = [
+      { id: 'charts', name: 'Other', repo: 'a/b' },
+      { id: 'obsidian-charts', name: 'Charts', repo: 'c/d' },
+    ];
+    expect(resolveCommunityPluginEntry(colliding, 'charts').id).toBe('charts');
+  });
+
+  it('an unknown plugin throws naming the index and the local fallback', () => {
+    expect(() => resolveCommunityPluginEntry(plugins, 'ghost')).toThrow(
+      /not found in Obsidian's community plugin index.*sourceDir/s,
+    );
+  });
+
+  const themes = [
+    { name: 'Minimal', repo: 'kepano/obsidian-minimal' },
+    { name: 'Shimmering Focus', repo: 'kepano/obsidian-shimmering-focus' },
+  ];
+
+  it('resolves a theme by name (ci), kebab slug, or repo tail', () => {
+    expect(resolveCommunityThemeEntry(themes, 'minimal').name).toBe('Minimal');
+    expect(resolveCommunityThemeEntry(themes, 'shimmering-focus').name).toBe('Shimmering Focus');
+    expect(resolveCommunityThemeEntry(themes, 'obsidian-minimal').name).toBe('Minimal');
+  });
+
+  it('an unknown theme throws the established not-found message', () => {
+    expect(() => resolveCommunityThemeEntry(themes, 'ghost')).toThrow(
+      /theme "ghost" not found in Obsidian's community theme index/,
+    );
   });
 });

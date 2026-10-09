@@ -209,7 +209,17 @@ export interface ScriptSetup {
   vault?: {
     files?: Array<{ path: string; content: string }>;
   };
-  plugins?: string[];
+  /**
+   * Community plugins to stage for the run (plan 095, rev. 2026-10-09).
+   * A plain string installs from Obsidian's community index by plugin ID OR
+   * display name (case-insensitive) during vault setup — directly from the
+   * plugin's GitHub release, because the 1.13 settings window is invisible
+   * to Playwright. An object with `sourceDir` copies a local build folder
+   * into `.obsidian/plugins/<id>/` pre-launch instead. `enabled: false`
+   * stages the files without registering them, so the plugin starts
+   * disabled (pair with the `toggle-plugin` action to enable it mid-run).
+   */
+  plugins?: Array<string | { id: string; sourceDir?: string; enabled?: boolean }>;
   pluginSettings?: Record<string, unknown>;
   /**
    * Themes to make available to the run (plan 085). A plain string installs a

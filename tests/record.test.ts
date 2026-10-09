@@ -20,10 +20,13 @@ vi.mock('../src/vault.js', () => ({
   // Plan 085 rev: community theme NAMES install from GitHub at setup time
   // (the 1.13 settings window is invisible to Playwright).
   installCommunityTheme: vi.fn(),
+  // Plan 095: community plugins install the same way, by id OR name; returns
+  // the canonical index id so verify uses the real key. The mock echoes the
+  // input (id-typed entries resolve to themselves).
+  installCommunityPlugin: vi.fn((_dir: string, idOrName: string) => Promise.resolve(idOrName)),
 }));
-vi.mock('../src/commands/install-plugin.js', () => ({
-  installPlugins: vi.fn(),
-  installThemes: vi.fn(),
+vi.mock('../src/commands/plugin-settings.js', () => ({
+  applyPluginSettings: vi.fn(),
 }));
 
 const runnerInstance = {
@@ -259,6 +262,98 @@ describe('record.run orchestration (TEST-02)', () => {
       'minimal',
       expect.any(Number),
     );
+  });
+
+  // ── plan 095: community plugins install at vault setup ──────────────────
+  it('setup.plugins: community entries install at vault setup with enabled + timeout', async () => {
+    const { installCommunityPlugin } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { plugins: ['Dataview', { id: 'obsidian-charts', enabled: false }] },
+    } as never);
+
+    await runRecord();
+
+    expect(installCommunityPlugin).toHaveBeenCalledTimes(2);
+    // String entry: installed by NAME, enabled by default.
+    expect(installCommunityPlugin).toHaveBeenCalledWith(expect.any(String), 'Dataview', {
+      enabled: true,
+      timeoutMs: expect.any(Number),
+    });
+    // Object entry: enabled:false stages files but never registers — the
+    // verify pass must NOT expect it (excluded by construction).
+    expect(installCommunityPlugin).toHaveBeenCalledWith(expect.any(String), 'obsidian-charts', {
+      enabled: false,
+      timeoutMs: expect.any(Number),
+    });
+    // Verify pass covers only ENABLED ids — the disabled entry is absent from
+    // the loaded-check evaluates.
+    const idChecks = page.evaluate.mock.calls
+      .filter((c) => typeof c[1] === 'string' && String(c[1]).length > 0)
+      .map((c) => c[1]);
+    expect(idChecks).toContain('Dataview');
+    expect(idChecks).not.toContain('obsidian-charts');
+  });
+
+  it('setup.plugins: local { id, sourceDir } entries install + register pre-launch', async () => {
+    const { installPlugin, registerPlugin } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const src = path.join(tmpDir, 'my-plugin-build');
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'main.js'), '// p');
+    fs.writeFileSync(path.join(src, 'manifest.json'), '{}');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { plugins: [{ id: 'my-plugin', sourceDir: src }] },
+    } as never);
+
+    await runRecord();
+
+    expect(installPlugin).toHaveBeenCalledWith(expect.any(String), 'my-plugin', src);
+    expect(registerPlugin).toHaveBeenCalledWith(expect.any(String), 'my-plugin');
+    const idChecks = page.evaluate.mock.calls.map((c) => c[1]);
+    expect(idChecks).toContain('my-plugin');
+  });
+
+  it('plan 095: settings.theme not in the vault → setup fails loud naming what is installed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { settings: { theme: 'Nonexistent Theme' } },
+    } as never);
+
+    await runRecord();
+
+    const msgs = errSpy.mock.calls.map((c) => String(c.join(' '))).join('\n');
+    expect(msgs).toContain('settings.theme "Nonexistent Theme" is not installed');
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled(); // failed BEFORE launch
+    errSpy.mockRestore();
+  });
+
+  it('plan 095: settings.theme with a matching installed theme records fine (case-insensitive)', async () => {
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    // Satisfy validateDefaultTheme: real fs under the temp vault path the
+    // default vault branch uses (setupVault itself is mocked).
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { themes: ['Minimal'], settings: { theme: 'minimal' } },
+    } as never);
+    const { installCommunityTheme } = await import('../src/vault.js');
+    vi.mocked(installCommunityTheme).mockImplementation(async (vaultDir: string, name: string) => {
+      fs.mkdirSync(path.join(vaultDir, '.obsidian', 'themes', name), { recursive: true });
+    });
+
+    await runRecord();
+
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).toHaveBeenCalledTimes(1); // recorded — no validation error
   });
 
   it('--vault-config: script setup overrides config settings (docs precedence)', async () => {

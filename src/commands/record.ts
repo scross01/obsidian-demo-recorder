@@ -8,8 +8,8 @@ import { launchObsidian, renderWithBackground, type CaptureStats } from '../harn
 import { SceneRunner, type ActionTiming } from '../runner.js';
 import { setupVault, installPlugin, installTheme, registerPlugin } from '../vault.js';
 import { createLogger } from '../log.js';
-import { installPlugins } from './install-plugin.js';
-import { installCommunityTheme } from '../vault.js';
+import { applyPluginSettings } from './plugin-settings.js';
+import { installCommunityPlugin, installCommunityTheme } from '../vault.js';
 import type { Page } from 'playwright';
 import type { ScriptSetup, StillnessConfig, VideoScript } from '../types.js';
 
@@ -646,7 +646,37 @@ async function checkPartialCacheHit(
   return true;
 }
 
-/** Create the vault (copy / config / default) and return its directory. */
+/**
+ * Plan 095: `settings.theme` must name a theme the vault actually has —
+ * community names resolve case-insensitively or by kebab slug; the built-in
+ * base themes ('obsidian', 'default') always pass. Fails loud at setup
+ * instead of silently falling back to the base theme mid-run (Invariant 6).
+ */
+function validateDefaultTheme(vaultDir: string, scriptSettings: Record<string, unknown>): void {
+  const defaultTheme = scriptSettings.theme;
+  if (typeof defaultTheme !== 'string' || !defaultTheme) return;
+  if (defaultTheme.toLowerCase() === 'obsidian' || defaultTheme.toLowerCase() === 'default') {
+    return;
+  }
+  const themesDir = path.join(vaultDir, '.obsidian', 'themes');
+  const installed = fs.existsSync(themesDir) ? fs.readdirSync(themesDir) : [];
+  const q = defaultTheme.toLowerCase();
+  const ok = installed.some(
+    (d) => d.toLowerCase() === q || d.toLowerCase().replace(/[^a-z0-9]+/g, '-') === q,
+  );
+  if (!ok) {
+    throw new Error(
+      `settings.theme "${defaultTheme}" is not installed in this vault (installed: ${installed.join(', ') || 'none'}) — add it to setup.themes (community name or { name, sourceDir } folder) or drop settings.theme`,
+    );
+  }
+}
+
+/**
+ * Create the vault (copy / config / default), stage themes + plugins, and
+ * return its directory plus the CANONICAL ids of plugins that were registered
+ * (plan 095). Disabled entries (`enabled: false`) are staged but excluded —
+ * verifyPluginsLoaded's expected list is built from these ids.
+ */
 async function prepareVault(
   opts: CliOpts,
   ctx: {
@@ -658,10 +688,37 @@ async function prepareVault(
     /** Community theme NAMES (plan 085) — installed directly from GitHub
      *  releases; the 1.13 settings window is invisible to Playwright. */
     communityThemes: string[];
+    /** Plugins (plan 095): community (id-or-name, GitHub release) or local build. */
+    scriptPlugins: Array<{ idOrName: string; sourceDir?: string; enabled: boolean }>;
   },
   tmpVault: string,
-): Promise<string> {
-  const { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes } = ctx;
+): Promise<{ dir: string; installedPluginIds: string[] }> {
+  const { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes, scriptPlugins } =
+    ctx;
+  // Stage plugins pre-launch (all three vault paths): community entries fetch
+  // from GitHub releases, local { id, sourceDir } entries are validated +
+  // copied. Canonical ids come back from the community installer; local
+  // entries' canonical id IS the entry id (folder = manifest id, enforced by
+  // installPlugin).
+  const stagePlugins = async (): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const p of scriptPlugins) {
+      if (p.sourceDir) {
+        installPlugin(tmpVault, p.idOrName, p.sourceDir);
+        if (p.enabled) {
+          registerPlugin(tmpVault, p.idOrName);
+          ids.push(p.idOrName);
+        }
+      } else {
+        const canonicalId = await installCommunityPlugin(tmpVault, p.idOrName, {
+          enabled: p.enabled,
+          timeoutMs: Number(opts.pluginTimeout),
+        });
+        if (p.enabled) ids.push(canonicalId);
+      }
+    }
+    return ids;
+  };
   if (opts.vault) {
     await fs.promises.cp(opts.vault, tmpVault, { recursive: true });
 
@@ -677,7 +734,8 @@ async function prepareVault(
     for (const name of communityThemes) {
       await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
     }
-    return tmpVault;
+    validateDefaultTheme(tmpVault, scriptSettings);
+    return { dir: tmpVault, installedPluginIds: await stagePlugins() };
   }
   if (opts.vaultConfig) {
     for (const name of communityThemes) {
@@ -695,7 +753,8 @@ async function prepareVault(
       settings: { ...config.settings, ...scriptSettings },
       corePlugins: { ...config.corePlugins, ...scriptCorePlugins },
     });
-    return tmpVault;
+    validateDefaultTheme(tmpVault, scriptSettings);
+    return { dir: tmpVault, installedPluginIds: await stagePlugins() };
   }
   setupVault(tmpVault, {
     files: [{ path: 'Untitled.md', content: '' }, ...(setup?.vault?.files || [])],
@@ -709,7 +768,8 @@ async function prepareVault(
   for (const name of communityThemes) {
     await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
   }
-  return tmpVault;
+  validateDefaultTheme(tmpVault, scriptSettings);
+  return { dir: tmpVault, installedPluginIds: await stagePlugins() };
 }
 
 /**
@@ -824,7 +884,14 @@ function mergeScriptContext(script: VideoScript) {
       ...script.corePlugins,
       ...setup?.corePlugins,
     },
-    scriptPlugins: (setup?.plugins ?? []) as string[],
+    // plan 095 (rev. 2026-10-09): strings resolve by id OR name in the
+    // community index and install from GitHub releases at vault setup; objects
+    // are local builds ({ id, sourceDir }) or staged-disabled (enabled: false).
+    scriptPlugins: (setup?.plugins ?? []).map((p) =>
+      typeof p === 'string'
+        ? { idOrName: p, sourceDir: undefined, enabled: true }
+        : { idOrName: p.id, sourceDir: p.sourceDir, enabled: p.enabled !== false },
+    ),
     scriptPluginSettings: setup?.pluginSettings as Record<string, unknown> | undefined,
     // plan 085 (rev. 2026-10-08): strings install DIRECTLY from GitHub
     // releases during vault setup — Obsidian 1.13 moved Settings into its own
@@ -871,18 +938,17 @@ function buildLaunchConfig(
   };
 }
 
-/** Install community plugins via Obsidian's UI (no-op when empty).
- *  (Themes are NOT here: since Obsidian 1.13's settings-window redesign,
- *  community theme NAMES install directly from GitHub during vault setup —
- *  see prepareVault — because the browser modal is invisible to Playwright.) */
+/** Post-launch extras (plan 095 revamps this): community plugins now install
+ *  at vault setup from GitHub releases (prepareVault), so this only applies
+ *  `setup.pluginSettings` — AFTER verifyPluginsLoaded, so the plugin objects
+ *  exist when settings land. Themes were never here (plan 085: 1.13
+ *  settings-window safe setup-time install). */
 async function installExtras(
   page: Page,
   ctx: {
     scriptThemes: string[];
-    scriptPlugins: string[];
     scriptPluginSettings?: Record<string, unknown>;
   },
-  opts: CliOpts,
   log: Log,
 ): Promise<void> {
   if (ctx.scriptThemes.length > 0) {
@@ -891,14 +957,9 @@ async function installExtras(
       `▸ ${ctx.scriptThemes.length} community theme(s) were installed during vault setup (pre-launch; 1.13 settings-window safe)`,
     );
   }
-  if (ctx.scriptPlugins.length > 0) {
-    log('normal', `▸ Installing ${ctx.scriptPlugins.length} plugin(s)...`);
-    await installPlugins(
-      page,
-      ctx.scriptPlugins,
-      ctx.scriptPluginSettings,
-      Number(opts.pluginTimeout),
-    );
+  if (ctx.scriptPluginSettings && Object.keys(ctx.scriptPluginSettings).length > 0) {
+    log('normal', '▸ Applying plugin settings...');
+    await applyPluginSettings(page, ctx.scriptPluginSettings);
   }
 }
 
@@ -1083,11 +1144,19 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
       log('normal', `▸ Loading plugin: ${path.basename(opts.pluginPath)}`);
     }
 
-    vaultDir = await prepareVault(
+    const prepared = await prepareVault(
       opts,
-      { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes: scriptThemes },
+      {
+        setup,
+        scriptSettings,
+        scriptCorePlugins,
+        localThemes,
+        communityThemes: scriptThemes,
+        scriptPlugins,
+      },
       tmpVault,
     );
+    vaultDir = prepared.dir;
 
     // Screencast starts only via startRecording() below, after setup and the
     // title card — the recording captures the demo, not the setup phase.
@@ -1109,18 +1178,20 @@ export async function run(scriptPath: string, opts: CliOpts): Promise<void> {
     });
     ({ page, cleanup } = launchResult);
 
-    await installExtras(page, { scriptThemes, scriptPlugins, scriptPluginSettings }, opts, log);
-
-    // Plan 036: verify every expected plugin actually loaded (post-launch, pre-
-    // title-card — same setup phase as installExtras). The expected list is
-    // derived from the flags + script, never hardcoded.
+    // Plan 036 + 095: verify every REGISTERED plugin actually loaded
+    // (post-launch, pre-title-card). The expected list is exactly the
+    // canonical ids prepareVault registered (enabled entries + --plugin-path
+    // basename) — disabled entries are excluded by construction.
     const expectedPlugins = [
       ...(opts.pluginPath ? [path.basename(opts.pluginPath)] : []),
-      ...scriptPlugins,
+      ...prepared.installedPluginIds,
     ];
     if (expectedPlugins.length > 0) {
       await verifyPluginsLoaded(page, expectedPlugins, log);
     }
+
+    // Settings land AFTER verification so the plugin objects exist.
+    await installExtras(page, { scriptThemes, scriptPluginSettings }, log);
 
     await resetLayout(page, setup, log);
 

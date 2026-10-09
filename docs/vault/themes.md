@@ -38,7 +38,8 @@ Install community themes automatically during vault setup via the `themes` array
 
 ```typescript
 setup: {
-  themes: ['Minimal', 'Primary'],
+  // name (case-insensitive), kebab slug, or repo tail all resolve
+  themes: ['Minimal', 'shimmering-focus'],
   settings: {
     themeMode: 'light',
     theme: 'Minimal',
@@ -46,10 +47,10 @@ setup: {
 }
 ```
 
-Themes are installed via Obsidian's built-in theme browser — no external downloads needed. The theme is searched by name, downloaded, and activated before recording starts.
+A theme name resolves against Obsidian's community theme index **by display name (case-insensitive), kebab slug of the name, or the repo's last segment**; the theme's `theme.css` (and `manifest.json`) download directly from its GitHub release and land in `.obsidian/themes/<canonical name>/` **before Obsidian launches**. The theme is always installed under the index's canonical name — the runtime `theme` action resolves case-insensitively too, so `theme: 'minimal'` finds installed `Minimal`.
 
 ::: tip
-`themes` installs **and activates** the theme automatically. You can also set `settings.theme` to ensure it persists, and `settings.themeMode` to control light/dark.
+`themes` stages the theme before launch. Set `settings.theme` to make it the vault's default; the run fails loud if `settings.theme` names a theme the vault does not have (built-in `obsidian`/`default` always pass).
 :::
 
 ## Obsidian settings
