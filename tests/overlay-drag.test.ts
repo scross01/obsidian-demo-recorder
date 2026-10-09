@@ -78,6 +78,34 @@ describe('breakpoint pill drag (overlay-drag)', () => {
     expect(pill.style.transform).toBe('');
   });
 
+  // Plan 094: capture-on-press retargeted the trailing click to the pill
+  // (Pointer Events spec), so the Continue button's listener never fired.
+  // jsdom cannot simulate that retargeting — these tests pin the PREVENTION
+  // (capture only after the threshold); the real-Chromium probe in the plan
+  // pins the OUTCOME (the button's listener fires on a trusted click).
+  it('does not capture the pointer on a plain press', async () => {
+    const pill = await bindPill();
+    pill.dispatchEvent(pointerEvent('pointerdown', 900, 30));
+    pill.dispatchEvent(pointerEvent('pointerup', 900, 30));
+    expect(pill.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  it('captures the pointer only once the drag crosses the threshold', async () => {
+    const pill = await bindPill();
+    pill.dispatchEvent(pointerEvent('pointerdown', 900, 30));
+    // Sub-threshold: below 3px of travel — still a click, no capture, no move.
+    pill.dispatchEvent(pointerEvent('pointermove', 901, 31));
+    expect(pill.setPointerCapture).not.toHaveBeenCalled();
+    expect(pill.style.transform).toBe('');
+    // Crossing the threshold: capture fires once, and the accepted delta is
+    // measured from the PRESS ORIGIN (sub-threshold moves never advance
+    // lastX/lastY), so the transform is the full (30, 20), not (29, 19).
+    pill.dispatchEvent(pointerEvent('pointermove', 930, 50));
+    expect(pill.setPointerCapture).toHaveBeenCalledTimes(1);
+    expect(pill.setPointerCapture).toHaveBeenCalledWith(1);
+    expect(pill.style.transform).toBe('translate(30px, 20px)');
+  });
+
   it('swallows the click that follows a drag, but passes a plain click', async () => {
     const pill = await bindPill();
     const btn = document.getElementById('b')!;
