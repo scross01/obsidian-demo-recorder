@@ -268,17 +268,19 @@ input:disabled {
   overflow-y: auto;
 }
 
-/* ── Inspector placement (plan 068) ──────────────────────────────────────
+/* ── Inspector placement (plan 068; re-thatched plan 098) ────────────────
    The panel may dock at the bottom instead of the right rail. It stays a
-   SIBLING of .main (not a child) so the floating transport — absolute inside
-   .main, z-index 10 — keeps floating over the board just above the panel
-   instead of landing on top of it.
+   SIBLING of .main (not a child) so the floating transport — absolute
+   inside .main, z-index 10 — keeps floating over the board just above the
+   panel instead of landing on top of it.
 
-   Feedback fix (plan 086 follow-up): the palette must stay visible in BOTH
-   placements. A plain flex-column turned the palette into a full-width row
-   above the board (the "palette takes over" defect), so bottom mode is a
-   grid instead: palette and board share the top row, the inspector spans
-   the full width below. */
+   Plan 086 follow-up: bottom mode is a GRID, never a flex column (a plain
+   column turned the palette into a full-width row above the board).
+   Plan 098: the palette spans BOTH rows as a full-height left rail — the
+   same topology as right-dock mode (tools left, work right) — and the
+   inspector lives in the board's column only, so its left edge aligns
+   with the timeline instead of sliding under the palette. */
+
 .workarea.is-bottom {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -287,7 +289,7 @@ input:disabled {
 
 .workarea.is-bottom .action-palette {
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 1 / -1; /* full-height rail — the inspector never shares its column */
   min-height: 0;
 }
 
@@ -300,7 +302,7 @@ input:disabled {
 }
 
 .workarea.is-bottom .inspector {
-  grid-column: 1 / -1;
+  grid-column: 2; /* aligns with the board's left edge (the timeline view) */
   grid-row: 2;
   min-height: 0;
 }
