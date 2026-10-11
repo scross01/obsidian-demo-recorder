@@ -1948,16 +1948,6 @@ input.raw-err {
   flex: 1;
 }
 
-.readonly-json {
-  margin: 0;
-  font-size: 10.5px;
-  color: var(--ink-dim);
-  background: var(--well);
-  border-radius: 4px;
-  padding: 6px 8px;
-  white-space: pre-wrap;
-}
-
 /* Plan 071: the gap's inspector note — a bordered well explaining why there
    are no settings and where the time actually comes from. */
 .dead-panel {

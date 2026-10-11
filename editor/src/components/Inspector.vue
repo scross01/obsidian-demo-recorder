@@ -17,11 +17,10 @@ import type { EditorStore, MetaSubTab, PanelTab, Selection } from '../store';
 /**
  * Schema-driven inspector (plan 035, Design decision 6): the selected clip's
  * form is generated from the FieldSpec table; scene fields when a track
- * header is selected; script meta when nothing is (vault files live in the
- * selected. Unknown keys surface as a JSON drawer that blocks save until
- * removed or accepted ("keep as-is — emitted verbatim"). Plan 075 moved vault
- * file editing to the Vault tab; this panel keeps setup's other keys
- * read-only.
+ * header is selected; script meta when nothing is selected. Unknown keys
+ * surface as a JSON drawer that blocks save until removed or accepted
+ * ("keep as-is — emitted verbatim"). Plan 075 moved vault file editing to
+ * the Vault tab; setup's other keys are not surfaced here at all.
  */
 
 const props = withDefaults(
@@ -228,11 +227,6 @@ const fieldList = computed<
     error: fieldError(`meta:${field.key}`),
   }));
 });
-
-function isMeta(): boolean {
-  const s = ctx.value;
-  return !s || s.kind === 'meta';
-}
 
 function applyValue(field: FieldSpec, value: unknown): void {
   // "Nothing selected" IS the script-meta selection (decision 6).
@@ -447,21 +441,6 @@ function addOf(type: keyof typeof ACTION_FIELDS): void {
   props.store.insertAction(sceneIndex, index, defaultAction(type));
   dialogOpen.value = false;
   emit('navigate', { kind: 'action', sceneIndex, actionIndex: index });
-}
-
-// ── Setup: other keys read-only (vault files moved to VaultTab, plan 075) ──
-
-const setupOtherKeys = computed(() => {
-  void props.version;
-  const setup = modelObj.value?.setup as Record<string, unknown> | undefined;
-  if (!setup) return [];
-  return Object.keys(setup).filter((k) => k !== 'vault');
-});
-
-/** The type cast lives in script — `<unknown>` inside a template mustache parses as HTML. */
-function setupValueJson(key: string): string {
-  const setup = modelObj.value?.setup as Record<string, unknown> | undefined;
-  return JSON.stringify(setup?.[key], null, 2);
 }
 </script>
 
@@ -774,16 +753,6 @@ function setupValueJson(key: string): string {
           @choose="addOf"
           @close="dialogOpen = false"
         />
-
-        <!-- Plan 075: vault file editing moved to its own Vault tab; the
-           read-only setup keys stay with the script's read-only surface. -->
-        <template v-if="isMeta()">
-          <h3 v-if="setupOtherKeys.length" class="group-title">setup · other keys (read-only)</h3>
-          <div v-for="key in setupOtherKeys" :key="key" class="field">
-            <label>{{ key.toUpperCase() }}</label>
-            <pre class="mono readonly-json">{{ setupValueJson(key) }}</pre>
-          </div>
-        </template>
       </template>
     </template>
 
