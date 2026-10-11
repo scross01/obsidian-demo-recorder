@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
+import zlib from 'zlib';
 import type { CDPSession } from 'playwright';
 import type { ChildProcess } from 'child_process';
 
@@ -708,6 +709,97 @@ describe('harness', () => {
       expect(session.send).toHaveBeenCalledWith('Page.stopScreencast');
       expect(proc.stdin!.end).not.toHaveBeenCalled(); // stdin already destroyed
       expect(proc.once).not.toHaveBeenCalled(); // nothing to wait for
+    });
+  });
+
+  // Ubuntu 26.04 findings (2026-10-11): the encode is a forced scale of every
+  // frame to the recording size, so a frame whose aspect ratio differs
+  // stretches the whole video. HiDPI rounding (1024x640 at 1.333 → 1366x854)
+  // must NOT trip the guard; a window at the wrong height must.
+  describe('screencast aspect guard', () => {
+    /** A minimal PNG whose IHDR carries the given size (CRCs not validated). */
+    function pngPayload(width: number, height: number) {
+      const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(width, 0);
+      ihdr.writeUInt32BE(height, 4);
+      ihdr[8] = 8; // bit depth
+      ihdr[9] = 2; // colour type: truecolour
+      const chunk = (type: string, data: Buffer) => {
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(data.length, 0);
+        return Buffer.concat([len, Buffer.from(type), data, Buffer.alloc(4)]);
+      };
+      const png = Buffer.concat([
+        sig,
+        chunk('IHDR', ihdr),
+        chunk('IDAT', zlib.deflateSync(Buffer.alloc(16))),
+        chunk('IEND', Buffer.alloc(0)),
+      ]);
+      return { data: png.toString('base64'), sessionId: 1 };
+    }
+
+    it('rejects firstFrame when the frame aspect contradicts the recording size', async () => {
+      const { startScreencast } = await import('../src/harness.js');
+      const { listeners, session } = makeFrameSession();
+      const { ffmpeg } = makeFfmpeg(() => true);
+
+      const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true, {
+        width: 1024,
+        height: 640,
+      });
+      const cb = listeners['Page.screencastFrame'][0];
+      // 1024x800 content captured for a 1024x640 recording — the Ubuntu bug.
+      await cb(pngPayload(1024, 800));
+
+      await expect(handle.firstFrame()).rejects.toThrow(
+        /frames are 1024x800 but the recording is 1024x640/,
+      );
+      expect(handle.stats().startedAt).toBeNull(); // the capture never became a recording
+    });
+
+    it('accepts a HiDPI-rounded frame (1366x854 for 1024x640 is 0.03% off)', async () => {
+      const { startScreencast } = await import('../src/harness.js');
+      const { listeners, session } = makeFrameSession();
+      const { write, ffmpeg } = makeFfmpeg(() => true);
+
+      const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true, {
+        width: 1024,
+        height: 640,
+      });
+      await listeners['Page.screencastFrame'][0](pngPayload(1366, 854));
+
+      await expect(handle.firstFrame()).resolves.toBeGreaterThan(0);
+      expect(write).toHaveBeenCalledTimes(1); // the frame still reaches ffmpeg
+    });
+
+    it('skips the guard for unparseable stub frames and when no size is expected', async () => {
+      const { startScreencast } = await import('../src/harness.js');
+
+      // Stub bytes are not a PNG: nothing to measure, nothing may throw.
+      const stub = makeFrameSession();
+      const stubFfmpeg = makeFfmpeg(() => true);
+      const stubHandle = await startScreencast(
+        stub.session as unknown as CDPSession,
+        stubFfmpeg.ffmpeg,
+        30,
+        true,
+        { width: 1024, height: 640 },
+      );
+      await stub.listeners['Page.screencastFrame'][0](framePayload);
+      await expect(stubHandle.firstFrame()).resolves.toBeGreaterThan(0);
+
+      // No `expected` → historical behavior: any frame size is accepted.
+      const open = makeFrameSession();
+      const openFfmpeg = makeFfmpeg(() => true);
+      const openHandle = await startScreencast(
+        open.session as unknown as CDPSession,
+        openFfmpeg.ffmpeg,
+        30,
+        true,
+      );
+      await open.listeners['Page.screencastFrame'][0](pngPayload(1024, 800));
+      await expect(openHandle.firstFrame()).resolves.toBeGreaterThan(0);
     });
   });
 });

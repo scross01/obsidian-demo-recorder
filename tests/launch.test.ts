@@ -237,6 +237,18 @@ describe('launchObsidian (TEST-03)', () => {
     expect(typeof evalCalls[0][0]).toBe('function');
   });
 
+  it('re-sizes the window AFTER boot — Obsidian restores its own bounds mid-startup (Ubuntu fix)', () => {
+    const sizeCallIdx = page.evaluate.mock.calls
+      .map((c, i) => (String(c[0]).includes('setSize') ? i : -1))
+      .filter((i) => i >= 0);
+    expect(sizeCallIdx.length).toBeGreaterThanOrEqual(2); // launch-time + post-boot
+    const lastSizeOrder = Math.max(
+      ...sizeCallIdx.map((i) => page.evaluate.mock.invocationCallOrder[i]),
+    );
+    const workspaceWaitOrder = page.waitForSelector.mock.invocationCallOrder[0];
+    expect(lastSizeOrder).toBeGreaterThan(workspaceWaitOrder);
+  });
+
   it('registers exactly one SIGTERM/SIGINT handler (plan 003-B wiring)', () => {
     expect(countsAfter.sigterm).toBe(countsBefore.sigterm + 1);
     expect(countsAfter.sigint).toBe(countsBefore.sigint + 1);
@@ -384,5 +396,46 @@ describe('launchObsidian (TEST-03)', () => {
       exitSpy.mockRestore();
       errSpy.mockRestore();
     }
+  });
+});
+
+// Ubuntu 26.04, flatpak Obsidian 1.14.4 (measured 2026-10-11): Obsidian
+// restores its own window bounds ~1s into startup, overwriting the
+// launch-time setSize. The post-boot pass reads the content bounds back
+// through Electron — window.innerWidth/Height cannot verify anything because
+// setViewportSize's emulation override reports the emulated viewport.
+describe('sizeObsidianWindow', () => {
+  function fakePage(readbacks: unknown[]) {
+    let i = 0;
+    const evaluate = vi.fn(
+      async (_fn: unknown, _arg?: unknown) => readbacks[Math.min(i++, readbacks.length - 1)],
+    );
+    return { page: { evaluate } as never, evaluate };
+  }
+
+  it('accepts when the content bounds read back at the requested size', async () => {
+    const { sizeObsidianWindow } = await import('../src/harness.js');
+    const { page, evaluate } = fakePage([{ width: 1024, height: 640 }]);
+
+    await expect(sizeObsidianWindow(page, 1024, 640)).resolves.toBe(true);
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    expect(typeof evaluate.mock.calls[0][0]).toBe('function');
+    expect(evaluate.mock.calls[0][1]).toEqual({ w: 1024, h: 640 });
+  });
+
+  it('retries a window-manager refusal and reports false when it never sticks', async () => {
+    const { sizeObsidianWindow } = await import('../src/harness.js');
+    const { page, evaluate } = fakePage([{ width: 1024, height: 800 }]); // WM keeps its own size
+
+    await expect(sizeObsidianWindow(page, 1024, 640)).resolves.toBe(false);
+    expect(evaluate).toHaveBeenCalledTimes(3);
+  });
+
+  it('a page with nothing readable still gets the resize request, unverified', async () => {
+    const { sizeObsidianWindow } = await import('../src/harness.js');
+    const { page, evaluate } = fakePage([null]);
+
+    await expect(sizeObsidianWindow(page, 800, 600)).resolves.toBe(true);
+    expect(evaluate).toHaveBeenCalledTimes(1);
   });
 });

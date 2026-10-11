@@ -266,11 +266,28 @@ export interface CaptureStats {
   clampLostFrames: number;
 }
 
+/**
+ * PNG IHDR dimensions, or null when the buffer is not a PNG (the tests feed
+ * stub frames; the aspect guard must never throw inside the frame handler).
+ */
+function pngFrameSize(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) return null;
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
 export async function startScreencast(
   session: CDPSession,
   ffmpeg: ChildProcess,
   fps: number,
   frameDuplication = true,
+  /**
+   * The video's output size. When given, the first frame's aspect ratio is
+   * checked against it — the encode is a forced scale, so a frame whose
+   * aspect differs stretches the entire recording (Ubuntu26.04 findings).
+   */
+  expected?: { width: number; height: number },
 ): Promise<ScreencastHandle> {
   let frameCount = 0;
   let lastFrameTime: number | null = null;
@@ -293,9 +310,17 @@ export async function startScreencast(
   }
 
   let settleFirstFrame: ((at: number) => void) | null = null;
-  const firstFramePromise = new Promise<number>((resolve) => {
+  let settleFirstFrameError: ((err: Error) => void) | null = null;
+  /** Set when the first frame's aspect ratio contradicts the output size. */
+  let frameError: Error | null = null;
+  const firstFramePromise = new Promise<number>((resolve, reject) => {
     settleFirstFrame = resolve;
+    settleFirstFrameError = reject;
   });
+  // firstFrame() is the only consumer; keep the rejection "handled" so a
+  // caller that never awaits (preview-style flows) cannot trip an unhandled
+  // rejection — awaiting it later still rejects.
+  firstFramePromise.catch(() => {});
 
   const writeFrame = (buffer: Buffer): void => {
     if (!ffmpeg.stdin || ffmpeg.stdin.destroyed) return;
@@ -383,9 +408,34 @@ export async function startScreencast(
         lastFrameTime = now;
       }
       lastFrameBuffer = pngBuffer;
-      if (firstFrameAt === null) {
-        firstFrameAt = now;
-        settleFirstFrame?.(now);
+      if (firstFrameAt === null && frameError === null) {
+        // Aspect guard: the video is a forced scale of every frame to
+        // `expected`, so a frame whose aspect ratio differs stretches the
+        // whole recording. HiDPI rounding is fractions of a percent
+        // (1024x640 at 1.333 → 1366x854 = 0.03%), so anything past the
+        // tolerance is a real window/render mismatch — fail loudly rather
+        // than ship a squashed demo (PRODUCT principle 3).
+        const frameSize = pngFrameSize(pngBuffer);
+        const target = expected && expected.width > 0 && expected.height > 0 ? expected : null;
+        const mismatched =
+          target &&
+          frameSize &&
+          Math.abs(frameSize.width / frameSize.height - target.width / target.height) /
+            (target.width / target.height) >
+            0.02;
+        if (mismatched && target && frameSize) {
+          frameError = new Error(
+            `Screencast frames are ${frameSize.width}x${frameSize.height} but the recording ` +
+              `is ${target.width}x${target.height} — scaling would distort the video. ` +
+              'The Obsidian window did not match the recording size (a window-manager size ' +
+              'limit or a display-scale mismatch). Resize the Obsidian window to the recording ' +
+              'size, then record again.',
+          );
+          settleFirstFrameError?.(frameError);
+        } else {
+          firstFrameAt = now;
+          settleFirstFrame?.(now);
+        }
       }
     }
 
@@ -420,24 +470,31 @@ export async function startScreencast(
     // must see `endedAt`, which only exists once the tail has been flushed.
     stats,
 
-    firstFrame: (timeoutMs = 3_000) =>
-      firstFrameAt !== null
-        ? Promise.resolve(firstFrameAt)
-        : new Promise<number>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              reject(
-                new Error(
-                  `Obsidian sent no screencast frame within ${timeoutMs}ms — ` +
-                    'the capture never started. Check that the window is visible ' +
-                    'and not minimised, then record again.',
-                ),
-              );
-            }, timeoutMs);
-            firstFramePromise.then((at) => {
-              clearTimeout(timer);
-              resolve(at);
-            });
-          }),
+    firstFrame: (timeoutMs = 3_000) => {
+      if (frameError) return Promise.reject(frameError);
+      if (firstFrameAt !== null) return Promise.resolve(firstFrameAt);
+      return new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Obsidian sent no screencast frame within ${timeoutMs}ms — ` +
+                'the capture never started. Check that the window is visible ' +
+                'and not minimised, then record again.',
+            ),
+          );
+        }, timeoutMs);
+        firstFramePromise.then(
+          (at) => {
+            clearTimeout(timer);
+            resolve(at);
+          },
+          (err) => {
+            clearTimeout(timer);
+            reject(err);
+          },
+        );
+      });
+    },
 
     // The tail flush IS the end of the capture: it pays for every frame owed
     // since the last one, and the instant it does is the instant the video
@@ -490,6 +547,60 @@ export async function stopScreencast(
       resolve();
     });
   });
+}
+
+/**
+ * Size the Obsidian window's CONTENT area to exactly `width` x `height` and
+ * read the result back from Electron. Resolves `true` when the size is
+ * verified (or when there is nothing to verify against), `false` when the
+ * window manager refused.
+ *
+ * Why a second sizing pass exists (measured on Ubuntu 26.04, flatpak
+ * Obsidian 1.14.4, 2026-10-11): Obsidian restores its own window bounds ~1 s
+ * into startup, overwriting the launch-time setSize with its default
+ * 1024x800 — the window then opens at the wrong height while the screencast
+ * keeps capturing. Re-applying after the app has booted sticks. The readback
+ * MUST come from `getCurrentWindow().getContentBounds()`:
+ * `window.innerWidth/innerHeight` report the setViewportSize emulation
+ * override, not the real window, so they always "look right".
+ */
+export async function sizeObsidianWindow(
+  page: Page,
+  width: number,
+  height: number,
+  attempts = 3,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const readback = await page.evaluate(
+      ({ w, h }) => {
+        try {
+          const remote = (window as any).require('electron')?.remote;
+          const currentWindow = remote?.getCurrentWindow?.();
+          if (currentWindow?.setSize) {
+            currentWindow.setSize(w, h);
+            currentWindow.setPosition(100, 100);
+          } else {
+            window.resizeTo(w, h);
+          }
+          const bounds = currentWindow?.getContentBounds?.();
+          if (!bounds?.width || !bounds?.height) return null;
+          return { width: bounds.width, height: bounds.height };
+        } catch {
+          window.resizeTo(w, h);
+          return null;
+        }
+      },
+      { w: width, h: height },
+    );
+    // No Electron remote (or no readable bounds): the request was still
+    // issued — accept it rather than brick the launch. Only a READABLE
+    // mismatch retries.
+    if (!readback || typeof readback !== 'object' || !('width' in readback)) return true;
+    const { width: gotW, height: gotH } = readback as { width: number; height: number };
+    if (Math.abs(gotW - width) <= 2 && Math.abs(gotH - height) <= 2) return true;
+    if (attempt < attempts - 1) await sleep(250);
+  }
+  return false;
 }
 
 export async function launchObsidian(config: HarnessConfig): Promise<{
@@ -637,6 +748,20 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
     });
     await sleep(300);
 
+    // Obsidian re-applies its own window bounds during startup (on Ubuntu the
+    // launch-time setSize above is overwritten back to 1024x800 ~1 s after
+    // spawn). Size the window AGAIN now that boot has settled — an off-height
+    // window means every captured frame's aspect is wrong — and say so loudly
+    // if the window manager refuses the size.
+    const windowSized = await sizeObsidianWindow(page, config.width, config.height);
+    if (!windowSized) {
+      log(
+        'normal',
+        `! Obsidian would not settle at ${config.width}x${config.height} — ` +
+          'the window manager is overriding the window size; the recording may be distorted',
+      );
+    }
+
     // NOTE: layout (left/right split, ribbon, status bar) is owned by
     // record.ts's setup-driven reset — do NOT hide the left split here;
     // an unconditional display:none silently overrode `hideLeftSidebar: false`
@@ -666,6 +791,7 @@ export async function launchObsidian(config: HarnessConfig): Promise<{
         ffmpegProcess,
         config.fps,
         config.frameDuplication,
+        { width: config.width, height: config.height },
       );
       // "Recording has started" means frames are FLOWING, not that we asked.
       // The first frame's wall clock is the video's real t=0 — stamping any
