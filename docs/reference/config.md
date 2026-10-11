@@ -178,7 +178,7 @@ from "the script moved on".
 |-------|---------|
 | `video.file` / `video.captureMs` | The recording this describes, and the wall-clock window the capture covered — from the first frame to the flushed tail. It is *not* the last marker's end: the video runs on past the last action, and comparing the two would report drift on every run. |
 | `video.frames` / `video.fps` | Frames written to the encoder. The video's own length is `frames × 1/fps`, so these are what let a consumer check the capture against the file. |
-| `video.clampLostMs` | Time the recorder's catch-up clamp refused to send as frames. After a long stall it will not replay the backlog (that burst delays the screencast ack and makes Chromium *drop* frames instead), so this is real time the wall clock charged for and the video does not contain. Normally `0`; non-zero means the video is short by that much. |
+| `video.clampLostMs` | Frames the recorder still **owes** the video: the backlog the catch-up clamp refused to send in one burst (a replay delays the screencast ack and makes Chromium *drop* frames instead), plus time skipped while the encoder's pipe was full. The clamp bounds the *burst*; the debt itself is repaid gradually — at most one frame per arriving frame — and in full when the capture flushes, so on a healthy run this reads `0` by the time the sidecar is written. Non-zero means the video is genuinely short by `clampLostMs` of time. |
 | `markers[].kind` | `titleCard`, `endCard`, `scene` or `action` |
 | `markers[].sceneIndex` / `actionIndex` | Where in the script the marker belongs (`-1` for cards and scene rows) |
 | `markers[].type` | The action's type, for `action` markers |

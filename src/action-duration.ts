@@ -8,6 +8,13 @@ import type { Action, Scene, VideoScript } from './types.js';
  * every action is the uniform post-action delay (default 300 ms — the same
  * constant `record` applies); per-type costs layer the waits the runner
  * actually performs on top of it.
+ *
+ * Calibration (2026-10-10): the constants below were checked against the
+ * measured marker spans of a real `example.demo.ts` recording (its
+ * timeline.json). The open-and-focus/type/press costs were 400 ms/2 s/140 ms
+ * per use off — enough that the board's total ran ~1.3 s short of the video,
+ * which reads as "the recording is longer than the timeline". When the
+ * runner's waits change, re-measure against a sidecar rather than guessing.
  */
 
 export interface DurationEstimateOptions {
@@ -22,6 +29,12 @@ const HOVER_COST_MS = 150;
 const MOUSE_MOVE_COST_MS = 300; // default natural-path glide duration
 const OPEN_FILE_COST_MS = 500; // post-open settle in openFile()
 const COMMAND_COST_MS = 300; // post-command settle in runCommand()
+const FOCUS_EDITOR_COST_MS = 100; // focusActiveEditor: visible-check + click (measured ~100)
+const FOCUS_WAIT_MS = 300; // the explicit wait between openFile() and focusing
+const PRE_TYPE_WAIT_MS = 100; // type-in-file's wait between focus and first keystroke
+const KEYSTROKE_COST_MS = 3; // CDP dispatch per character, on top of the key delay
+const TYPE_TARGETING_COST_MS = 300; // type-with-selector: resolve + 2×100 waits + click
+const PRESS_COST_MS = 10; // one keyboard.press dispatch (measured ~4 ms; margin kept)
 
 /**
  * Estimated wall-clock cost of one action in ms, INCLUDING the trailing
@@ -35,13 +48,25 @@ export function estimateActionMs(action: Action, opts: DurationEstimateOptions =
     case 'wait':
       return action.ms + delay;
     case 'type':
-      return action.text.length * (action.delay ?? typeDelay) + delay;
-    case 'type-in-file':
       return (
-        OPEN_FILE_COST_MS + 300 + 100 + action.text.length * (action.delay ?? typeDelay) + delay
+        (action.selector ? TYPE_TARGETING_COST_MS : 0) +
+        action.text.length * ((action.delay ?? typeDelay) + KEYSTROKE_COST_MS) +
+        delay
+      );
+    case 'type-in-file':
+      // openFile + wait + focus + pre-type wait, then the keystrokes. The
+      // focus cost is real: measured type-in-file spans include it and the
+      // previous estimate (without it) ran ~100 ms light per use.
+      return (
+        OPEN_FILE_COST_MS +
+        FOCUS_WAIT_MS +
+        FOCUS_EDITOR_COST_MS +
+        PRE_TYPE_WAIT_MS +
+        action.text.length * ((action.delay ?? typeDelay) + KEYSTROKE_COST_MS) +
+        delay
       );
     case 'press':
-      return (action.repeat ?? 1) * 50 + delay;
+      return (action.repeat ?? 1) * PRESS_COST_MS + delay;
     case 'click':
     case 'right-click':
     case 'dblclick':
@@ -63,8 +88,11 @@ export function estimateActionMs(action: Action, opts: DurationEstimateOptions =
     case 'command':
       return COMMAND_COST_MS + delay;
     case 'open-file':
-    case 'open-and-focus':
       return OPEN_FILE_COST_MS + delay;
+    case 'open-and-focus':
+      // openFile + the explicit wait + focusActiveEditor. Measured 1170/1231 ms
+      // against an 800 ms estimate — the two waits were missing.
+      return OPEN_FILE_COST_MS + FOCUS_WAIT_MS + FOCUS_EDITOR_COST_MS + delay;
     case 'screenshot':
     case 'evaluate':
     case 'fill':

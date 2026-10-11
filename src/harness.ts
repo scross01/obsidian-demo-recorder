@@ -255,7 +255,14 @@ export interface CaptureStats {
   endedAt: number | null;
   /** Frames written to ffmpeg, catch-up duplicates included. */
   frames: number;
-  /** Frames PERF-05's 2 s clamp refused to duplicate, and so lost. */
+  /**
+   * Outstanding frame DEBT — wall-clock time the video does not (yet)
+   * contain: frames PERF-05's 2 s clamp refused to send in one burst, plus
+   * frames skipped while ffmpeg's stdin was backpressured. Repaid gradually
+   * (≤ 1 frame per arriving frame) and in full by flushTail(), so on a healthy
+   * run this is 0 by the time the sidecar is written. Non-zero means the
+   * video is genuinely short by this many frames.
+   */
   clampLostFrames: number;
 }
 
@@ -270,7 +277,10 @@ export async function startScreencast(
   let lastFrameBuffer: Buffer | null = null;
   let firstFrameAt: number | null = null;
   let endedAt: number | null = null;
-  let clampLostFrames = 0;
+  /** Frames owed back to the video; see CaptureStats#clampLostFrames. */
+  let frameDebt = 0;
+  /** Fractional frame carried between gaps, so rounding is unbiased (see owedFrames). */
+  let frameCarry = 0;
   const frameIntervalMs = 1000 / fps;
   // Backpressure: when ffmpeg's stdin buffers up (write returns false), stop
   // duplicating until 'drain'. The NEW frame is still written — dropping it
@@ -297,22 +307,31 @@ export async function startScreencast(
    * Frames owed between the last frame and `atMs`, clamped, with anything the
    * clamp dropped counted rather than forgotten.
    *
-   * ROUND, not floor. Truncating loses half a frame on every gap; across the
-   * few hundred gaps in a demo that is most of a second of video, and it
-   * accumulates, so every timestamp after it drifts later. Rounding makes the
-   * error a coin flip per gap instead of a one-way ratchet.
+   * Round the SCHEDULE, not each gap: `frameCarry` holds the fractional frame
+   * left over (Bresenham-style), so the frame count converges on the exact
+   * wall clock no matter how the gaps fall. Plain per-gap rounding is NOT the
+   * coin flip it looks like — typed demos deliver frames at keystroke cadence
+   * (50–55 ms ≈ 1.5–1.65 frames at 30 fps), where it rounds up nearly every
+   * time. Measured 2026-10-10: once the clamp debt was repaid, per-gap
+   * rounding alone left the video 783 ms LONGER than its own captureMs; the
+   * carry bounds the running error to ±1 frame.
    */
   const owedFrames = (atMs: number): number => {
     if (!frameDuplication || lastFrameTime === null || lastFrameBuffer === null) return 0;
-    const expected = Math.round((atMs - lastFrameTime) / frameIntervalMs);
+    const exact = (atMs - lastFrameTime) / frameIntervalMs + frameCarry;
+    const expected = Math.round(exact);
+    frameCarry = exact - expected;
     // PERF-05: clamp catch-up duplicates to 2 s of frames (fps * 2). After a
     // stall, an unbounded synchronous write burst delays the screencast ack;
     // Chromium then throttles the screencast and frames stutter or drop
     // entirely. Losing far-past duplicates is the lesser cost — recording
-    // quality is the product. Do NOT remove the clamp. It does cost real
-    // time, so the loss is counted here and reported in the sidecar.
+    // quality is the product. Do NOT remove the clamp. But the clamp bounds
+    // BURSTS, not totals: what it refuses is owed back, accruing as frame
+    // debt that later frames repay at ≤ 1 frame each (and the tail flush
+    // pays in full) — otherwise a single `wait 2000` would silently shorten
+    // the video and shift every marker after it.
     const capped = Math.min(expected, fps * 2);
-    if (expected > capped) clampLostFrames += expected - capped;
+    if (expected > capped) frameDebt += expected - capped;
     return capped;
   };
 
@@ -322,15 +341,47 @@ export async function startScreencast(
     const now = Date.now();
 
     if (ffmpeg.stdin && !ffmpeg.stdin.destroyed) {
-      if (stdinReady) {
-        const expectedFrames = owedFrames(now);
-        for (let i = 1; i < expectedFrames; i++) {
-          writeFrame(lastFrameBuffer!);
+      // Account the gap exactly once per arriving frame (rounding carry, clamp
+      // accrual). Duplication mode OWNS the frame schedule; control mode
+      // writes every real frame and never accounts.
+      const carriedDebt = frameDebt; // debt in from EARLIER frames only — this
+      // event's own accrual must never be repaid by this same event, or the
+      // clamp's count would under-report the stall that just happened.
+      const expectedFrames = frameDuplication ? owedFrames(now) : 0;
+      // Sub-frame gap: absorb rather than write. image2pipe cannot represent
+      // less than one frame of time, so a CDP burst (two frames a few ms
+      // apart) would otherwise cost an unaccounted frame — the video ends up
+      // LONGER than the captureMs it claims. The CONTENT still advances (a
+      // burst can carry the moment something appears, and the next write —
+      // catch-up or the tail — must show it), but the clock does not.
+      const absorb =
+        frameDuplication &&
+        expectedFrames === 0 &&
+        lastFrameTime !== null &&
+        lastFrameBuffer !== null;
+      if (!absorb) {
+        if (stdinReady) {
+          // Repay ONE frame of debt first — carried-in debt only, never debt
+          // accrued by this event (so the event that hits the clamp still
+          // reports the full loss), and never more than one frame (so a
+          // single event stays within the PERF-05 burst budget).
+          if (carriedDebt > 0 && lastFrameBuffer !== null) {
+            writeFrame(lastFrameBuffer);
+            frameDebt--;
+          }
+          for (let i = 1; i < expectedFrames; i++) {
+            writeFrame(lastFrameBuffer!);
+          }
+        } else if (frameDuplication) {
+          // Backpressured: the gap is still accounted (rounding carry, clamp
+          // excess) but not written — those frames are owed, not forgotten.
+          // One of them is the new frame written below.
+          frameDebt += Math.max(0, expectedFrames - 1);
         }
+        // Always write the new frame, even when backpressured.
+        writeFrame(pngBuffer);
+        lastFrameTime = now;
       }
-      // Always write the new frame, even when backpressured.
-      writeFrame(pngBuffer);
-      lastFrameTime = now;
       lastFrameBuffer = pngBuffer;
       if (firstFrameAt === null) {
         firstFrameAt = now;
@@ -359,7 +410,7 @@ export async function startScreencast(
     startedAt: firstFrameAt,
     endedAt,
     frames: frameCount,
-    clampLostFrames,
+    clampLostFrames: frameDebt,
   });
 
   return {
@@ -394,8 +445,15 @@ export async function startScreencast(
     flushTail: () => {
       const now = Date.now();
       if (lastFrameBuffer !== null) {
-        const owed = owedFrames(now);
+        const owed = owedFrames(now); // may accrue this final gap's clamp excess
         for (let i = 0; i < owed; i++) writeFrame(lastFrameBuffer);
+        // Pay ALL outstanding debt here and only here: the capture is over,
+        // the screencast is stopped and no ack is waiting on us, so the
+        // PERF-05 burst concern does not apply to the tail. This is what
+        // makes the video's length match captureMs instead of coming up
+        // short by whatever a long static hold cost.
+        for (let i = 0; i < frameDebt; i++) writeFrame(lastFrameBuffer);
+        frameDebt = 0;
       }
       lastFrameTime = now;
       endedAt = now;

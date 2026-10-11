@@ -236,7 +236,7 @@ describe('harness', () => {
     return { listeners, session };
   }
 
-  function makeFfmpeg(writeImpl: () => boolean) {
+  function makeFfmpeg(writeImpl: (buf: Buffer) => boolean) {
     const stdinListeners: Record<string, Array<() => void>> = {};
     const write = vi.fn(writeImpl);
     const ffmpeg = {
@@ -302,10 +302,69 @@ describe('harness', () => {
     await cb({ ...framePayload, sessionId: 2 });
     expect(write).toHaveBeenCalledTimes(3); // 2 frames for this gap + the first
 
-    // A gap shorter than one frame still costs exactly one frame.
+    // A gap shorter than one frame is ABSORBED: it costs no frame of video
+    // (its content carries into the slot instead). Writing it anyway would
+    // make the video longer than the wall clock — every CDP burst adds an
+    // unaccounted frame; measured 2026-10-10 at ~7 frames per 30 s demo.
     nowSpy.mockReturnValue(3_000_000 + 50 + 10);
     await cb({ ...framePayload, sessionId: 3 });
-    expect(write).toHaveBeenCalledTimes(4);
+    expect(write).toHaveBeenCalledTimes(3);
+
+    nowSpy.mockRestore();
+  });
+
+  it('sustained keystroke-cadence gaps do not inflate the video (rounding carry)', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(10_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload);
+    // 12 frames at 50 ms — keystroke cadence. Each gap is ~1.5 frames, so
+    // per-gap rounding rounds up (or down) EVERY time and the video drifts
+    // ~33% long (or short) on that action. Measured 2026-10-10 on example.demo.ts:
+    // typing alone left the video 783 ms longer than its own captureMs.
+    // The carry diffuses the error: total = exactly round(600 ms) = 18 frames.
+    for (let i = 1; i <= 12; i++) {
+      nowSpy.mockReturnValue(10_000_000 + i * 50);
+      await cb({ ...framePayload, sessionId: i + 1 });
+    }
+    expect(handle.getFrameCount()).toBe(1 + 18);
+    expect(handle.stats().clampLostFrames).toBe(0);
+
+    nowSpy.mockRestore();
+  });
+
+  it('an absorbed frame still carries its content forward to the next write', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(11_000_000);
+    const frameBBuffer = Buffer.from('B');
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+    const frameA = { data: Buffer.from('A').toString('base64'), sessionId: 1 };
+    const frameB = { data: Buffer.from('B').toString('base64'), sessionId: 2 };
+
+    await cb(frameA); // written
+    nowSpy.mockReturnValue(11_000_000 + 10);
+    await cb(frameB); // sub-frame gap: absorbed, no write…
+    expect(write).toHaveBeenCalledTimes(1);
+
+    // …but every frame the tail writes from here is the LATEST content.
+    // A burst can carry the moment something appears (the endCard paint
+    // right before the last static hold is exactly this case); dropping the
+    // buffer would leave the video showing the pre-burst frame forever.
+    nowSpy.mockReturnValue(11_000_000 + 1_000);
+    handle.flushTail();
+    expect(write.mock.calls.length).toBeGreaterThan(1);
+    for (const [buf] of write.mock.calls.slice(1)) {
+      expect(buf).toEqual(frameBBuffer);
+    }
 
     nowSpy.mockRestore();
   });
@@ -331,6 +390,59 @@ describe('harness', () => {
     await cb({ ...framePayload, sessionId: 2 });
     expect(handle.stats().frames).toBe(1 + 60);
     expect(handle.stats().clampLostFrames).toBe(150 - 60);
+
+    nowSpy.mockRestore();
+  });
+
+  // The clamp bounds BURSTS; what it refuses must be owed back, not lost.
+  // Measured on example.demo.ts (2026-10-10): a `wait 2000` near the end left
+  // the video 927 ms SHORT of its own sidecar's captureMs, shifting every
+  // marker after it.
+  it('clamp debt is repaid at most one frame per arriving frame', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { write, ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(7_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload);
+    nowSpy.mockReturnValue(7_000_000 + 5_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    // 150 owed, 60 sent: the other 90 are owed back, not written off.
+    expect(handle.stats().clampLostFrames).toBe(150 - 60);
+
+    // The next arriving frame repays exactly one — never a burst (PERF-05).
+    const before = write.mock.calls.length;
+    nowSpy.mockReturnValue(7_000_000 + 5_033);
+    await cb({ ...framePayload, sessionId: 3 });
+    expect(write.mock.calls.length).toBe(before + 2); // 1 repayment + the new frame
+    expect(handle.stats().clampLostFrames).toBe(150 - 60 - 1);
+
+    nowSpy.mockRestore();
+  });
+
+  it('flushTail pays the whole outstanding debt, so the video matches the wall clock', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    const { ffmpeg } = makeFfmpeg(() => true);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(8_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload);
+    nowSpy.mockReturnValue(8_000_000 + 5_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(handle.stats().clampLostFrames).toBe(90);
+
+    // 100 ms of tail (3 frames) plus every frame still owed: the capture is
+    // over, no ack is pending, so the tail may pay the debt in one go.
+    nowSpy.mockReturnValue(8_000_000 + 5_100);
+    handle.flushTail();
+    expect(handle.stats().frames).toBe(1 + 60 + 3 + 90);
+    expect(handle.stats().clampLostFrames).toBe(0);
 
     nowSpy.mockRestore();
   });
@@ -415,7 +527,8 @@ describe('harness', () => {
     await cb({ ...framePayload, sessionId: 3 });
     expect(write.mock.calls.length).toBe(afterBackpressure + 1);
 
-    // Drain → duplication resumes
+    // Drain → duplication resumes, and the backpressured gap's debt starts
+    // being repaid at one frame per arriving frame.
     writeResult = true;
     stdinListeners['drain'].forEach((fn) => fn());
     nowSpy.mockReturnValue(2_000_000 + 6_000);
@@ -424,6 +537,41 @@ describe('harness', () => {
 
     const acks = session.send.mock.calls.filter((c) => c[0] === 'Page.screencastFrameAck');
     expect(acks.length).toBe(4);
+
+    nowSpy.mockRestore();
+  });
+
+  it('backpressured gaps are owed back, not forgotten', async () => {
+    const { startScreencast } = await import('../src/harness.js');
+    const { listeners, session } = makeFrameSession();
+    let writeResult = true;
+    const { write, stdinListeners, ffmpeg } = makeFfmpeg(() => writeResult);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(9_000_000);
+
+    const handle = await startScreencast(session as unknown as CDPSession, ffmpeg, 30, true);
+    const cb = listeners['Page.screencastFrame'][0];
+
+    await cb(framePayload);
+
+    // Pipe fills: the burst is accepted (buffered), but the NEXT gap's dups
+    // are never attempted — that gap must still be owed.
+    writeResult = false;
+    nowSpy.mockReturnValue(9_000_000 + 2_000);
+    await cb({ ...framePayload, sessionId: 2 });
+    expect(handle.stats().clampLostFrames).toBe(0); // writes buffered, not lost
+    const whileBackpressured = write.mock.calls.length;
+    nowSpy.mockReturnValue(9_000_000 + 4_000);
+    await cb({ ...framePayload, sessionId: 3 });
+    expect(write.mock.calls.length).toBe(whileBackpressured + 1); // new frame only
+    // 60 frames owed for the skipped gap, minus the new frame being written.
+    expect(handle.stats().clampLostFrames).toBe(59);
+
+    // Drain: one frame of that debt is repaid alongside the normal catch-up.
+    writeResult = true;
+    stdinListeners['drain'].forEach((fn) => fn());
+    nowSpy.mockReturnValue(9_000_000 + 6_000);
+    await cb({ ...framePayload, sessionId: 4 });
+    expect(handle.stats().clampLostFrames).toBe(58);
 
     nowSpy.mockRestore();
   });

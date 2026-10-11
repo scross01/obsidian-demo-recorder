@@ -11,10 +11,27 @@ describe('estimateActionMs', () => {
   });
 
   it('type scales with text length and per-keystroke delay', () => {
-    expect(estimateActionMs({ type: 'type', text: 'abcd', delay: 50 })).toBe(4 * 50 + 300);
+    // 3 ms/char of CDP dispatch on top of the key delay — measured 2026-10-10
+    // (60 chars @ 50 ms typed in 3465 ms against a 3300 ms estimate).
+    expect(estimateActionMs({ type: 'type', text: 'abcd', delay: 50 })).toBe(4 * 50 + 4 * 3 + 300);
     expect(
       estimateActionMs({ type: 'type', text: 'abcd' }, { actionDelay: 0, typeDelay: 10 }),
-    ).toBe(40);
+    ).toBe(4 * 13);
+  });
+
+  it('open-and-focus / type-in-file include the focus-editor cost (measured)', () => {
+    // example.demo.ts spans, 2026-10-10: open-and-focus measured 1231/1170 ms
+    // against an 800 ms estimate; type-in-file (21 chars @ 500 ms) 11817 ms.
+    // Missing waits here were why the board ran ~1 s short of the video.
+    expect(estimateActionMs({ type: 'open-and-focus', name: 'a.md' })).toBe(500 + 300 + 100 + 300);
+    expect(
+      estimateActionMs({ type: 'type-in-file', name: 'a.md', text: 'x'.repeat(21), delay: 500 }),
+    ).toBe(500 + 300 + 100 + 100 + 21 * (500 + 3) + 300);
+    expect(estimateActionMs({ type: 'open-file', name: 'a.md' })).toBe(500 + 300);
+  });
+
+  it('press scales with repeat (measured ~4 ms per press)', () => {
+    expect(estimateActionMs({ type: 'press', key: 'Escape', repeat: 3 })).toBe(3 * 10 + 300);
   });
 
   it('transition and overlay-show use their durations', () => {
