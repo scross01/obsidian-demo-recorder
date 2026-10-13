@@ -685,16 +685,34 @@ async function prepareVault(
     scriptCorePlugins: Record<string, boolean>;
     /** Local theme folders (plan 085) — copied pre-launch so Obsidian sees them at startup. */
     localThemes: Array<{ name: string; sourceDir: string }>;
-    /** Community theme NAMES (plan 085) — installed directly from GitHub
-     *  releases; the 1.13 settings window is invisible to Playwright. */
-    communityThemes: string[];
-    /** Plugins (plan 095): community (id-or-name, GitHub release) or local build. */
-    scriptPlugins: Array<{ idOrName: string; sourceDir?: string; enabled: boolean }>;
+    /** Community themes (plan 085) — installed directly from GitHub
+     *  releases; the 1.13 settings window is invisible to Playwright.
+     *  plan 100: `version` pins a release tag (omitted = latest). */
+    communityThemes: Array<{ name: string; version?: string }>;
+    /** Plugins (plan 095/100): community (id-or-name, GitHub release, optional
+     *  version pin) or local build. */
+    scriptPlugins: Array<{
+      idOrName: string;
+      sourceDir?: string;
+      enabled: boolean;
+      version?: string;
+    }>;
   },
   tmpVault: string,
 ): Promise<{ dir: string; installedPluginIds: string[] }> {
   const { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes, scriptPlugins } =
     ctx;
+  // plan 100 (DD3): sourceDir + version on one theme entry is a
+  // contradiction — a local build IS its version. Checked once, here, so
+  // all three vault paths fail identically, before anything is staged
+  // (and before launch).
+  for (const t of setup?.themes ?? []) {
+    if (typeof t !== 'string' && 'sourceDir' in t && 'version' in t && t.sourceDir && t.version) {
+      throw new Error(
+        `setup.themes entry "${t.name}": sourceDir and version cannot both be set — a local build IS its version; drop one`,
+      );
+    }
+  }
   // Plan 099: the asset cache lives under ~/.cache/obsidian-demo-recorder
   // (defaultCacheDir inside the module); ODR_CACHE_DIR is the env override
   // (tests/CI). Passing `undefined` lets the module's default resolver run.
@@ -708,6 +726,13 @@ async function prepareVault(
     const ids: string[] = [];
     for (const p of scriptPlugins) {
       if (p.sourceDir) {
+        // plan 100 (DD3): a local build IS its version — the combination is
+        // a contradiction, not a precedence rule. Fails loud before launch.
+        if (p.version) {
+          throw new Error(
+            `plugin "${p.idOrName}": sourceDir and version cannot both be set — a local build IS its version; drop one`,
+          );
+        }
         installPlugin(tmpVault, p.idOrName, p.sourceDir);
         if (p.enabled) {
           registerPlugin(tmpVault, p.idOrName);
@@ -718,6 +743,7 @@ async function prepareVault(
           enabled: p.enabled,
           timeoutMs: Number(opts.pluginTimeout),
           cacheDir,
+          version: p.version,
         });
         if (p.enabled) ids.push(canonicalId);
       }
@@ -736,20 +762,22 @@ async function prepareVault(
     for (const theme of localThemes) {
       installTheme(tmpVault, theme.name, theme.sourceDir);
     }
-    for (const name of communityThemes) {
-      await installCommunityTheme(tmpVault, name, {
+    for (const theme of communityThemes) {
+      await installCommunityTheme(tmpVault, theme.name, {
         timeoutMs: Number(opts.pluginTimeout),
         cacheDir,
+        version: theme.version,
       });
     }
     validateDefaultTheme(tmpVault, scriptSettings);
     return { dir: tmpVault, installedPluginIds: await stagePlugins() };
   }
   if (opts.vaultConfig) {
-    for (const name of communityThemes) {
-      await installCommunityTheme(tmpVault, name, {
+    for (const theme of communityThemes) {
+      await installCommunityTheme(tmpVault, theme.name, {
         timeoutMs: Number(opts.pluginTimeout),
         cacheDir,
+        version: theme.version,
       });
     }
     const config = await loadVaultConfig(opts.vaultConfig);
@@ -776,10 +804,11 @@ async function prepareVault(
     settings: scriptSettings,
     corePlugins: scriptCorePlugins,
   });
-  for (const name of communityThemes) {
-    await installCommunityTheme(tmpVault, name, {
+  for (const theme of communityThemes) {
+    await installCommunityTheme(tmpVault, theme.name, {
       timeoutMs: Number(opts.pluginTimeout),
       cacheDir,
+      version: theme.version,
     });
   }
   validateDefaultTheme(tmpVault, scriptSettings);
@@ -888,6 +917,16 @@ async function writeCache(state: CacheState): Promise<void> {
 /** Merge setup block with top-level settings (setup takes precedence). */
 function mergeScriptContext(script: VideoScript) {
   const setup = script.setup;
+  // plan 100 (rev. 2026-10-13): theme objects split LOCAL (with sourceDir)
+  // from COMMUNITY (strings, or objects carrying at most { name, version } —
+  // a release-tag pin; strings keep plan 085's latest semantics).
+  const scriptThemes: Array<{ name: string; version?: string }> = [];
+  const localThemes: Array<{ name: string; sourceDir: string }> = [];
+  for (const t of setup?.themes ?? []) {
+    if (typeof t === 'string') scriptThemes.push({ name: t, version: undefined });
+    else if ('sourceDir' in t) localThemes.push(t);
+    else scriptThemes.push({ name: t.name, version: t.version });
+  }
   return {
     setup,
     scriptSettings: {
@@ -901,22 +940,26 @@ function mergeScriptContext(script: VideoScript) {
     // plan 095 (rev. 2026-10-09): strings resolve by id OR name in the
     // community index and install from GitHub releases at vault setup; objects
     // are local builds ({ id, sourceDir }) or staged-disabled (enabled: false).
+    // plan 100: an object can pin a release TAG via `version` (latest when
+    // omitted); sourceDir + version is rejected at prepareVault (DD3).
     scriptPlugins: (setup?.plugins ?? []).map((p) =>
       typeof p === 'string'
-        ? { idOrName: p, sourceDir: undefined, enabled: true }
-        : { idOrName: p.id, sourceDir: p.sourceDir, enabled: p.enabled !== false },
+        ? { idOrName: p, sourceDir: undefined, enabled: true, version: undefined }
+        : {
+            idOrName: p.id,
+            sourceDir: p.sourceDir,
+            enabled: p.enabled !== false,
+            version: p.version,
+          },
     ),
     scriptPluginSettings: setup?.pluginSettings as Record<string, unknown> | undefined,
     // plan 085 (rev. 2026-10-08): strings install DIRECTLY from GitHub
     // releases during vault setup — Obsidian 1.13 moved Settings into its own
     // window, so the old post-launch UI flow cannot see the browser modal.
-    // Objects copy a local folder into the vault pre-launch (unchanged).
-    scriptThemes: (setup?.themes ?? []).filter(
-      (t): t is string => typeof t === 'string',
-    ) as string[],
-    localThemes: (setup?.themes ?? []).filter(
-      (t): t is { name: string; sourceDir: string } => typeof t !== 'string',
-    ),
+    // plan 100: the split is LOCAL (object WITH sourceDir) vs COMMUNITY
+    // (strings, plus objects carrying at most { name, version } — a pin).
+    scriptThemes,
+    localThemes,
   };
 }
 
@@ -960,7 +1003,7 @@ function buildLaunchConfig(
 async function installExtras(
   page: Page,
   ctx: {
-    scriptThemes: string[];
+    scriptThemes: Array<{ name: string; version?: string }>;
     scriptPluginSettings?: Record<string, unknown>;
   },
   log: Log,

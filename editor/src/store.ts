@@ -365,10 +365,11 @@ export class EditorStore {
   // ── Themes (plan 087) ──────────────────────────────────────────────
 
   /** Theme entries live at `setup.themes` (plan 085): community-install
-   *  strings or local `{ name, sourceDir }` folders. */
-  themeEntries(): Array<string | { name: string; sourceDir: string }> {
+   *  strings, local `{ name, sourceDir }` folders, or pinned community
+   *  `{ name, version }` entries (plan 100; version = release tag). */
+  themeEntries(): Array<string | { name: string; sourceDir?: string; version?: string }> {
     const themes = (this.model.setup as Record<string, unknown> | undefined)?.themes as
-      Array<string | { name: string; sourceDir: string }> | undefined;
+      Array<string | { name: string; sourceDir?: string; version?: string }> | undefined;
     return themes ?? [];
   }
 
@@ -388,20 +389,27 @@ export class EditorStore {
     return (plugins ?? []).map((p) => (typeof p === 'string' ? p : p.id));
   }
 
-  addThemeEntry(entry: string | { name: string; sourceDir: string }): void {
+  addThemeEntry(
+    entry: string | { name: string; sourceDir: string } | { name: string; version: string },
+  ): void {
     const setup = (this.model.setup ??= {}) as Record<string, unknown>;
-    const themes = (setup.themes ??= []) as Array<string | { name: string; sourceDir: string }>;
+    const themes = (setup.themes ??= []) as Array<
+      string | { name: string; sourceDir: string } | { name: string; version: string }
+    >;
     themes.push(entry);
     this.touch();
   }
 
-  patchThemeEntry(index: number, patch: Partial<{ name: string; sourceDir: string }>): void {
+  patchThemeEntry(
+    index: number,
+    patch: Partial<{ name: string; sourceDir: string; version: string }>,
+  ): void {
     const themes = this.themeEntries();
     const entry = themes[index];
     if (!entry || typeof entry === 'string') return; // strings are not patchable
     for (const [key, value] of Object.entries(patch)) {
-      if (value === undefined) delete entry[key as 'name' | 'sourceDir'];
-      else entry[key as 'name' | 'sourceDir'] = value;
+      if (value === undefined) delete entry[key as 'name' | 'sourceDir' | 'version'];
+      else entry[key as 'name' | 'sourceDir' | 'version'] = value;
     }
     this.touch();
   }
@@ -423,17 +431,23 @@ export class EditorStore {
   // ── Community plugins (plan 097) ───────────────────────────────
 
   /** Plugin entries live at `setup.plugins` (plan 095): community-install
-   *  strings (id or name) or local `{ id, sourceDir?, enabled? }` objects. */
-  pluginEntries(): Array<string | { id: string; sourceDir?: string; enabled?: boolean }> {
+   *  strings (id or name) or local `{ id, sourceDir?, enabled? }` objects;
+   *  plan 100 adds `version` (a GitHub release TAG pin; latest when absent). */
+  pluginEntries(): Array<
+    string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }
+  > {
     const plugins = (this.model.setup as Record<string, unknown> | undefined)?.plugins as
-      Array<string | { id: string; sourceDir?: string; enabled?: boolean }> | undefined;
+      | Array<string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }>
+      | undefined;
     return plugins ?? [];
   }
 
-  addPluginEntry(entry: string | { id: string; sourceDir?: string; enabled?: boolean }): void {
+  addPluginEntry(
+    entry: string | { id: string; sourceDir?: string; enabled?: boolean; version?: string },
+  ): void {
     const setup = (this.model.setup ??= {}) as Record<string, unknown>;
     const plugins = (setup.plugins ??= []) as Array<
-      string | { id: string; sourceDir?: string; enabled?: boolean }
+      string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }
     >;
     plugins.push(entry);
     this.touch();
@@ -444,9 +458,9 @@ export class EditorStore {
    *  means "install enabled", so flipping it must materialize the object). */
   patchPluginEntry(
     index: number,
-    patch: Partial<{ id: string; sourceDir: string; enabled: boolean }>,
+    patch: Partial<{ id: string; sourceDir: string; enabled: boolean; version: string }>,
   ): void {
-    type PluginEntry = { id: string; sourceDir?: string; enabled?: boolean };
+    type PluginEntry = { id: string; sourceDir?: string; enabled?: boolean; version?: string };
     const applyPatch = (entry: PluginEntry, p: typeof patch): void => {
       for (const [key, value] of Object.entries(p)) {
         if (value === undefined) delete (entry as Record<string, unknown>)[key];

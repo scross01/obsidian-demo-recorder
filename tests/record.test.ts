@@ -320,6 +320,79 @@ describe('record.run orchestration (TEST-02)', () => {
     expect(idChecks).toContain('my-plugin');
   });
 
+  // ── plan 100: version pinning ─────────────────────────────────────────
+  it('setup.plugins: { id, version } passes the pin through to installCommunityPlugin', async () => {
+    const { installCommunityPlugin } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { plugins: [{ id: 'dataview', version: '0.5.59' }] },
+    } as never);
+
+    await runRecord();
+
+    expect(installCommunityPlugin).toHaveBeenCalledWith(
+      expect.any(String),
+      'dataview',
+      expect.objectContaining({ version: '0.5.59', enabled: true }),
+    );
+  });
+
+  it('setup.themes: { name, version } passes the pin through to installCommunityTheme', async () => {
+    const { installCommunityTheme } = await import('../src/vault.js');
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { themes: [{ name: 'Minimal', version: '9.1.4' }] },
+    } as never);
+
+    await runRecord();
+
+    expect(installCommunityTheme).toHaveBeenCalledWith(
+      expect.any(String),
+      'Minimal',
+      expect.objectContaining({ version: '9.1.4' }),
+    );
+  });
+
+  it('plan 100: sourceDir + version on one plugin entry fails loud BEFORE launch', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { plugins: [{ id: 'x', sourceDir: 'y', version: 'z' }] },
+    } as never);
+
+    await runRecord();
+
+    const msgs = errSpy.mock.calls.map((c) => String(c.join(' '))).join('\n');
+    expect(msgs).toContain('sourceDir and version cannot both be set');
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled(); // failed BEFORE launch
+    errSpy.mockRestore();
+  });
+
+  it('plan 100: sourceDir + version on one theme entry fails loud BEFORE launch', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fs.writeFileSync(rawPath(), 'raw-bytes');
+    const { loadScript } = await import('../src/commands/load-script.js');
+    vi.mocked(loadScript).mockReturnValue({
+      ...scriptObj(),
+      setup: { themes: [{ name: 'skin', sourceDir: './skin', version: '1.0' }] },
+    } as never);
+
+    await runRecord();
+
+    const msgs = errSpy.mock.calls.map((c) => String(c.join(' '))).join('\n');
+    expect(msgs).toContain('sourceDir and version cannot both be set');
+    const { launchObsidian } = await import('../src/harness.js');
+    expect(launchObsidian).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
   it('plan 095: settings.theme not in the vault → setup fails loud naming what is installed', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fs.writeFileSync(rawPath(), 'raw-bytes');

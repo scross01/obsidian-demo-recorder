@@ -63,6 +63,26 @@ setup: {
 
 Disabled entries are excluded from the post-launch load verification.
 
+## Pinning a version
+
+A community entry can pin a specific GitHub release instead of tracking latest:
+
+```typescript
+setup: {
+  plugins: [
+    'dataview',                             // latest (string, unchanged)
+    { id: 'dataview', version: '0.5.59' }, // pinned to that release tag
+    { id: 'templater', enabled: false, version: '2.9.3' },
+  ],
+},
+```
+
+The pin value is the **release tag** as published on the plugin's GitHub releases page — not a semver range. Tags are tried as typed, then `v`-prefixed, then `v`-stripped (the community is mixed: most repos tag bare semver like `0.5.59`, a few older ones use `v`-prefixed); no match fails loud listing the spellings tried.
+
+`sourceDir` and `version` cannot be combined — a local build *is* its version; the contradiction fails loud before the recording starts.
+
+Multiple versions coexist in the [asset cache](/cli/index#cache) (`~/.cache/obsidian-demo-recorder/plugins/<id>/<tag>/`): pinning one version never evicts another, or latest. `odr cache list` shows what is stored, `odr cache update` moves only `latest` entries forward, and `odr cache remove <kind> <id> --version <tag>` prunes one tag.
+
 ## Plugin from local build
 
 For testing your own plugin during development, use a `{ id, sourceDir }` entry (or the `--plugin-path` CLI option):

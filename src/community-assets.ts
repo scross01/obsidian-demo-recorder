@@ -222,6 +222,69 @@ export async function readLatestRelease(
 }
 
 /**
+ * The tag spellings a pin can name: as typed, v-prefixed, v-stripped,
+ * deduped (probe-verified 2026-10-13: the Obsidian ecosystem is mixed —
+ * dataview/minimal and obsidian-git 2.x publish bare semver tags,
+ * obsidian-git 1.x published v-prefixed). Exact first, then v-prefix, then
+ * v-strip.
+ */
+function tagVariants(version: string): string[] {
+  const stripped = version.replace(/^v/, '');
+  return [...new Set([version, `v${stripped}`, stripped])];
+}
+
+/**
+ * Resolve a PINNED release by tag via the tag endpoint (plan 100). Same
+ * `{ tag_name, assets }` shape as the latest lookup; throws one plain
+ * error listing the tags attempted when none resolve.
+ */
+export async function fetchReleaseByTag(
+  repo: string,
+  version: string,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<ReleaseInfo> {
+  const tried = tagVariants(version);
+  for (const tag of tried) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { 'User-Agent': 'obsidian-demo-recorder' },
+    });
+    if (res.ok) return (await res.json()) as ReleaseInfo;
+    if (res.status !== 404) {
+      throw new Error(
+        `${repo}: HTTP ${res.status} looking up release tag "${tag}" — GitHub may be rate-limiting, retry shortly`,
+      );
+    }
+  }
+  throw new Error(
+    `${repo}: no release tagged ${tried.map((t) => `"${t}"`).join(' or ')} — check the repo's releases page, or drop version to install the latest release`,
+  );
+}
+
+/**
+ * One release-resolution path for both installers: a pinned version goes
+ * through fetchReleaseByTag (resolution 'tag'), absence through the
+ * always-fresh latest lookup (resolution 'latest'). `missingHint` keeps
+ * each caller's historical no-release message verbatim.
+ */
+async function resolveRelease(
+  repo: string,
+  version: string | undefined,
+  label: string,
+  missingHint: string,
+  timeoutMs: number,
+): Promise<{ release: ReleaseInfo; resolution: CacheMeta['resolution'] }> {
+  if (version) {
+    return { release: await fetchReleaseByTag(repo, version, timeoutMs), resolution: 'tag' };
+  }
+  const { status, release } = await readLatestRelease(repo, timeoutMs);
+  if (!release) {
+    throw new Error(`${label}: no GitHub release for ${repo} (HTTP ${status})${missingHint}`);
+  }
+  return { release, resolution: 'latest' };
+}
+
+/**
  * Names of the cached assets for an exact tag, or null when the dir is
  * incomplete: no meta (an interrupted write), a corrupt meta, or a size
  * mismatch (a truncated file) all count as a miss.
@@ -440,22 +503,29 @@ async function stageAssets(args: {
 export async function installCommunityTheme(
   vaultDir: string,
   themeName: string,
-  timeoutMsOrOpts: number | ({ timeoutMs?: number; cacheDir?: string } & CacheOpts) = 30_000,
+  timeoutMsOrOpts:
+    number | ({ timeoutMs?: number; cacheDir?: string; version?: string } & CacheOpts) = 30_000,
 ): Promise<void> {
-  const opts: { timeoutMs?: number; cacheDir?: string } =
+  const opts: { timeoutMs?: number; cacheDir?: string; version?: string } =
     typeof timeoutMsOrOpts === 'number' ? { timeoutMs: timeoutMsOrOpts } : timeoutMsOrOpts;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cacheDir = resolveCacheDir(opts.cacheDir);
   const { entries } = await readIndex<CommunityThemeEntry>('themes', cacheDir, timeoutMs);
   const entry = resolveCommunityThemeEntry(entries, themeName);
 
-  const { status, release } = await readLatestRelease(entry.repo, timeoutMs);
-  if (!release) {
-    throw new Error(
-      `theme "${themeName}": no GitHub release for ${entry.repo} (HTTP ${status}) — the theme may publish on a branch instead; use a local { name, sourceDir } entry`,
-    );
-  }
-  const pick = pickThemeAssets(release, `theme "${themeName}": latest release of ${entry.repo}`);
+  const { release, resolution } = await resolveRelease(
+    entry.repo,
+    opts.version,
+    `theme "${themeName}"`,
+    ' — the theme may publish on a branch instead; use a local { name, sourceDir } entry',
+    timeoutMs,
+  );
+  const pick = pickThemeAssets(
+    release,
+    opts.version
+      ? `theme "${themeName}": release ${opts.version} of ${entry.repo}`
+      : `theme "${themeName}": latest release of ${entry.repo}`,
+  );
 
   await stageAssets({
     kind: 'themes',
@@ -466,7 +536,7 @@ export async function installCommunityTheme(
     destDir: path.join(vaultDir, '.obsidian', 'themes', entry.name),
     cacheDir,
     timeoutMs,
-    resolution: 'latest',
+    resolution,
     ctx: `theme "${themeName}"`,
   });
 }
@@ -480,7 +550,12 @@ export async function installCommunityTheme(
 export async function installCommunityPlugin(
   vaultDir: string,
   idOrName: string,
-  opts: { enabled?: boolean; timeoutMs?: number; cacheDir?: string } & CacheOpts = {},
+  opts: {
+    enabled?: boolean;
+    timeoutMs?: number;
+    cacheDir?: string;
+    version?: string;
+  } & CacheOpts = {},
 ): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cacheDir = resolveCacheDir(opts.cacheDir);
@@ -488,13 +563,19 @@ export async function installCommunityPlugin(
   const { entries } = await readIndex('plugins', cacheDir, timeoutMs);
   const entry = resolveCommunityPluginEntry(entries, idOrName);
 
-  const { status, release } = await readLatestRelease(entry.repo, timeoutMs);
-  if (!release) {
-    throw new Error(
-      `plugin "${entry.id}": no GitHub release for ${entry.repo} (HTTP ${status}) — stage a local build with setup.plugins: [{ id: "${entry.id}", sourceDir }]`,
-    );
-  }
-  const pick = pickPluginAssets(release, `plugin "${entry.id}": latest release of ${entry.repo}`);
+  const { release, resolution } = await resolveRelease(
+    entry.repo,
+    opts.version,
+    `plugin "${entry.id}"`,
+    ` — stage a local build with setup.plugins: [{ id: "${entry.id}", sourceDir }]`,
+    timeoutMs,
+  );
+  const pick = pickPluginAssets(
+    release,
+    opts.version
+      ? `plugin "${entry.id}": release ${opts.version} of ${entry.repo}`
+      : `plugin "${entry.id}": latest release of ${entry.repo}`,
+  );
 
   await stageAssets({
     kind: 'plugins',
@@ -505,7 +586,7 @@ export async function installCommunityPlugin(
     destDir: path.join(vaultDir, '.obsidian', 'plugins', entry.id),
     cacheDir,
     timeoutMs,
-    resolution: 'latest',
+    resolution,
     ctx: `plugin "${entry.id}"`,
   });
 

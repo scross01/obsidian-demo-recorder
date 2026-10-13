@@ -232,17 +232,25 @@ export interface ScriptSetup {
    * into `.obsidian/plugins/<id>/` pre-launch instead. `enabled: false`
    * stages the files without registering them, so the plugin starts
    * disabled (pair with the `toggle-plugin` action to enable it mid-run).
+   * `version` pins a GitHub release TAG (exact, v-prefixed, or v-stripped
+   * all resolve); omitted installs the latest release. `sourceDir` +
+   * `version` together is invalid — a local build IS its version — and
+   * fails loud at record time.
    */
-  plugins?: Array<string | { id: string; sourceDir?: string; enabled?: boolean }>;
+  plugins?: Array<string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }>;
   pluginSettings?: Record<string, unknown>;
   /**
    * Themes to make available to the run (plan 085). A plain string installs a
-   * community theme through Obsidian's theme browser after launch; an object
-   * copies a local theme folder into `.obsidian/themes/<name>/` BEFORE launch
-   * (Obsidian reads the themes dir at startup, so local themes must be seeded
-   * pre-launch — measured in the plan-085 probe).
+   * community theme by name from its GitHub release during vault setup; an
+   * object WITH `sourceDir` copies a local theme folder into
+   * `.obsidian/themes/<name>/` BEFORE launch (Obsidian reads the themes dir at
+   * startup, so local themes must be seeded pre-launch — measured in the
+   * plan-085 probe); an object WITH `version` (and no `sourceDir`) pins a
+   * community release TAG — exact, v-prefixed, or v-stripped all resolve.
+   * `sourceDir` + `version` together is invalid — a local build IS its
+   * version — and fails loud at record time.
    */
-  themes?: Array<string | { name: string; sourceDir: string }>;
+  themes?: Array<string | { name: string; sourceDir: string } | { name: string; version: string }>;
   settings?: ObsidianSettings;
   corePlugins?: Record<string, boolean>;
   windowSize?: { width: number; height: number };

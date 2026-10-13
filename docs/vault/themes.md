@@ -55,6 +55,24 @@ A theme name resolves against Obsidian's community theme index **by display name
 
 Downloaded `theme.css`/`manifest.json` bytes are cached under `~/.cache/obsidian-demo-recorder/` (`ODR_CACHE_DIR` overrides), so repeat recordings stage the same release without re-downloading. The theme's **latest** release is still checked on every run — a small JSON, the source of truth for what “latest” means; only the asset bytes are reused. Manage the store with [`odr cache`](/cli/index#cache) (`list` / `fetch` / `update` / `remove`).
 
+## Pinning a version
+
+A community theme entry can pin a specific GitHub release instead of tracking latest:
+
+```typescript
+setup: {
+  themes: [
+    'Minimal',                              // latest (string, unchanged)
+    { name: 'Minimal', version: '9.1.4' }, // pinned to that release tag
+  ],
+  settings: { theme: 'Minimal' },
+},
+```
+
+The pin value is the **release tag** as published on the theme repo's releases page — not a semver range. Tags are tried as typed, then `v`-prefixed, then `v`-stripped; no match fails loud listing the spellings tried. `sourceDir` and `version` cannot be combined — a local folder *is* its version.
+
+Pinned and latest versions of the same theme coexist in the [asset cache](/cli/index#cache); `odr cache update` moves only `latest` entries forward, and `odr cache remove <kind> <name> --version <tag>` prunes one tag.
+
 ## Obsidian settings
 
 Configure Obsidian's core settings via the `settings` field:

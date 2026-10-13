@@ -71,14 +71,15 @@ const themeAddPending = ref(false);
 // match, "unverified" when the index is unreachable) — the recorder owns
 // resolution policy (src/vault.ts), so client and recorder cannot disagree.
 const communityPlugins = computed<
-  Array<string | { id: string; sourceDir?: string; enabled?: boolean }>
+  Array<string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }>
 >(() => {
   void props.version;
   if (props.store) return props.store.pluginEntries();
   const setup = props.model.setup as Record<string, unknown> | undefined;
   return (
     (setup?.plugins as
-      Array<string | { id: string; sourceDir?: string; enabled?: boolean }> | undefined) ?? []
+      | Array<string | { id: string; sourceDir?: string; enabled?: boolean; version?: string }>
+      | undefined) ?? []
   );
 });
 const newCommunityId = ref('');
@@ -237,7 +238,10 @@ const themeEntries = computed(() => {
   void props.version;
   if (props.store) return props.store.themeEntries();
   const setup = props.model.setup as Record<string, unknown> | undefined;
-  return (setup?.themes as Array<string | { name: string; sourceDir: string }> | undefined) ?? [];
+  return (
+    (setup?.themes as
+      Array<string | { name: string; sourceDir?: string; version?: string }> | undefined) ?? []
+  );
 });
 
 function onPath(i: number, value: string): void {
@@ -394,6 +398,20 @@ function onContent(i: number, value: string): void {
               })
             "
           />
+          <input
+            type="text"
+            class="mono"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="latest (e.g. 0.5.59)"
+            :value="plugin.version ?? ''"
+            :disabled="readOnly"
+            @change="
+              store!.patchPluginEntry(i, {
+                version: ($event.target as HTMLInputElement).value || undefined,
+              })
+            "
+          />
           <span class="plugin-toggle">
             <input
               type="checkbox"
@@ -479,10 +497,24 @@ function onContent(i: number, value: string): void {
             type="text"
             class="mono"
             placeholder="/path/to/theme-folder"
-            :value="theme.sourceDir"
+            :value="theme.sourceDir ?? ''"
             :disabled="readOnly"
             @change="
               store!.patchThemeEntry(i, { sourceDir: ($event.target as HTMLInputElement).value })
+            "
+          />
+          <input
+            type="text"
+            class="mono"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="latest (e.g. 7.5)"
+            :value="theme.version ?? ''"
+            :disabled="readOnly"
+            @change="
+              store!.patchThemeEntry(i, {
+                version: ($event.target as HTMLInputElement).value || undefined,
+              })
             "
           />
         </template>

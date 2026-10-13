@@ -5,6 +5,7 @@ import path from 'path';
 import {
   COMMUNITY_PLUGINS_URL,
   COMMUNITY_THEMES_URL,
+  cacheUpdateLatest,
   defaultCacheDir,
   installCommunityPlugin,
   installCommunityTheme,
@@ -20,6 +21,12 @@ import {
  *     corruption (assets-without-meta → treated as a miss),
  * (c) a broken cache never fails an install (best-effort write),
  * (d) the index disk-cache TTL behaves (fetch once, refetch when expired).
+ *
+ * Plan 100 additions — pinning load-bearing assertions:
+ * (e) the pinned URL is `releases/tags/`, never `releases/latest`,
+ * (f) the v-fallback order is exact → v-prefixed → v-stripped,
+ * (g) two versions of one plugin coexist and install selectively,
+ * (h) `cache update` never touches `resolution: 'tag'` entries.
  */
 
 const DATAVIEW = 'blacksmithgu/obsidian-dataview';
@@ -28,7 +35,7 @@ const THEME_REPO = 'nomad-developer/shimmering-focus';
 const PLUGIN_INDEX = [{ id: 'dataview', name: 'Dataview', repo: DATAVIEW }];
 const THEME_INDEX = [{ name: 'Shimmering Focus', repo: THEME_REPO }];
 
-let tags: Record<string, string>; // repo → current "latest" tag
+let tags: Record<string, string[]>; // repo → available release tags (first = latest)
 let calls: string[]; // every URL fetched, in order
 let tmp: string;
 let cacheDir: string;
@@ -65,12 +72,12 @@ function stubFetch(): void {
 
     let m = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/releases\/latest$/);
     if (m) {
-      const tag = tags[m[1]];
+      const tag = tags[m[1]]?.[0];
       return tag ? json(releaseFor(m[1], tag)) : json({ message: 'Not Found' }, 404);
     }
     m = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/releases\/tags\/(.+)$/);
     if (m) {
-      return tags[m[1]] === m[2]
+      return tags[m[1]]?.includes(m[2])
         ? json(releaseFor(m[1], m[2]))
         : json({ message: 'Not Found' }, 404);
     }
@@ -91,7 +98,7 @@ describe('community asset cache (plan 099)', () => {
     cacheDir = path.join(tmp, 'cache');
     vault = path.join(tmp, 'vault');
     fs.mkdirSync(vault, { recursive: true });
-    tags = { [DATAVIEW]: '0.5.70', [THEME_REPO]: '1.2.3' };
+    tags = { [DATAVIEW]: ['0.5.70'], [THEME_REPO]: ['1.2.3'] };
     calls = [];
     stubFetch();
     vi.spyOn(console, 'log').mockImplementation(() => {}); // silence warnCache lines
@@ -237,5 +244,117 @@ describe('community asset cache (plan 099)', () => {
       if (saved === undefined) delete process.env.ODR_CACHE_DIR;
       else process.env.ODR_CACHE_DIR = saved;
     }
+  });
+
+  // ── plan 100: version pinning ─────────────────────────────────────────
+
+  it('pinned plugin install: hits releases/tags/<tag> (never latest), meta says resolution tag', async () => {
+    tags[DATAVIEW] = ['0.5.70', '0.5.59']; // latest first — the pin must select its own
+    const id = await installCommunityPlugin(vault, 'dataview', { cacheDir, version: '0.5.59' });
+    expect(id).toBe('dataview');
+
+    // (e) load-bearing: the pinned URL is releases/tags/, no latest lookup
+    expect(calls.filter((u) => u.includes('releases/latest'))).toHaveLength(0);
+    expect(calls.some((u) => u.endsWith('/releases/tags/0.5.59'))).toBe(true);
+
+    const meta = JSON.parse(
+      fs.readFileSync(META(cacheDir, 'plugins', 'dataview', '0.5.59'), 'utf8'),
+    );
+    expect(meta.tag).toBe('0.5.59');
+    expect(meta.resolution).toBe('tag');
+    const staged = path.join(vault, '.obsidian', 'plugins', 'dataview');
+    expect(fs.readFileSync(path.join(staged, 'main.js'), 'utf8')).toContain('/0.5.59/'); // pin bytes, not latest
+  });
+
+  it('v-prefix fallback: exact tag 404s → v<version> 200s → installs under the v tag', async () => {
+    tags[DATAVIEW] = ['0.5.70', 'v9.9.9']; // the repo published the v-prefixed spelling
+    await installCommunityPlugin(vault, 'dataview', { cacheDir, version: '9.9.9' });
+
+    // (f) load-bearing: ladder order exact → v-prefixed
+    const tagUrls = calls.filter((u) => u.includes('/releases/tags/'));
+    expect(tagUrls[0].endsWith('/releases/tags/9.9.9')).toBe(true);
+    expect(tagUrls[1].endsWith('/releases/tags/v9.9.9')).toBe(true);
+
+    const meta = JSON.parse(
+      fs.readFileSync(META(cacheDir, 'plugins', 'dataview', 'v9.9.9'), 'utf8'),
+    );
+    expect(meta.tag).toBe('v9.9.9');
+    expect(meta.resolution).toBe('tag');
+    expect(
+      fs.readFileSync(path.join(vault, '.obsidian', 'plugins', 'dataview', 'main.js'), 'utf8'),
+    ).toContain('/v9.9.9/');
+  });
+
+  it('all tag spellings 404 → one plain error listing the tags tried', async () => {
+    tags[DATAVIEW] = ['0.5.70']; // no 9.9.9 in any spelling
+    await expect(
+      installCommunityPlugin(vault, 'dataview', { cacheDir, version: '9.9.9' }),
+    ).rejects.toThrow(/no release tagged "9\.9\.9" or "v9\.9\.9"/);
+  });
+
+  it('multi-version cache: pinned versions coexist; a pin installs its exact bytes', async () => {
+    tags[DATAVIEW] = ['1.1.0', '1.0.0'];
+    await installCommunityPlugin(vault, 'dataview', { cacheDir, version: '1.0.0' });
+    const vault2 = path.join(tmp, 'vault2');
+    await installCommunityPlugin(vault2, 'dataview', { cacheDir, version: '1.1.0' });
+
+    // (g) load-bearing: both tag dirs coexist — pins never evict each other
+    expect(fs.existsSync(META(cacheDir, 'plugins', 'dataview', '1.0.0'))).toBe(true);
+    expect(fs.existsSync(META(cacheDir, 'plugins', 'dataview', '1.1.0'))).toBe(true);
+
+    // …and a repeat pin is served from cache with its own version's bytes
+    calls = [];
+    const vault3 = path.join(tmp, 'vault3');
+    await installCommunityPlugin(vault3, 'dataview', { cacheDir, version: '1.0.0' });
+    expect(assetCalls()).toHaveLength(0);
+    const staged = path.join(vault3, '.obsidian', 'plugins', 'dataview');
+    expect(fs.readFileSync(path.join(staged, 'main.js'), 'utf8')).toContain('/1.0.0/');
+    expect(fs.readFileSync(path.join(staged, 'main.js'), 'utf8')).not.toContain('/1.1.0/');
+  });
+
+  it('latest + pinned at the same tag: one download total across two installs', async () => {
+    tags[DATAVIEW] = ['2.0.0'];
+    await installCommunityPlugin(vault, 'dataview', { cacheDir }); // latest → 2.0.0, downloads
+    expect(assetCalls().length).toBeGreaterThanOrEqual(3);
+
+    const vault2 = path.join(tmp, 'vault2');
+    calls = [];
+    await installCommunityPlugin(vault2, 'dataview', { cacheDir, version: '2.0.0' });
+    // Cache read never filters on resolution — same-tag bytes are identical
+    // by construction (DD4), so the pin is served without re-downloading.
+    expect(assetCalls()).toHaveLength(0);
+    const meta = JSON.parse(
+      fs.readFileSync(META(cacheDir, 'plugins', 'dataview', '2.0.0'), 'utf8'),
+    );
+    expect(meta.resolution).toBe('latest'); // the shared dir stays as written by the latest fetch
+  });
+
+  it("cache update never touches a pinned (resolution: 'tag') entry", async () => {
+    tags[DATAVIEW] = ['3.0.0'];
+    await installCommunityPlugin(vault, 'dataview', { cacheDir, version: '3.0.0' });
+    const metaFile = META(cacheDir, 'plugins', 'dataview', '3.0.0');
+    const before = fs.readFileSync(metaFile, 'utf8');
+
+    calls = [];
+    const { updated, unchanged } = await cacheUpdateLatest({ cacheDir });
+    // (h) load-bearing: not even "already latest" — pins are the user's choice
+    expect(updated).toHaveLength(0);
+    expect(unchanged).toHaveLength(0);
+    expect(calls.filter((u) => u.includes('releases/latest'))).toHaveLength(0);
+    expect(fs.readFileSync(metaFile, 'utf8')).toBe(before);
+  });
+
+  it('pinned theme install: releases/tags lookup, meta resolution tag', async () => {
+    tags[THEME_REPO] = ['1.2.3', '1.2.0'];
+    await installCommunityTheme(vault, 'Shimmering Focus', { cacheDir, version: '1.2.0' });
+
+    expect(calls.some((u) => u.endsWith('/releases/tags/1.2.0'))).toBe(true);
+    const meta = JSON.parse(
+      fs.readFileSync(META(cacheDir, 'themes', 'Shimmering Focus', '1.2.0'), 'utf8'),
+    );
+    expect(meta.resolution).toBe('tag');
+    expect(
+      fs.existsSync(path.join(vault, '.obsidian', 'themes', 'Shimmering Focus', 'theme.css')),
+    ).toBe(true);
   });
 });

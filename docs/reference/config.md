@@ -28,13 +28,21 @@ defineScript({
     vault?: {                    // Vault file overrides
       files?: FileEntry[],
     },
-    plugins?: string[],          // Plugin IDs to install via community browser
+    plugins?: Array<string | { id: string, sourceDir?: string, enabled?: boolean, version?: string }>,
+                                 // Strings: plugin id OR display name, installed from its latest
+                                 //   GitHub release during vault setup
+                                 // Objects: version pins a GitHub release TAG (latest when omitted;
+                                 //   exact, v-prefixed, or v-stripped spellings all resolve).
+                                 //   sourceDir copies a local build folder (version forbidden —
+                                 //   a local build IS its version); enabled: false stages files only
     pluginSettings?: Record<string, unknown>,  // Per-plugin settings (applied after install)
-    themes?: Array<string | { name: string, sourceDir: string }>,
+    themes?: Array<string | { name: string, sourceDir: string } | { name: string, version: string }>,
                                  // Strings: theme names, installed directly from the theme's
-                                 //   GitHub release during vault setup (Obsidian 1.13's settings
+                                 //   latest GitHub release during vault setup (Obsidian 1.13's settings
                                  //   window is invisible to automation)
-                                 // Objects: local theme folders copied into .obsidian/themes/<name>/ pre-launch
+                                 // Objects: { name, sourceDir } copies a local theme folder into
+                                 //   .obsidian/themes/<name>/ pre-launch; { name, version } pins a
+                                 //   community release TAG (sourceDir forbidden — local IS its version)
     corePlugins?: Record<string, boolean>,     // Merged with top-level corePlugins
     settings?: ObsidianSettings, // Merged with top-level settings
     windowSize?: { width: number, height: number },

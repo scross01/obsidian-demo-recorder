@@ -21,7 +21,7 @@ import { run } from '../src/commands/cache.js';
 
 const DATAVIEW = 'blacksmithgu/obsidian-dataview';
 
-let tags: Record<string, string>;
+let tags: Record<string, string[]>;
 let calls: string[];
 let tmp: string;
 let out: string[];
@@ -41,7 +41,7 @@ function stubFetch(): void {
     if (url === COMMUNITY_THEMES_URL) return json([]);
     const m = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/releases\/latest$/);
     if (m) {
-      const tag = tags[m[1]];
+      const tag = tags[m[1]]?.[0];
       return tag
         ? json({
             tag_name: tag,
@@ -61,7 +61,7 @@ describe('odr cache command (plan 099)', () => {
   beforeEach(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'odr-cache-'));
     process.env.ODR_CACHE_DIR = tmp;
-    tags = { [DATAVIEW]: '1.0.0' };
+    tags = { [DATAVIEW]: ['1.0.0'] };
     calls = [];
     out = [];
     errs = [];
@@ -124,7 +124,7 @@ describe('odr cache command (plan 099)', () => {
     await run('fetch', ['plugins', 'dataview']);
     expect(fs.existsSync(path.join(tmp, 'plugins', 'dataview', '1.0.0'))).toBe(true);
 
-    tags[DATAVIEW] = '1.1.0'; // upstream releases a new tag
+    tags[DATAVIEW] = ['1.1.0']; // upstream releases a new tag
     out = [];
     await run('update', []);
     expect(out.join('\n')).toContain('✓ updated plugins/dataview:1.0.0 → 1.1.0');
