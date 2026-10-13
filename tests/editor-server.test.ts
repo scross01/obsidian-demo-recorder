@@ -12,6 +12,17 @@ import {
 } from '../src/commands/editor.js';
 import type { VideoScript } from '../src/types.js';
 
+// GET /api/summary (doctor-lite) reuses doctor.ts's findObsidian /
+// findFfmpegVersion, which exec real machine probes (`ffmpeg -version`,
+// flatpak/which on Linux). Probes have no place in a unit suite, so the two
+// helpers are stubbed at the module seam. A child_process mock is NOT an
+// option here: the real loadScript tsx subprocess and the node fake-recorder
+// spawns are the code under test.
+vi.mock('../src/commands/doctor.js', () => ({
+  findObsidian: () => null,
+  findFfmpegVersion: () => null,
+}));
+
 /**
  * Editor server tests (plan 034 Step 4): start on an ephemeral port with
  * fixture files from real fs (tests/record.test.ts style) and assert over

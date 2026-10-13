@@ -1,6 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 
+// The doctor call-site test runs doctor.run() for real; its prerequisite
+// probes must not escape into the machine. vi.mock is per test file — the
+// identical mock in tests/doctor.test.ts does not apply here. Without this,
+// execFileSync actually boots /Applications/Obsidian.app with --version on
+// macOS (Electron ignores --version semantics) until the 5s timeout kills it.
+vi.mock('child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('child_process')>();
+  return {
+    ...actual,
+    execFileSync: vi.fn(() => {
+      throw new Error('not found');
+    }),
+    execSync: vi.fn(() => {
+      throw new Error('not found');
+    }),
+  };
+});
+
 import { colorMode, useUtf8Box, brandHeader } from '../src/brand.js';
 
 /**
