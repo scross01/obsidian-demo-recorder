@@ -257,10 +257,12 @@ describe('record.run orchestration (TEST-02)', () => {
     // Without this install the theme action fails at runtime: the runner
     // guards on app.customCss.themes and throws for an uninstalled name.
     expect(installCommunityTheme).toHaveBeenCalledTimes(1);
+    // Plan 099: the third arg is now an opts object ({ timeoutMs, cacheDir })
+    // instead of a bare timeout number.
     expect(installCommunityTheme).toHaveBeenCalledWith(
       expect.any(String),
       'minimal',
-      expect.any(Number),
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );
   });
 

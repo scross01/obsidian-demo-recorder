@@ -695,6 +695,10 @@ async function prepareVault(
 ): Promise<{ dir: string; installedPluginIds: string[] }> {
   const { setup, scriptSettings, scriptCorePlugins, localThemes, communityThemes, scriptPlugins } =
     ctx;
+  // Plan 099: the asset cache lives under ~/.cache/obsidian-demo-recorder
+  // (defaultCacheDir inside the module); ODR_CACHE_DIR is the env override
+  // (tests/CI). Passing `undefined` lets the module's default resolver run.
+  const cacheDir = process.env.ODR_CACHE_DIR || undefined;
   // Stage plugins pre-launch (all three vault paths): community entries fetch
   // from GitHub releases, local { id, sourceDir } entries are validated +
   // copied. Canonical ids come back from the community installer; local
@@ -713,6 +717,7 @@ async function prepareVault(
         const canonicalId = await installCommunityPlugin(tmpVault, p.idOrName, {
           enabled: p.enabled,
           timeoutMs: Number(opts.pluginTimeout),
+          cacheDir,
         });
         if (p.enabled) ids.push(canonicalId);
       }
@@ -732,14 +737,20 @@ async function prepareVault(
       installTheme(tmpVault, theme.name, theme.sourceDir);
     }
     for (const name of communityThemes) {
-      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+      await installCommunityTheme(tmpVault, name, {
+        timeoutMs: Number(opts.pluginTimeout),
+        cacheDir,
+      });
     }
     validateDefaultTheme(tmpVault, scriptSettings);
     return { dir: tmpVault, installedPluginIds: await stagePlugins() };
   }
   if (opts.vaultConfig) {
     for (const name of communityThemes) {
-      await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+      await installCommunityTheme(tmpVault, name, {
+        timeoutMs: Number(opts.pluginTimeout),
+        cacheDir,
+      });
     }
     const config = await loadVaultConfig(opts.vaultConfig);
     setupVault(tmpVault, {
@@ -766,7 +777,10 @@ async function prepareVault(
     corePlugins: scriptCorePlugins,
   });
   for (const name of communityThemes) {
-    await installCommunityTheme(tmpVault, name, Number(opts.pluginTimeout));
+    await installCommunityTheme(tmpVault, name, {
+      timeoutMs: Number(opts.pluginTimeout),
+      cacheDir,
+    });
   }
   validateDefaultTheme(tmpVault, scriptSettings);
   return { dir: tmpVault, installedPluginIds: await stagePlugins() };

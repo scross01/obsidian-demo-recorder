@@ -118,6 +118,26 @@ Full action list: [Actions reference](/reference/actions).
 
 The launch banner is the [branded header](#branded-header).
 
+### cache
+
+Manage the community plugin/theme **asset cache** — release assets (plugin `main.js`/`manifest.json`/`styles.css`, theme `theme.css`) stored under `~/.cache/obsidian-demo-recorder/` (`ODR_CACHE_DIR` overrides the location).
+
+```bash
+obsidian-demo-recorder cache list [--kind plugins|themes]
+obsidian-demo-recorder cache fetch <plugins|themes> <id-or-name>
+obsidian-demo-recorder cache update [<plugins|themes> <id-or-name>]
+obsidian-demo-recorder cache remove <plugins|themes> <id-or-name> [--version <tag>]
+```
+
+- `list` — a plain-text table of what is stored: kind, key, tag, resolution, size, age.
+- `fetch` — resolve a plugin (by id or name) or theme (by name) against Obsidian's community index and download its **latest** release assets into the cache.
+- `update` — re-check every `latest` entry against GitHub, download new tags, and delete the superseded tag directories. Entries pinned with a `version` in the script are never touched.
+- `remove` — delete a key's cached tag(s); `--version <tag>` removes only that tag. An unknown key fails loud with `nothing cached for <kind>/<key> — run odr cache list`.
+
+Layout: `<cache>/<kind>/<key>/<tag>/` holds the asset files plus a `.odr-cache-meta.json` written **last** — a directory without its meta file is an interrupted write and counts as a miss, re-downloaded rather than trusted. During recording the cache is best-effort (an unwritable cache costs one warning line and falls back to the network, never a failed run); this command is the fail-loud surface for managing the store.
+
+Note `record --no-cache` is unrelated: it forces a re-record of the video/stills cache and does not read or write this asset store.
+
 ### Branded header
 
 `doctor`, `--help` and the `editor` launch open with the product's mark, drawn in
@@ -255,6 +275,7 @@ obsidian-demo-recorder record examples/demos/01-text-input.ts --background-color
 | `OBSIDIAN_PATH` | `--obsidian-path` |
 | `CDP_PORT` | `--cdp-port` |
 | `ODR_NO_BRAND` | Disables the branded header entirely (glyphs and colour) |
+| `ODR_CACHE_DIR` | Community asset-cache location (default `~/.cache/obsidian-demo-recorder`) — see [`cache`](#cache) |
 | `NO_COLOR` | Disables ANSI colour in CLI chrome (header renders uncoloured) |
 
 ## Caching
@@ -287,6 +308,8 @@ Cache states:
 | Neither matches | — | Full pipeline: Obsidian → raw capture → render pass |
 
 Use `--no-cache` to force a full re-record.
+
+The community plugin/theme **asset cache** (downloaded release assets under `~/.cache/obsidian-demo-recorder/`) is a separate store, managed by [`odr cache`](#cache) — it neither reads nor writes the recording hashes above.
 
 ## Output structure
 

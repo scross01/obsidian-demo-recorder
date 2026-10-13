@@ -49,6 +49,8 @@ Because installs happen at setup time, nothing about plugin installation ever ap
 
 An internet connection is required before recording starts. The `--plugin-timeout` option controls the per-download timeout (default: 30s).
 
+Downloaded release assets are cached under `~/.cache/obsidian-demo-recorder/` (`ODR_CACHE_DIR` overrides), so repeat recordings stage the same release without re-downloading its bytes. The **latest** release itself is still checked on every run — a small JSON, the source of truth for what “latest” means — only the expensive asset bytes are reused from disk. Manage the store with [`odr cache`](/cli/index#cache) (`list` / `fetch` / `update` / `remove`).
+
 ## Staged but disabled
 
 An object entry with `enabled: false` stages the plugin files **without registering** them — the plugin starts disabled, and you can enable it mid-run with the `toggle-plugin` action:

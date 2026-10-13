@@ -18,6 +18,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 | e2e               | `ODR_E2E=1 npm run test:e2e`                        | opt-in; needs Obsidian + ffmpeg + build; CDP port 9344       |
 | showcase verify   | `npm run verify:showcase`                           | records all 4 showcase demos, asserts declared vs produced; ~2.5 min |
 | validate a script | `node bin/obsidian-demo-recorder validate <script>` | uses the real loader/resolver                                |
+| cache             | `odr cache list/fetch/update/remove`              | asset cache management; ODR_CACHE_DIR overrides ~/.cache/obsidian-demo-recorder |
 
 **CI** runs `lint → format:check → typecheck → build → test` on every push to `main` and every pull request (`.github/workflows/ci.yml`, Node 22). It does **not** run `test:e2e` or `verify:showcase` — both need a display and a real Obsidian install, so they stay local/opt-in.
 
@@ -26,7 +27,7 @@ CLI that records scripted Obsidian sessions to MP4/GIF: a TypeScript script is r
 ## Architecture map
 
 ```
-cli.ts → commands/{record, gif, validate, verify, doctor, editor, review, install-plugin, load-script}
+cli.ts → commands/{record, gif, validate, verify, doctor, editor, review, install-plugin, load-script, cache}
   record.ts      orchestration + module helpers (cache, vault, layout, render,
                  timeline.json timing sidecar)
     → harness.ts   spawn Obsidian, CDP wait, screencast→ffmpeg, ScreencastHandle,

@@ -53,6 +53,8 @@ A theme name resolves against Obsidian's community theme index **by display name
 `themes` stages the theme before launch. Set `settings.theme` to make it the vault's default; the run fails loud if `settings.theme` names a theme the vault does not have (built-in `obsidian`/`default` always pass).
 :::
 
+Downloaded `theme.css`/`manifest.json` bytes are cached under `~/.cache/obsidian-demo-recorder/` (`ODR_CACHE_DIR` overrides), so repeat recordings stage the same release without re-downloading. The theme's **latest** release is still checked on every run — a small JSON, the source of truth for what “latest” means; only the asset bytes are reused. Manage the store with [`odr cache`](/cli/index#cache) (`list` / `fetch` / `update` / `remove`).
+
 ## Obsidian settings
 
 Configure Obsidian's core settings via the `settings` field:

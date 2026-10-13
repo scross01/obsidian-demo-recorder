@@ -1,12 +1,20 @@
 import fs from 'fs';
 import path from 'path';
 import { VaultConfig } from './types.js';
+import { installCommunityTheme } from './community-assets.js';
 
 export type { VaultConfig } from './types.js';
 
-/** Obsidian's curated community CSS-theme index (same source the app reads). */
-const COMMUNITY_THEMES_URL =
-  'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-css-themes.json';
+// Community plugin/theme network + cache concerns live in
+// community-assets.ts (plan 099 extraction); re-exported here so every
+// existing import path ('../vault.js') keeps working unchanged.
+export {
+  resolveCommunityPluginEntry,
+  resolveCommunityThemeEntry,
+  installCommunityTheme,
+  installCommunityPlugin,
+} from './community-assets.js';
+export type { CommunityPluginEntry, CommunityThemeEntry } from './community-assets.js';
 
 const DEFAULT_APP_CONFIG = {
   alwaysUpdateLinks: true,
@@ -144,206 +152,6 @@ export function installTheme(vaultDir: string, themeName: string, sourceDir: str
   const themeDir = path.join(vaultDir, '.obsidian', 'themes', themeName);
   fs.mkdirSync(themeDir, { recursive: true });
   fs.cpSync(sourceDir, themeDir, { recursive: true });
-}
-
-export interface CommunityThemeEntry {
-  name: string;
-  repo: string;
-}
-
-/** Obsidian's curated community plugin index (same source the app reads). */
-const COMMUNITY_PLUGINS_URL =
-  'https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json';
-
-export interface CommunityPluginEntry {
-  id: string;
-  name: string;
-  repo: string;
-}
-
-async function fetchJson(url: string, timeoutMs: number): Promise<unknown> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'User-Agent': 'obsidian-demo-recorder' },
-  });
-  if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
-  return (await res.json()) as unknown;
-}
-
-/** kebab-case slug: "Shimmering Focus" → "shimmering-focus". */
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-/**
- * Pure, unit-testable: resolve user input to a plugin index entry by id OR
- * name, case-insensitive. id wins on collision. Throws with the accepted
- * styles when nothing matches (Invariant 6).
- */
-export function resolveCommunityPluginEntry(
-  index: CommunityPluginEntry[],
-  input: string,
-): CommunityPluginEntry {
-  const q = input.trim().toLowerCase();
-  const entry =
-    index.find((p) => p.id.toLowerCase() === q) ?? index.find((p) => p.name.toLowerCase() === q);
-  if (!entry) {
-    throw new Error(
-      `plugin "${input}" not found in Obsidian's community plugin index (${COMMUNITY_PLUGINS_URL}) — check the spelling, or stage a local build with setup.plugins: [{ id, sourceDir }]`,
-    );
-  }
-  return entry;
-}
-
-/**
- * Pure: resolve a theme by name (ci), kebab slug of the name, or repo tail —
- * the three styles a user can reasonably type. Name wins on collision.
- */
-export function resolveCommunityThemeEntry(
-  index: CommunityThemeEntry[],
-  input: string,
-): CommunityThemeEntry {
-  const q = input.trim().toLowerCase();
-  const entry =
-    index.find((t) => t.name.toLowerCase() === q) ??
-    index.find((t) => slugify(t.name) === q) ??
-    index.find((t) => t.repo.split('/').pop()?.toLowerCase() === q);
-  if (!entry?.repo) {
-    throw new Error(
-      `theme "${input}" not found in Obsidian's community theme index (${COMMUNITY_THEMES_URL}) — check the spelling or use a local { name, sourceDir } entry`,
-    );
-  }
-  return entry;
-}
-
-/**
- * Install a community theme by NAME, directly from its GitHub release —
- * no Obsidian settings window involved.
- *
- * Why not the theme browser: Obsidian 1.13 (July 2026) moved Settings into
- * its own Electron window. The old flow drove the browser modal inside the
- * captured page; the modal now renders in a window Playwright's page handle
- * cannot see, so every lookup failed with "not found in community themes
- * search results" (user report, 2026-10-08). The directory install below
- * uses the same community-css-themes.json index Obsidian's browser reads
- * and the theme repo's own latest release (theme.css + manifest.json), then
- * drops the folder where Obsidian reads themes at launch — exactly what a
- * local { name, sourceDir } entry does. A restart (the runner launches
- * Obsidian AFTER setup) makes it visible to app.customCss.themes.
- */
-export async function installCommunityTheme(
-  vaultDir: string,
-  themeName: string,
-  timeoutMs = 30_000,
-): Promise<void> {
-  const index = (await fetchJson(COMMUNITY_THEMES_URL, timeoutMs)) as CommunityThemeEntry[];
-  const entry = resolveCommunityThemeEntry(Array.isArray(index) ? index : [], themeName);
-
-  // Latest release assets (the app's own browser installs from releases too).
-  const relRes = await fetch(`https://api.github.com/repos/${entry.repo}/releases/latest`, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'User-Agent': 'obsidian-demo-recorder' },
-  });
-  if (!relRes.ok) {
-    throw new Error(
-      `theme "${themeName}": no GitHub release for ${entry.repo} (HTTP ${relRes.status}) — the theme may publish on a branch instead; use a local { name, sourceDir } entry`,
-    );
-  }
-  const release = (await relRes.json()) as {
-    assets?: Array<{ name: string; browser_download_url: string }>;
-  };
-  const assets = release.assets ?? [];
-  const pick = (suffix: string): string | null =>
-    assets.find((a) => a.name === suffix || a.name.endsWith(suffix))?.browser_download_url ?? null;
-  const cssUrl = pick('theme.css');
-  if (!cssUrl) {
-    throw new Error(
-      `theme "${themeName}": latest release of ${entry.repo} has no theme.css asset — use a local { name, sourceDir } entry`,
-    );
-  }
-
-  const themeDir = path.join(vaultDir, '.obsidian', 'themes', entry.name);
-  fs.mkdirSync(themeDir, { recursive: true });
-  for (const [suffix, url] of [
-    ['theme.css', cssUrl],
-    ['manifest.json', pick('manifest.json')],
-  ] as const) {
-    if (!url) continue;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'User-Agent': 'obsidian-demo-recorder' },
-    });
-    if (!res.ok) {
-      throw new Error(`theme "${themeName}": download failed ${url} → HTTP ${res.status}`);
-    }
-    fs.writeFileSync(path.join(themeDir, suffix), Buffer.from(await res.arrayBuffer()));
-  }
-}
-
-/**
- * Install a community plugin by ID or NAME, directly from its GitHub release
- * (plan 095) — no Obsidian settings window involved (same 1.13 rationale as
- * installCommunityTheme). Returns the CANONICAL id so callers register and
- * verify under the index's key. `enabled: false` stages files only.
- */
-export async function installCommunityPlugin(
-  vaultDir: string,
-  idOrName: string,
-  opts: { enabled?: boolean; timeoutMs?: number } = {},
-): Promise<string> {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
-  const index = (await fetchJson(COMMUNITY_PLUGINS_URL, timeoutMs)) as CommunityPluginEntry[];
-  const entry = resolveCommunityPluginEntry(Array.isArray(index) ? index : [], idOrName);
-
-  // Latest release assets (the app's own plugin browser installs from
-  // releases too — main.js + manifest.json are required, styles.css optional).
-  const relRes = await fetch(`https://api.github.com/repos/${entry.repo}/releases/latest`, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'User-Agent': 'obsidian-demo-recorder' },
-  });
-  if (!relRes.ok) {
-    throw new Error(
-      `plugin "${entry.id}": no GitHub release for ${entry.repo} (HTTP ${relRes.status}) — stage a local build with setup.plugins: [{ id: "${entry.id}", sourceDir }]`,
-    );
-  }
-  const release = (await relRes.json()) as {
-    assets?: Array<{ name: string; browser_download_url: string }>;
-  };
-  const pick = (name: string): string | null =>
-    release.assets?.find((a) => a.name === name)?.browser_download_url ?? null;
-  const mainUrl = pick('main.js');
-  const manifestUrl = pick('manifest.json');
-  if (!mainUrl || !manifestUrl) {
-    const missing = [!mainUrl && 'main.js', !manifestUrl && 'manifest.json']
-      .filter(Boolean)
-      .join(' + ');
-    throw new Error(
-      `plugin "${entry.id}": latest release of ${entry.repo} is missing ${missing} asset(s) — stage a local build with setup.plugins: [{ id, sourceDir }]`,
-    );
-  }
-
-  const pluginDir = path.join(vaultDir, '.obsidian', 'plugins', entry.id);
-  fs.mkdirSync(pluginDir, { recursive: true });
-  for (const [name, url] of [
-    ['main.js', mainUrl],
-    ['manifest.json', manifestUrl],
-    ['styles.css', pick('styles.css')],
-  ] as const) {
-    if (!url) continue;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'User-Agent': 'obsidian-demo-recorder' },
-    });
-    if (!res.ok) {
-      throw new Error(`plugin "${entry.id}": download failed ${url} → HTTP ${res.status}`);
-    }
-    fs.writeFileSync(path.join(pluginDir, name), Buffer.from(await res.arrayBuffer()));
-  }
-  if (opts.enabled !== false) registerPlugin(vaultDir, entry.id);
-  return entry.id;
 }
 
 export function installPlugin(vaultDir: string, pluginId: string, sourceDir: string): void {

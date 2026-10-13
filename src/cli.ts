@@ -117,6 +117,66 @@ program
     await run();
   });
 
+// Asset cache management (plan 099). Errors print one plain line and exit 1
+// — no stack trace. `record --no-cache` is video-only and unrelated.
+const runCache = async (
+  subcommand: 'list' | 'fetch' | 'update' | 'remove',
+  args: string[],
+  opts: { kind?: string; version?: string } = {},
+): Promise<void> => {
+  try {
+    const { run } = await import('./commands/cache.js');
+    await run(subcommand, args, opts);
+  } catch (err) {
+    console.error(`✗ ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+};
+
+const cacheCmd = program
+  .command('cache')
+  .description(
+    'Manage the community plugin/theme asset cache (~/.cache/obsidian-demo-recorder; ODR_CACHE_DIR overrides)',
+  );
+
+cacheCmd
+  .command('list')
+  .description('List cached assets: kind, key, tag, resolution, size, age')
+  .option('--kind <kind>', 'Only list "plugins" or "themes"')
+  .action(async (opts) => {
+    await runCache('list', [], opts);
+  });
+
+cacheCmd
+  .command('fetch')
+  .description(
+    'Resolve a plugin/theme by id-or-name and download its latest release into the cache',
+  )
+  .argument('<kind>', 'plugins | themes')
+  .argument('<id-or-name>', 'Community index id or display name')
+  .action(async (kind: string, idOrName: string) => {
+    await runCache('fetch', [kind, idOrName]);
+  });
+
+cacheCmd
+  .command('update')
+  .description('Re-check "latest" entries and download new tags (pinned entries are never touched)')
+  .argument('[kind]', 'plugins | themes')
+  .argument('[id-or-name]', 'Limit the update to one entry')
+  .action(async (kind: string | undefined, idOrName: string | undefined) => {
+    await runCache('update', kind && idOrName ? [kind, idOrName] : []);
+  });
+
+cacheCmd
+  .command('remove')
+  .description('Remove cached assets for a key (all tags, or one tag with --version)')
+  .argument('<kind>', 'plugins | themes')
+  .argument('<id-or-name>', 'Community index id or display name (as cached)')
+  .option('--version <tag>', 'Only remove this release tag')
+  .action(async (kind: string, idOrName: string, opts: { version?: string }) => {
+    await runCache('remove', [kind, idOrName], opts);
+  });
+
 /**
  * Fail fast BEFORE printing a URL that would render {"error":"not found"} —
  * tsup's clean step wipes dist/editor on every rebuild, so the UI must be
