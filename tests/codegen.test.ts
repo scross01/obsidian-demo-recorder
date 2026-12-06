@@ -198,6 +198,22 @@ export default defineScript({
     expect(action.y).toBe(-20);
   }, 30_000);
 
+  // Plan 101: a styled overlay-show survives generate → load with its
+  // `style` key in ACTION_FIELDS declaration order (no codegen logic change).
+  it('styled overlay-show round-trips through generate → load', async () => {
+    const model = load('minimal');
+    model.scenes[0].actions.push({
+      type: 'overlay-show',
+      text: 'Just type TODO',
+      duration: 2500,
+      style: { fontSize: 28, color: '#ffffff', background: '#7c3aed' },
+    });
+    const source = await generateScriptSource(model);
+    expect(source).toContain('fontSize: 28');
+    const reloaded = await writeAndLoad(source);
+    expect(canonicalJson(reloaded)).toBe(canonicalJson(model));
+  }, 30_000);
+
   it('rejects a macro model and non-finite numbers with plain errors', async () => {
     await expect(
       generateScriptSource({

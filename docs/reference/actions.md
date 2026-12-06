@@ -676,7 +676,7 @@ No parameters.
 Show a keyboard annotation overlay.
 
 ```typescript
-{ type: 'overlay-show', text: string, duration?: number }
+{ type: 'overlay-show', text: string, duration?: number, style?: { fontSize?: number, color?: string, background?: string } }
 ```
 
 | Parameter | Type | Default | Required | Description |
@@ -685,6 +685,7 @@ Show a keyboard annotation overlay.
 | `duration` | number | `2000` | — | Duration in milliseconds |
 | `step` | number | — | — | 1-based step number, rendered as a leading chip |
 | `total` | number | — | — | Denominator for the step chip (`3 / 7`) |
+| `style` | object | — | — | Optional caption style override: `{ fontSize?, color?, background? }` |
 
 #### Numbered steps
 
@@ -700,6 +701,25 @@ hard-code "Step 1:" into its own copy and renumber by hand when a scene moves.
 them renders exactly as before, so hand-written numbering stays valid. The chip
 uses the same styling and the same 16px size as the key chips, so the overlay
 still shows only two text sizes.
+
+#### Styled captions
+
+`style` overrides the caption's presentation per action — `fontSize` is pixels
+(default `18`), while `color` and `background` are CSS strings honored verbatim
+(defaults: the theme-derived text and panel). Unknown keys fail validation.
+
+```typescript
+{ type: 'overlay-show', text: 'Just type TODO', duration: 2500, style: { fontSize: 28, color: '#ffffff', background: '#7c3aed' } }
+```
+
+Omitted `style` renders exactly today's theme-derived overlay. An explicit
+override is the author's responsibility — an accent fill like `#7c3aed`
+deliberately overrides the theme rather than following it (the key chips keep
+their 16px size and chip background; their text inherits a `color` override).
+Styled overlays still obey
+`--no-overlay`. For title/end-card styling, which already exists per card, see
+`CardConfig` (`background` / `color` / `accentColor` / `fontSize` /
+`fontFamily`).
 
 ---
 

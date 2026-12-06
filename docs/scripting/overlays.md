@@ -37,6 +37,24 @@ the translucent panel behind it (the theme's background at 88% opacity over a
 10px blur), and the hairline border. A light vault gets a light panel with dark
 text, a dark vault the reverse, from the same script.
 
+### Styled captions
+
+For emphasis, an overlay can carry a per-action style override — `fontSize` is
+pixels (default `18`), `color` and `background` are CSS strings honored
+verbatim (defaults: the theme-derived text and panel). Unknown keys fail
+validation.
+
+```typescript
+{ type: 'overlay-show', text: 'Just type TODO', duration: 2500, style: { fontSize: 28, color: '#ffffff', background: '#7c3aed' } }
+```
+
+Omitted `style` renders exactly the theme-derived overlay described above. An
+explicit override is the author's responsibility — an accent fill like `#7c3aed`
+deliberately overrides the theme rather than following it (the key chips keep
+their 16px size and chip background; their text inherits a `color` override).
+Styled overlays still obey
+`--no-overlay`.
+
 ### Disable overlays
 
 ```bash

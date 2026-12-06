@@ -300,6 +300,13 @@ export const ACTION_FIELDS: Record<Action['type'], FieldSpec[]> = {
       optional: true,
       help: 'Denominator for the step chip. Omit to show the number alone.',
     },
+    {
+      key: 'style',
+      label: 'Style override',
+      kind: 'raw',
+      optional: true,
+      help: 'JSON { fontSize, color, background } — e.g. { "fontSize": 28 }. Omit for the theme default.',
+    },
   ],
   highlight: [
     ...MOUSE_TARGET_FIELDS,
@@ -696,6 +703,38 @@ export function validateScriptModel(model: unknown): string[] {
           errors.push(
             `${at}: "${field.key}" must be one of ${field.options?.join(', ')} (got ${JSON.stringify(value)})`,
           );
+        }
+      }
+      // Plan 101: `overlay-show` style is a closed shape — unknown sub-keys
+      // fail loud (Invariant 6). Deliberate asymmetry: invalid CSS VALUES do
+      // not fail here — they fall back per-property at render (the cards.ts
+      // precedent); CSS validity is a browser judgment, not a validator one.
+      if (a.type === 'overlay-show' && a.style !== undefined) {
+        const style = a.style as Record<string, unknown> | null;
+        if (!style || typeof style !== 'object' || Array.isArray(style)) {
+          errors.push(`${at}: "style" must be an object { fontSize, color, background }`);
+        } else {
+          const allowed = ['fontSize', 'color', 'background'];
+          for (const key of Object.keys(style)) {
+            if (!allowed.includes(key)) {
+              errors.push(
+                `${at}: "style" has unknown key(s) "${key}" — allowed: fontSize, color, background`,
+              );
+            }
+          }
+          if (
+            style.fontSize !== undefined &&
+            (typeof style.fontSize !== 'number' ||
+              !Number.isFinite(style.fontSize) ||
+              style.fontSize <= 0)
+          ) {
+            errors.push(`${at}: "style.fontSize" must be a positive finite number (px)`);
+          }
+          for (const key of ['color', 'background'] as const) {
+            if (style[key] !== undefined && (typeof style[key] !== 'string' || !style[key])) {
+              errors.push(`${at}: "style.${key}" must be a non-empty string`);
+            }
+          }
         }
       }
       // plan 085: a `theme` action must do something — flip the base mode,

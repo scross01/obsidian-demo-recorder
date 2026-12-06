@@ -169,6 +169,83 @@ describe('keyboard overlay (SEC-02/03)', () => {
   // derived from --text-normal so it always contrasts with the surface it sits
   // on. Geometry is unchanged and still pinned; the colour is now pinned to the
   // rule (variable-first, palette fallback) rather than to a literal.
+  // Plan 101: `style` is an author override applied via CSSOM. Omitted it
+  // fires nothing, so existing scripts render byte-identically.
+  it('styled overlay applies fontSize/color/background via CSSOM', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, 'Just type TODO', 500, undefined, undefined, {
+      fontSize: 28,
+      color: '#ffffff',
+      background: '#7c3aed',
+    });
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    expect(ov.style.fontSize).toBe('28px');
+    expect(ov.style.color).toMatch(/255,\s*255,\s*255|#ffffff|white/);
+    expect(ov.style.background).toBeTruthy();
+    expect(ov.style.background).toMatch(/124,\s*58,\s*237|#7c3aed/);
+    expect(ov.textContent).toContain('Just type TODO');
+  });
+
+  it('omitted style renders byte-identically to the unstyled overlay', async () => {
+    const ov = await show('Ctrl+S');
+    expect(Array.from(ov.querySelectorAll('span')).map((s) => s.textContent)).toEqual([
+      'Ctrl',
+      '+',
+    ]);
+    expect(ov.textContent).toBe('Ctrl+S');
+    // The override block fired no setProperty: no inline font-size on the
+    // show element (the 18px default lives in injectOverlay's cssText).
+    expect(ov.style.fontSize).toBe('');
+    expect(ov.style.background).toBe('');
+  });
+
+  it('style composes with the step chip (chips stay 16px while copy grows)', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, 'Save', 500, 3, 7, { fontSize: 28 });
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    const spans = Array.from(ov.querySelectorAll('span'));
+    expect(spans[0].textContent).toBe('3 / 7');
+    // Two-Line Rule: the chip is a chip, so it keeps the 16px chip size.
+    expect(flat(spans[0])).toContain('font-size:16px');
+    expect(ov.style.fontSize).toBe('28px');
+  });
+
+  it('CSS breakout via style cannot escape its property', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(page as unknown as Page, 'x', 500, undefined, undefined, {
+      color: 'red;position:absolute;left:0',
+      background: 'red;position:absolute',
+    });
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    // The invariant: position stays untouched regardless of what was supplied.
+    // This test FAILS if the implementation interpolates into cssText.
+    expect(ov.style.position).not.toBe('absolute');
+  });
+
+  it('XSS in text still renders as text when a style is present', async () => {
+    const { showOverlay } = await import('../src/overlay.js');
+    await showOverlay(
+      page as unknown as Page,
+      '<img src=x onerror=window.__pwned=1>',
+      500,
+      undefined,
+      undefined,
+      { fontSize: 28 },
+    );
+    const { fn, args } = lastFn(page);
+    fn(args);
+    const ov = document.getElementById('odr-overlay')!;
+    expect(ov.querySelector('img')).toBeNull();
+    expect(ov.textContent).toContain('<img src=x onerror=window.__pwned=1>');
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+
   it('chips keep their geometry and derive colour from a theme variable', async () => {
     const ov = await show('Ctrl+S');
     const chip = Array.from(ov.querySelectorAll('span')).find((s) => s.textContent === 'Ctrl');

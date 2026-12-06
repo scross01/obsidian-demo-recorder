@@ -62,6 +62,15 @@ export async function injectOverlay(page: Page): Promise<void> {
  *
  * The progress chip is theme-derived like everything else here, so a light
  * vault does not get a white-on-white separator.
+ *
+ * `style` is an optional author override (plan 101): `fontSize` (px),
+ * `color`, `background`. Omitted renders exactly today's theme-derived
+ * overlay. Values apply via CSSOM `setProperty` per-property (the
+ * `src/cards.ts` precedent) so hostile values cannot break out of their
+ * slot; invalid values fall back per-property to the theme default. Chips
+ * keep their 16px size and chip background regardless of `fontSize`; their
+ * text inherits any `color` override.
+ * (DESIGN.md's Two-Line Rule: copy grows, chips don't).
  */
 export async function showOverlay(
   page: Page,
@@ -69,9 +78,10 @@ export async function showOverlay(
   duration = 2000,
   step?: number,
   total?: number,
+  style?: { fontSize?: number; color?: string; background?: string },
 ): Promise<void> {
   await page.evaluate(
-    ({ text, duration, overlayId, step, total }) => {
+    ({ text, duration, overlayId, step, total, style }) => {
       const overlay = document.getElementById(overlayId);
       if (!overlay) return;
 
@@ -127,6 +137,31 @@ export async function showOverlay(
           frag.appendChild(document.createTextNode(part));
         }
       }
+      // Author style override (plan 101), LAST before opacity. CSSOM only:
+      // invalid values are rejected per-property and fall back to the theme
+      // default for that property alone. Absent `style` fires nothing, so
+      // existing scripts render byte-identically.
+      if (style && typeof style === 'object') {
+        if (
+          typeof style.fontSize === 'number' &&
+          Number.isFinite(style.fontSize) &&
+          style.fontSize > 0
+        ) {
+          overlay.style.setProperty('font-size', `${style.fontSize}px`);
+        }
+        if (typeof style.color === 'string' && style.color) {
+          overlay.style.setProperty('color', style.color);
+          if (!overlay.style.color) overlay.style.setProperty('color', 'var(--text-normal)');
+        }
+        if (typeof style.background === 'string' && style.background) {
+          overlay.style.setProperty('background', style.background);
+          if (!overlay.style.background)
+            overlay.style.setProperty(
+              'background',
+              'color-mix(in srgb, var(--background-primary, #1F1F1F) 88%, transparent)',
+            );
+        }
+      }
       overlay.replaceChildren(frag);
       overlay.style.opacity = '1';
 
@@ -134,7 +169,7 @@ export async function showOverlay(
         overlay.style.opacity = '0';
       }, duration);
     },
-    { text, duration, overlayId: 'odr-overlay', step, total },
+    { text, duration, overlayId: 'odr-overlay', step, total, style },
   );
 }
 

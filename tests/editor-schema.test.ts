@@ -58,7 +58,7 @@ const ACTION_TYPE_KEYS: ActionKeys = {
   'focus-editor': ['type', 'position'],
   scroll: ['type', 'selector', 'direction', 'amount'],
   'scroll-to': ['type', 'selector'],
-  'overlay-show': ['type', 'text', 'duration', 'step', 'total'],
+  'overlay-show': ['type', 'text', 'duration', 'step', 'total', 'style'],
   highlight: ['type', 'selector', 'text', 'scope', 'duration'],
   'overlay-hide': ['type'],
   'cursor-hide': ['type'],
@@ -293,6 +293,92 @@ describe('editor schema (plan 035)', () => {
       scenes: [{ id: 's', name: 'S', actions: [{ type: 'theme', theme: 'minimal' }] }],
     });
     expect(errors).toEqual([]);
+  });
+
+  // Plan 101: `overlay-show` style is a closed shape — well-formed passes,
+  // unknown sub-keys and mistyped values fail loud.
+  it('validateScriptModel accepts a styled overlay-show', () => {
+    const errors = validateScriptModel({
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 100,
+      height: 100,
+      fps: 30,
+      scenes: [
+        {
+          id: 's',
+          name: 'S',
+          actions: [
+            {
+              type: 'overlay-show',
+              text: 'Hi',
+              style: { fontSize: 28, color: '#fff', background: '#7c3aed' },
+            },
+          ],
+        },
+      ],
+    });
+    expect(errors).toEqual([]);
+  });
+
+  it('validateScriptModel rejects unknown style keys on overlay-show', () => {
+    const errors = validateScriptModel({
+      id: 't',
+      title: 'T',
+      format: 'mp4',
+      width: 100,
+      height: 100,
+      fps: 30,
+      scenes: [
+        {
+          id: 's',
+          name: 'S',
+          actions: [{ type: 'overlay-show', text: 'Hi', style: { fontSize: 28, glow: true } }],
+        },
+      ],
+    });
+    expect(errors.some((e) => e.includes('unknown key(s) "glow"'))).toBe(true);
+  });
+
+  it('validateScriptModel rejects mistyped style values on overlay-show', () => {
+    const base = {
+      id: 't',
+      title: 'T',
+      format: 'mp4' as const,
+      width: 100,
+      height: 100,
+      fps: 30,
+    };
+    const badSize = validateScriptModel({
+      ...base,
+      scenes: [
+        {
+          id: 's',
+          name: 'S',
+          actions: [{ type: 'overlay-show', text: 'Hi', style: { fontSize: 'big' } }],
+        },
+      ],
+    });
+    expect(badSize.some((e) => e.includes('"style.fontSize"'))).toBe(true);
+    const badColor = validateScriptModel({
+      ...base,
+      scenes: [
+        {
+          id: 's',
+          name: 'S',
+          actions: [{ type: 'overlay-show', text: 'Hi', style: { color: 42 } }],
+        },
+      ],
+    });
+    expect(badColor.some((e) => e.includes('"style.color"'))).toBe(true);
+    const notObject = validateScriptModel({
+      ...base,
+      scenes: [
+        { id: 's', name: 'S', actions: [{ type: 'overlay-show', text: 'Hi', style: 'loud' }] },
+      ],
+    });
+    expect(notObject.some((e) => e.includes('"style" must be an object'))).toBe(true);
   });
 
   it('validateScriptModel refuses empty strings for required fields (save refusal path)', () => {

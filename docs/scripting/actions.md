@@ -529,6 +529,16 @@ Show a keyboard annotation overlay at the bottom-center of the screen.
 
 Key names are automatically styled as keyboard badges: `Ctrl`, `Alt`, `Shift`, `Cmd`, `Enter`, `Tab`, `Escape`, etc.
 
+For emphasis, an overlay can carry a per-action style override — `fontSize` is
+pixels (default `18`), `color` and `background` are CSS strings honored
+verbatim (defaults: the theme-derived text and panel). Unknown keys fail
+validation; omitted `style` renders exactly the theme-derived default, and
+styled overlays still obey `--no-overlay`.
+
+```typescript
+{ type: 'overlay-show', text: 'Just type TODO', duration: 2500, style: { fontSize: 28, color: '#ffffff', background: '#7c3aed' } }
+```
+
 ### overlay-hide
 
 Hide the annotation overlay immediately.

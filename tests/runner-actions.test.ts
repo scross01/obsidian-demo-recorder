@@ -964,6 +964,16 @@ describe('SceneRunner', () => {
     expect(page.evaluate).toHaveBeenCalled();
   });
 
+  // Plan 101: `style` rides the evaluate payload untouched; --no-overlay
+  // still skips (covered unedited by 'overlay-show skipped' above).
+  it('overlay-show with style passes it to the evaluate payload', async () => {
+    const { SceneRunner } = await import('../src/runner.js');
+    const r = new SceneRunner(page, { showOverlays: true });
+    await r.runAction({ type: 'overlay-show', text: 'X', style: { fontSize: 28 } });
+    const call = page.evaluate.mock.calls.at(-1) as [(a: unknown) => unknown, unknown];
+    expect(call[1]).toMatchObject({ style: { fontSize: 28 } });
+  });
+
   it('cursor-hide → evaluate', async () => {
     await runner.runAction({ type: 'cursor-hide' });
     expect(page.evaluate).toHaveBeenCalled();

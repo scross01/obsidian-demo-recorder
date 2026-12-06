@@ -86,6 +86,21 @@ export type Action =
       step?: number;
       /** Total steps, rendered as the chip's denominator. */
       total?: number;
+      /**
+       * Optional presentation override (plan 101). Additive: omitted renders
+       * exactly today's theme-derived overlay. Closed set — unknown sub-keys
+       * fail loud at validation. `fontSize` is px (default 18) and must be a
+       * finite positive number; `color` defaults to var(--text-normal) and
+       * `background` defaults to the theme-derived slab — both are arbitrary
+       * CSS the author owns, honored verbatim via CSSOM `setProperty`, with
+       * invalid values falling back per-property to the theme default (never
+       * breaking layout, per the `src/cards.ts` precedent).
+       */
+      style?: {
+        fontSize?: number;
+        color?: string;
+        background?: string;
+      };
     }
   | {
       /**

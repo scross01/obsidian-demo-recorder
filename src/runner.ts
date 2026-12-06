@@ -720,7 +720,14 @@ export class SceneRunner {
 
       case 'overlay-show':
         if (this.config.showOverlays) {
-          await showOverlay(this.page, action.text, action.duration, action.step, action.total);
+          await showOverlay(
+            this.page,
+            action.text,
+            action.duration,
+            action.step,
+            action.total,
+            action.style,
+          );
         }
         break;
 

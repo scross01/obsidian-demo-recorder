@@ -111,6 +111,21 @@ export default defineScript({
       ],
     },
 
+    // ── Styled overlay caption (plan 101) ──
+    {
+      id: 'overlay-styled',
+      name: 'Overlay — styled caption for emphasis',
+      actions: [
+        {
+          type: 'overlay-show',
+          text: 'Just type TODO',
+          duration: 2500,
+          style: { fontSize: 28, color: '#ffffff', background: '#7c3aed' },
+        },
+        { type: 'wait', ms: 1000 },
+      ],
+    },
+
     // ── Manual overlay-hide ──
     {
       id: 'overlay-manual-hide',
